@@ -1,3 +1,4 @@
+import { AccountDialog, OtpPrompt } from "account_dialog.slint";
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
@@ -824,6 +825,16 @@ export component MainWindow inherits Window {
     in-out property <bool> privacy-black-screen: false;
     in property <bool> lock-on-disconnect-available: false;
     in-out property <bool> lock-on-disconnect-enabled: true;
+    in-out property <bool> account-open: false;
+    in property <string> account-name;
+    in property <string> account-status;
+    in property <[string]> account-ids;
+    in property <[string]> account-labels;
+    in property <string> enrollment-secret;
+    in property <bool> totp-enabled;
+    in property <string> otp-target;
+    in property <string> otp-nonce;
+    callback account-action(string, string, string, string);
     in-out property <bool> trusted-devices-only: false;
     in-out property <bool> trusted-devices-open: false;
     in property <[TrustedDeviceEntry]> trusted-devices;
@@ -3325,13 +3336,18 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[120];
-                            rows: 5 + (root.privacy-black-screen-available ? 1 : 0)
+                            rows: 6 + (root.privacy-black-screen-available ? 1 : 0)
                                 + (root.mac-permission-settings-visible ? 1 : 0)
                                 + (root.portable-service-settings-visible ? 1 : 0);
                             SettingsToggleRow { label: UiStrings.privacy-on-connect; checked <=> root.privacy-on-connect-enabled; enabled: root.privacy-setting-available; }
                             if root.privacy-black-screen-available: SettingsToggleRow { label: UiStrings.privacy-black-screen; checked <=> root.privacy-black-screen; }
                             SettingsToggleRow { label: UiStrings.privacy-local-unlock; checked <=> root.privacy-local-unlock-allowed; enabled: root.privacy-setting-available; }
                             SettingsToggleRow { label: UiStrings.lock-on-disconnect; checked <=> root.lock-on-disconnect-enabled; enabled: root.lock-on-disconnect-available; }
+                            SettingsRow {
+                                label: "账号与设备";
+                                SettingsButton { x: parent.width - self.width - 12px; y: 4px; width: 104px; height: 28px;
+                                    text: "我的设备"; clicked => { root.account-open = true; root.account-action("list", "", "", ""); } }
+                            }
                             SettingsToggleRow { label: TrustStrings.only; checked <=> root.trusted-devices-only; }
                             SettingsRow {
                                 label: TrustStrings.title; divider: root.mac-permission-settings-visible || root.portable-service-settings-visible;
@@ -3493,6 +3509,24 @@ export component MainWindow inherits Window {
         }
     }
 
+    if root.account-open: Rectangle {
+        z: 52;
+        background: #0005;
+        TouchArea {}
+        AccountDialog { width: min(parent.width, 530px); height: min(parent.height, 440px);
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            secret: root.enrollment-secret; totp-enabled: root.totp-enabled;
+            account: root.account-name; status: root.account-status; labels: root.account-labels; ids: root.account-ids;
+            action(op, a, b, c) => {root.account-action(op, a, b, c);}
+            close => {root.account-open = false; root.account-action("account_close","","","");}
+        }
+    }
+    if root.otp-target != "": OtpPrompt {
+        z: 90;
+        device: root.otp-target;
+        submit(code) => {root.account-action("otp_submit",root.otp-target,root.otp-nonce,code);}
+        cancel => {root.account-action("otp_cancel",root.otp-target,root.otp-nonce,"");}
+    }
     if root.trusted-devices-open: TrustedDevicesDialog {
         z: 51;
         devices: root.trusted-devices;

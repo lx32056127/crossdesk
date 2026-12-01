@@ -1,0 +1,83 @@
+import {Button, LineEdit, ScrollView, VerticalBox, HorizontalBox} from "std-widgets.slint";
+
+export component AccountDialog inherits Rectangle {
+    in property <string> account;
+    in property <string> status;
+    in property <string> secret;
+    in property <bool> totp-enabled;
+    in-out property <bool> security: false;
+    in property <[string]> ids;
+    in property <[string]> labels;
+    callback action(string, string, string, string);
+    callback close();
+    background: #f7f9fc;
+    VerticalBox {
+        padding: 16px; spacing: 7px;
+        HorizontalBox {
+            Text {text: root.account == "" ? "账号与设备" : "账号  " + root.account; vertical-alignment: center;}
+            Button {text: root.security ? "设备列表" : "本机安全"; clicked => {root.security = !root.security;}}
+            Button {text: "刷新"; clicked => { root.action("list", "", "", ""); }}
+            Button {text: "关闭"; clicked => {root.close();}}
+        }
+        if !root.security && root.account == "": VerticalBox {
+            user := LineEdit {placeholder-text: "用户名";}
+            pass := LineEdit {placeholder-text: "账号密码"; input-type: password;}
+            invite := LineEdit {placeholder-text: "管理员邀请码（注册时填写）";}
+            HorizontalBox {
+                Button {text: "登录并绑定本机"; clicked => {root.action("login", user.text, pass.text, ""); pass.text = "";}}
+                Button {text: "注册并绑定本机"; clicked => {root.action("register", user.text, pass.text, invite.text); pass.text = ""; invite.text = "";}}
+            }
+        }
+        if !root.security: ScrollView {
+            VerticalBox {
+                for label[i] in root.labels: HorizontalBox {
+                    Text {text: label; vertical-alignment: center; overflow: elide;}
+                    Button {text: "连接"; clicked => {root.action("connect",root.ids[i],"","");}}
+                    Button {text: "解绑"; clicked => {root.action("unbind",root.ids[i],"","");}}
+                }
+            }
+        }
+        if !root.security && root.account != "": HorizontalBox {
+            id := LineEdit {placeholder-text: "设备 ID";}
+            alias := LineEdit {placeholder-text: "设备名称";}
+            Button {text: "重命名"; clicked => {root.action("rename", id.text, alias.text, "");}}
+        }
+        if root.security: VerticalBox {
+            Text {text: root.totp-enabled ? "本机已启用动态验证码" : "本机动态验证码"; }
+            if !root.totp-enabled && root.secret == "": Button {
+                text: "生成身份验证器密钥"; clicked => {root.action("otp_generate","","","");}
+            }
+            if root.secret != "": Text {text: "在身份验证器中手动添加密钥\n" + root.secret; wrap: word-wrap;}
+            code := LineEdit {placeholder-text: "身份验证器中的 6 位验证码"; input-type: password;}
+            duration := LineEdit {visible: !root.totp-enabled; placeholder-text: "授权分钟数，留空仅本次会话";}
+            if root.secret != "": Button {text: "验证并启用"; clicked => {
+                root.action("otp_enable", code.text, duration.text, ""); code.text = "";
+            }}
+            if root.totp-enabled: HorizontalBox {
+                Button {text: "撤销所有限时授权"; clicked => {root.action("otp_revoke","","","");}}
+                Button {text: "验证并关闭"; clicked => {root.action("otp_disable",code.text,"",""); code.text = "";}}
+            }
+        }
+        Text {text: root.status; wrap: word-wrap;}
+    }
+}
+
+export component OtpPrompt inherits Rectangle {
+    in property <string> device;
+    callback submit(string);
+    callback cancel();
+    background: #0008;
+    TouchArea {}
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: min(parent.width, 410px); height: 170px; background: #f7f9fc;
+        VerticalBox { padding: 16px;
+            Text {text: "设备 " + root.device + " 需要动态验证码"; }
+            code := LineEdit {placeholder-text: "6 位验证码"; input-type: password;}
+            HorizontalBox {
+                Button {text: "取消连接"; clicked => {root.cancel();}}
+                Button {text: "验证"; clicked => {root.submit(code.text); code.text = "";}}
+            }
+        }
+    }
+}

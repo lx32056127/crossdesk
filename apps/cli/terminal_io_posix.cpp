@@ -176,7 +176,7 @@ RawTerminal::~RawTerminal() {
   tcflush(state_->fd, TCIFLUSH);
   fcntl(state_->fd, F_SETFL, state_->flags);
 }
-std::string Password() {
+std::string Password(bool otp) {
   int fd = open("/dev/tty", O_RDWR | O_NOCTTY);
   if (fd < 0)
     throw std::runtime_error("password requires an interactive TTY");
@@ -199,8 +199,8 @@ std::string Password() {
   if (tcsetattr(fd, TCSAFLUSH, &mode))
     throw std::runtime_error("cannot disable password echo");
   restore.active = true;
-  const char prompt[] = "Remote password: ";
-  write(fd, prompt, sizeof(prompt) - 1);
+  std::string prompt = otp ? "Device verification code: " : "Remote password: ";
+  write(fd, prompt.data(), prompt.size());
   std::string result;
   while (!interrupted) {
     if (!WaitReadable(fd, 100))

@@ -1,10 +1,24 @@
 #include "runtime/gui_runtime.h"
 
 #include "platform.h"
+#include "runtime/device_identity_store.h"
+#include <ctime>
+#if defined(_WIN32) && !CROSSDESK_PORTABLE
+#include "platform/windows/service/shared_identity.h"
+#endif
 #include "rd_log.h"
 
 namespace crossdesk {
 void GuiRuntime::InitializeTrustedDevices(const std::filesystem::path& directory) {
+  DeviceTotp::Update update = [store = directory / "second-factor"](const auto& change) {
+    device_identity_store::Update(store, [&](auto& doc, bool) { change(doc); });
+  };
+#if defined(_WIN32) && !CROSSDESK_PORTABLE
+  update = SharedHostIdentity::UpdateSecondFactor;
+#endif
+  device_totp_ = std::make_unique<DeviceTotp>(std::move(update));
+  try { totp_enabled_ = device_totp_->Enabled(); }
+  catch (const std::exception& e) { LOG_ERROR("Cannot read local 2FA settings: {}", e.what()); }
   try {
     trusted_devices_ = std::make_unique<TrustedDevices>(
         directory, cache_path_, config_center_ && config_center_->IsTrustedDevicesOnly());
@@ -21,10 +35,12 @@ bool GuiRuntime::TrustedControllerAllowed(const std::string& id) {
     return mirrored_controllers_.contains(id);
   }
 #endif
-  if (!config_center_ || !config_center_->IsTrustedDevicesOnly()) return true;
   std::lock_guard lock(controller_trust_mutex_);
   const auto it = controller_trust_.find(id);
-  return it != controller_trust_.end() && it->second.IsTrusted(trusted_devices_.get());
+  if (it == controller_trust_.end()) return false;
+  const auto& state = it->second;
+  return (!state.otp_required || (state.otp_ok && state.secure)) &&
+      (!config_center_->IsTrustedDevicesOnly() || state.IsTrusted(trusted_devices_.get()));
 }
 
 bool GuiRuntime::BeginControllerTrust(const std::string& id, PeerEventHandler* events) {
@@ -36,14 +52,18 @@ bool GuiRuntime::BeginControllerTrust(const std::string& id, PeerEventHandler* e
   // in the same application session must not restart the challenge or timeout.
   if (previous != controller_trust_.end() && previous->second.events == events) {
     auto& state = previous->second;
-    const bool allowed = !required || state.IsTrusted(trusted_devices_.get());
+    const bool allowed = (!required || state.IsTrusted(trusted_devices_.get())) &&
+                         (!state.otp_required || (state.secure && state.otp_ok));
     state.pending = !allowed;
     return allowed;
   }
   ControllerTrust state;
   state.events = events;
-  state.pending = required;
-  state.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  try { state.otp_required = device_totp_->Enabled(); }
+  catch (...) { state.invalid = true; state.failure_reason = "totp_store_unavailable"; }
+  totp_enabled_ = state.otp_required;
+  state.pending = required || state.otp_required;
+  state.deadline = std::chrono::steady_clock::now() + std::chrono::seconds(state.otp_required ? 120 : 10);
   try {
     if (!trusted_devices_) {
       state.invalid = true;
@@ -55,8 +75,9 @@ bool GuiRuntime::BeginControllerTrust(const std::string& id, PeerEventHandler* e
     state.invalid = true;
     state.failure_reason = "challenge_generation_failed";
   }
+  const bool allowed = !state.pending;
   controller_trust_[id] = std::move(state);
-  return !required;
+  return allowed;
 }
 
 void GuiRuntime::ForgetControllerTrust(const std::string& id, PeerEventHandler* events) {
@@ -111,6 +132,26 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
           props->local_id_, GetHostName()).dump();
       PeerSendReliableDataFrameToPeer(props->peer_, proof.data(), proof.size(),
           control_data_label_.c_str(), wire.data(), wire.size());
+    } else if (type == "device_trust_totp_challenge") {
+      const auto props = FindRemoteSession(id);
+      if (!props || props->closing_ || props->peer_events_.get() != events ||
+          !props->net_traffic_stats_.Load().reliable_data_encrypted) return true;
+      const auto nonce = message.at("nonce").get<std::string>();
+      if (nonce.size() != 64) return true;
+      std::lock_guard lock(props->otp_mutex_);
+      if (props->otp_submitted_ != nonce) props->otp_nonce_ = nonce;
+    } else if (type == "device_trust_totp_reply") {
+      std::lock_guard lock(controller_trust_mutex_);
+      auto it = controller_trust_.find(id);
+      if (it == controller_trust_.end() || it->second.events != events) return true;
+      auto& state = it->second;
+      if (state.otp_required && !state.otp_ok && state.secure && state.verified &&
+          !state.invalid && !state.closing && std::chrono::steady_clock::now() < state.deadline &&
+          message.at("nonce") == state.nonce) {
+        state.otp_ok = device_totp_->Approve(state.verified->public_key,
+            message.at("code").get<std::string>(), std::time(nullptr));
+        if (!state.otp_ok) { state.invalid = true; state.failure_reason = "totp_denied"; }
+      }
     } else if (type == "device_trust_proof") {
       std::lock_guard lock(controller_trust_mutex_);
       const auto it = controller_trust_.find(id);
@@ -150,22 +191,33 @@ void GuiRuntime::TickControllerTrust() {
       if (managed_host_frontend_ && state.events == peer_events_.get()) continue;
       if (state.closing) continue;
       const bool trusted = state.IsTrusted(trusted_devices_.get());
-      if (required && (state.invalid || (state.verified && !trusted) ||
-                       (!state.verified && now >= state.deadline))) {
+      if (state.otp_required && state.secure && state.verified && !state.lease_checked) {
+        state.lease_checked = true;
+        try { state.otp_ok = device_totp_->Leased(state.verified->public_key, std::time(nullptr)); }
+        catch (...) { state.invalid = true; state.failure_reason = "totp_store_unavailable"; }
+      }
+      const bool otp_ready = !state.otp_required || (state.secure && state.otp_ok);
+      if ((state.otp_required && (state.invalid || (!otp_ready && now >= state.deadline))) ||
+          (required && (state.invalid || (state.verified && !trusted) ||
+                       (!state.verified && now >= state.deadline)))) {
         const char* reason = state.invalid
             ? (state.failure_reason ? state.failure_reason : "invalid_proof")
             : (state.verified ? "public_key_not_trusted" : "proof_timeout");
         state.invalid = true;
         state.closing = true;
         actions.push_back({id, state.events, {}, -1, {}, reason});
-      } else if (state.pending && (!required || trusted)) {
+      } else if (state.pending && (!required || trusted) && otp_ready) {
         state.pending = false;
         actions.push_back({id, state.events, {}, 1, std::exchange(state.early_host_info, {})});
       }
-      if ((required || state.capable) && !state.invalid && !state.verified &&
+      if ((required || state.capable || state.otp_required) && !state.invalid && !state.verified &&
           now < state.deadline && now >= state.next_challenge) {
         state.next_challenge = now + std::chrono::seconds(1);
         actions.push_back({id, state.events, state.nonce, 0});
+      } else if (state.otp_required && state.secure && state.verified && !state.otp_ok &&
+                 !state.invalid && !state.closing && now >= state.next_challenge) {
+        state.next_challenge = now + std::chrono::seconds(2);
+        actions.push_back({id, state.events, state.nonce, 2});
       }
     }
   }
@@ -180,7 +232,9 @@ void GuiRuntime::TickControllerTrust() {
       transfers_.Cancel(events.get(), action.id);
       remote_input_.Disconnect(action.id);
       CloseServerController(action.id);
-    } else if (action.kind > 0) {
+    } else if (action.kind == 2) {
+      SendTrustMessage(action.id, {{"type","device_trust_totp_challenge"},{"version",1},{"nonce",action.nonce}});
+    } else if (action.kind == 1) {
       events->ApplyConnectionStatus(MiniRtcConnectionStatus::MiniRtcConnectionConnected, action.id);
       if (!action.host_info.empty()) {
         const auto wire = events->WireId(action.id);
@@ -192,6 +246,21 @@ void GuiRuntime::TickControllerTrust() {
           {"version", 1}, {"nonce", action.nonce}});
     }
   }
+}
+
+bool GuiRuntime::SendControllerOtp(const std::string& id, const std::string& nonce, const std::string& code) {
+  auto props = FindRemoteSession(id);
+  if (!props || props->closing_ || !props->peer_ || !props->net_traffic_stats_.Load().reliable_data_encrypted ||
+      code.size() != 6 || code.find_first_not_of("0123456789") != std::string::npos) return false;
+  std::lock_guard lock(props->otp_mutex_);
+  if (nonce.empty() || props->otp_nonce_ != nonce) return false;
+  auto text = nlohmann::json{{"type","device_trust_totp_reply"},{"nonce",nonce},{"code",code}}.dump();
+  auto wire = props->peer_events_->WireId(id);
+  if (PeerSendReliableDataFrameToPeer(props->peer_, text.data(), text.size(),
+      control_data_label_.c_str(), wire.data(), wire.size()) != 0) return false;
+  props->otp_submitted_ = nonce;
+  props->otp_nonce_.clear();
+  return true;
 }
 
 std::optional<TrustedDevices::Device> GuiRuntime::VerifiedController(const std::string& id) {

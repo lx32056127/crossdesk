@@ -10,6 +10,8 @@
 #include <crossdesk_default_endpoint.h>
 #include <chrono>
 #include <controller_files.h>
+#include "mobile_device_trust.h"
+#include "signed_device_login.h"
 #include <deque>
 #include <minirtc.h>
 #include <mutex>
@@ -70,6 +72,9 @@ public:
   ~ControllerSession();
   void Connect(SessionOptions options, std::string device,
                std::string password);
+  static bool OwnsTarget(const SessionOptions& options, const std::string& target);
+  bool NeedsOtp() const { return !otp_nonce_.empty(); }
+  bool SubmitOtp(const std::string& code);
   void Tick();
   void Disconnect();
   bool SelectDisplay(int index, bool preserve_input = false);
@@ -133,6 +138,9 @@ private:
                       void *);
   SessionOptions options_;
   MiniRtcPeerPtr *peer_ = nullptr;
+  std::string signed_id_, otp_nonce_, submitted_nonce_;
+  DeviceLogin device_login_;
+  std::unique_ptr<mobile_controller::DeviceTrustIdentity> signing_identity_;
   std::string state_ = "idle", error_, device_, password_, client_id_;
   nlohmann::json remote_capabilities_ = nlohmann::json::object();
   uint64_t remote_sequence_ = 0, capability_request_ = 0;

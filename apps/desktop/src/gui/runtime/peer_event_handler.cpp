@@ -122,10 +122,15 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
   std::string type = j["type"].get<std::string>();
 #ifdef _WIN32
   if (runtime->unattended_host_ && runtime->local_host_ &&
-      (type == "presence" || type == "presence_update" ||
+      (type == "account_result" || type == "presence" || type == "presence_update" ||
        type == "announcements" || type == "announcements_changed"))
     runtime->local_host_->Send({{"op", "signal"}, {"message", s}});
 #endif
+  if (type == "account_result" && runtime->peer_events_.get() == handler) {
+    std::lock_guard lock(runtime->account_mutex_);
+    runtime->pending_account_result_ = std::move(j);
+    return;
+  }
   if (type == "join_delivery") {
     const auto props = runtime->FindRemoteSession(j.value("transmission_id", ""));
     if (props && !props->closing_) props->connection_auth_.Delivery(j.value("status", "") == "received");
@@ -616,6 +621,12 @@ void PeerEventHandler::OnNetStatusReport(
   std::string remote_id = handler->ConnectionKey(user_id, user_id_size);
   auto props = runtime->FindRemoteSession(remote_id);
   if (!props) {
+    if (net_traffic_stats) {
+      std::lock_guard lock(runtime->controller_trust_mutex_);
+      const auto it = runtime->controller_trust_.find(remote_id);
+      if (it != runtime->controller_trust_.end() && it->second.events == handler)
+        it->second.secure = net_traffic_stats->reliable_data_encrypted;
+    }
     bool report_codecs = false;
     {
       std::shared_lock lock(runtime->connection_status_mutex_);

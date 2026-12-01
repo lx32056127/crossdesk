@@ -939,6 +939,9 @@ private:
         arguments.erase("id"); arguments.erase("method"); arguments.erase("operation_id");
         TrackRemote(j, id, session_.RequestRemote("desktop", arguments), write, operation);
         return false;
+      } else if (method == "device_totp") {
+        Fields(j, {"id", "method", "code"});
+        if (!session_.SubmitOtp(String(j, "code", 6))) throw std::invalid_argument("TOTP_NOT_ACCEPTED");
       } else if (method == "system") {
         Fields(j, {"id", "method", "command", "operation_id"});
         const auto command = String(j, "command", 16);

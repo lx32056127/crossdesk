@@ -15,6 +15,7 @@ function nativeEnvironment(): NodeJS.ProcessEnv {
   for (const key of [
     "PATH",
     "HOME",
+    "XDG_CONFIG_HOME",
     "USERPROFILE",
     "SystemRoot",
     "SYSTEMROOT",

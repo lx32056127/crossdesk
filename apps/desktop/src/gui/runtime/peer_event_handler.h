@@ -15,7 +15,7 @@
 
 #include "minirtc.h"
 #include "runtime/session_lifecycle.h"
-#include "runtime/device_login.h"
+#include "signed_device_login.h"
 
 namespace crossdesk {
 

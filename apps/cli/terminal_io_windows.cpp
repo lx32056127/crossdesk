@@ -403,7 +403,7 @@ RawTerminal::RawTerminal(int input, int output) {
   console_output = output;
 }
 RawTerminal::~RawTerminal() = default;
-std::string Password() {
+std::string Password(bool otp) {
   HANDLE input = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                              OPEN_EXISTING, 0, nullptr);
@@ -435,7 +435,8 @@ std::string Password() {
     throw std::runtime_error("cannot disable password echo");
   restore.active = true;
   DWORD count;
-  WriteConsoleW(output, L"Remote password: ", 17, &count, nullptr);
+  std::wstring prompt = otp ? L"Device verification code: " : L"Remote password: ";
+  WriteConsoleW(output, prompt.data(), static_cast<DWORD>(prompt.size()), &count, nullptr);
   std::wstring value;
   while (!interrupted) {
     if (WaitForSingleObject(input, 100) != WAIT_OBJECT_0)

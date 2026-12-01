@@ -330,7 +330,7 @@ int View(SessionOptions options, const std::string &device,
     throw std::runtime_error(
         "connecting needs an interactive ANSI terminal; use "
         "bridge --stdio for a host");
-  auto password = Password();
+  auto password = ControllerSession::OwnsTarget(options, device) ? std::string{} : Password();
   if (interrupted)
     return 130;
   Tty tty(0, fd);
@@ -480,6 +480,7 @@ int View(SessionOptions options, const std::string &device,
   };
   while (!interrupted && !input.exit) {
     s.Tick();
+    if (s.NeedsOtp()) s.SubmitOtp(Password(true));
     if (s.Connected() && !connected_at) {
       connected_at = Clock::now();
       status_tick = *connected_at;

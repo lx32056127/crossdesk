@@ -1,3 +1,5 @@
+#include <ctime>
+#include "runtime/account_endpoints.h"
 #include "application/gui_application.h"
 #include "application/login_launch_policy.h"
 
@@ -2788,6 +2790,58 @@ void GuiApplication::Tick() {
     if (ShutdownDrained()) slint::quit_event_loop();
     return;
   }
+  std::string otp_id, otp_nonce;
+  {
+    std::shared_lock sessions(remote_sessions_mutex_);
+    for (const auto& [id, props] : remote_sessions_) {
+      if (props->closing_) continue;
+      std::lock_guard otp(props->otp_mutex_);
+      if (props->otp_nonce_.empty()) continue;
+      otp_id = id; otp_nonce = props->otp_nonce_; break;
+    }
+  }
+  for (const auto& window : {ui_->main, ui_->wall}) {
+    if (std::string(window->get_otp_nonce().data()) != otp_nonce ||
+        std::string(window->get_otp_target().data()) != otp_id) {
+      window->set_otp_target(UiText(otp_id));
+      window->set_otp_nonce(UiText(otp_nonce));
+    }
+  }
+  std::optional<nlohmann::json> account;
+  {
+    std::lock_guard lock(account_mutex_);
+    account.swap(pending_account_result_);
+  }
+  if (account) {
+    const auto error = account->value("error", account->value("error_code", ""));
+    for (bool gallery : {false, true}) ui_->Window(gallery)->set_account_status(UiText(error));
+    if (account->contains("devices") && account->at("devices").is_array()) {
+      const bool account_only = account->value("account_only", false);
+      account_only_endpoint_ = account_only ? AccountKey(params_.signal_server_ip, params_.signal_server_port) : "";
+      try {
+        SaveAccountEndpoint(params_.signal_server_ip, params_.signal_server_port,
+                            account->value("self", ""), account->at("devices"), account_only);
+      } catch (const std::exception& e) { LOG_WARN("Cannot save local account list: {}", e.what()); }
+      owned_account_devices_.clear();
+      std::vector<slint::SharedString> ids, labels;
+      for (const auto& device : account->at("devices")) {
+        const auto id = device.value("id", "");
+        owned_account_devices_.insert(id);
+        ids.push_back(UiText(id));
+        labels.push_back(UiText(device.value("name", "") + "  " + id +
+                                (device.value("online", false) ? "  在线" : "  离线")));
+      }
+      for (bool gallery : {false, true}) {
+        auto window = ui_->Window(gallery);
+        const auto name = account->value("account", "");
+        window->set_account_name(UiText(name));
+        if (name.empty() && account->value("operation", "") == "bootstrap")
+          window->set_account_open(true);
+        window->set_account_ids(std::make_shared<slint::VectorModel<slint::SharedString>>(ids));
+        window->set_account_labels(std::make_shared<slint::VectorModel<slint::SharedString>>(labels));
+      }
+    }
+  }
   PollDiagnosticExport();
 #ifdef _WIN32
   PollReceiveFolderDialog();
@@ -4656,6 +4710,58 @@ void GuiApplication::ScheduleNextVideoFrame() {
 
 void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
   const auto main = ui_->Window(gallery_window);
+  main->on_account_action([this, main](slint::SharedString operation, slint::SharedString first,
+                                      slint::SharedString second, slint::SharedString invite) {
+    const std::string op(operation.data()), value(first.data());
+    if (op == "otp_submit") {
+      SendControllerOtp(value, second.data(), invite.data());
+      return;
+    }
+    if (op == "otp_cancel") {
+      if (auto props = FindRemoteSession(value)) CloseRemoteSession(props);
+      return;
+    }
+    if (op == "list" || op.rfind("otp_", 0) == 0 || op == "account_close") {
+      try {
+        if (op == "otp_generate") {
+          if (device_totp_->Enabled()) throw std::runtime_error("已启用 2FA");
+          enrollment_secret_ = DeviceTotp::NewSecret();
+        } else if (op == "otp_enable") {
+          std::string minutes(second.data());
+          if (minutes.size() > 6 || minutes.find_first_not_of("0123456789") != minutes.npos)
+            throw std::invalid_argument("请输入有效的分钟数");
+          device_totp_->Enable(enrollment_secret_, value,
+              (minutes.empty() ? 0 : std::stoi(minutes)) * 60, std::time(nullptr));
+          enrollment_secret_.clear();
+        } else if (op == "otp_disable") {
+          if (!device_totp_->Disable(value, std::time(nullptr))) throw std::runtime_error("验证码无效");
+        } else if (op == "otp_revoke") {
+          device_totp_->Revoke();
+        } else if (op == "account_close") enrollment_secret_.clear();
+        totp_enabled_ = device_totp_->Enabled();
+        for (const auto& w : {ui_->main, ui_->wall}) {
+          w->set_totp_enabled(totp_enabled_.load());
+          w->set_enrollment_secret(UiText(enrollment_secret_));
+        }
+        if (op != "list") { main->set_account_status(op == "otp_revoke" ? "已撤销限时授权" : ""); return; }
+      } catch (const std::exception& e) { main->set_account_status(UiText(e.what())); if (op != "list") return; }
+    }
+    if (op == "connect") {
+      if (!owned_account_devices_.count(value) || value == client_id_) return;
+      main->set_account_open(false);
+      main->set_settings_open(false);
+      ConnectTo(value, "", false, true);
+      return;
+    }
+    nlohmann::json message{{"type","account_request"},{"operation",op}};
+    if (op == "login" || op == "register") {
+      message["username"] = value; message["password"] = second.data();
+      message["invite"] = invite.data(); message["name"] = GetHostName();
+    } else { message["device"] = value; message["name"] = second.data(); }
+    const auto bytes = message.dump();
+    main->set_account_status(peer_ && PeerSendSignalMessage(peer_, bytes.data(), bytes.size()) == 0
+        ? "…" : "信令未连接");
+  });
   main->on_trust_action([this, main](
       slint::SharedString action, slint::SharedString id, slint::SharedString key) {
     const auto message = [this](const char* text) {

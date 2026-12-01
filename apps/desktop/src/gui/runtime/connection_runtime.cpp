@@ -1,3 +1,4 @@
+#include "runtime/account_endpoints.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -829,12 +830,14 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
     }
 
     // Ask locally before Join; an empty-password round trip is no longer needed.
-    if (!props->connection_auth_.Begin(props->remote_password_)) {
+    const bool use_account = account_only_endpoint_ == AccountKey(params_.signal_server_ip, params_.signal_server_port) ||
+                             (owned_account_devices_.count(remote_id) && (!password || !*password));
+    if (!props->connection_auth_.Begin(props->remote_password_, ConnectionAuthState::Clock::now(), use_account)) {
       props->rejoin_ = false;
       return 0;
     }
     props->connection_status_.store(MiniRtcConnectionStatus::MiniRtcConnectionConnecting);
-    std::string remote_id_with_pwd = remote_id + "@" + props->remote_password_;
+    std::string remote_id_with_pwd = remote_id + "@" + (use_account ? "" : props->remote_password_);
     if (props->peer_) {
       ret = MiniRtcJoinConnection(props->peer_, remote_id_with_pwd.c_str());
       if (0 == ret) {

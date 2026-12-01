@@ -1,5 +1,6 @@
 #include "controller_session.h"
 #include "controller_diagnostics.h"
+#include "runtime/account_endpoints.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -107,9 +108,32 @@ MiniRtcParams ControllerSession::Parameters() {
   p.on_receive_video_frame = Video;
   p.on_receive_encoded_video = EncodedVideo;
   p.on_receive_audio_buffer = Audio;
-  p.user_id = "cli";
+  p.user_id = signed_id_.empty() ? "cli" : signed_id_.c_str();
+  if (!signed_id_.empty()) {
+    p.on_signal_exchange = [](MiniRtcSignalExchangeStage stage, const char* bytes, size_t size,
+                              char* response, size_t capacity, void* user) -> int {
+      auto* s = static_cast<ControllerSession*>(user);
+      if (stage == MiniRtcSignalExchangeStage::IncomingMessage && !s->device_login_.Pending()) return 0;
+      try { return s->device_login_.Exchange(stage, json::parse(bytes, bytes + size),
+                s->signing_identity_.get(), response, capacity); }
+      catch (...) { return -1; }
+    };
+  }
   p.user_data = this;
   return p;
+}
+bool ControllerSession::OwnsTarget(const SessionOptions& options, const std::string& target) {
+  return !LocalControllerId(options.host, options.port, target).empty();
+}
+bool ControllerSession::SubmitOtp(const std::string& code) {
+  bool secure;
+  { std::lock_guard lock(mutex_); secure = network_.reliable_data_encrypted; }
+  if (!secure || otp_nonce_.empty() || code.size() != 6 || code.find_first_not_of("0123456789") != code.npos)
+    return false;
+  if (!Send(kControlStream, json{{"type","device_trust_totp_reply"},{"nonce",otp_nonce_},{"code",code}}.dump()))
+    return false;
+  submitted_nonce_ = std::exchange(otp_nonce_, {});
+  return true;
 }
 void ControllerSession::Connect(SessionOptions options, std::string device,
                                 std::string password) {
@@ -154,8 +178,25 @@ void ControllerSession::Connect(SessionOptions options, std::string device,
     callback_display_ = options_.display;
     frames_.Reset(generation_);
   }
-  // The server assigns a temporary controller identity on this connection.
-  // Never register a desktop identity or persist local credentials.
+  otp_nonce_.clear(); submitted_nonce_.clear(); signed_id_.clear();
+  const auto base = platform::GetConfigPath("CrossDesk");
+  const auto owner = LocalControllerId(options_.host, options_.port, device_);
+  std::string seed;
+  if (!owner.empty()) {
+    std::fill(password_.begin(), password_.end(), '\0');
+    password_.clear();
+    auto identity = device_identity_store::Read(base / "trusted-devices");
+    if (!identity) throw std::runtime_error("The bound controller identity is missing");
+    seed = identity->at("trust_private_key").get<std::string>();
+    signed_id_ = "C-" + owner;
+  } else {
+    device_identity_store::Update(base / "cli-identity", [&](auto& d, bool exists) {
+      if (!exists) d["key"] = mobile_controller::DeviceTrustIdentity::GeneratePrivateKey();
+      seed = d.at("key").template get<std::string>();
+    });
+  }
+  signing_identity_ = std::make_unique<mobile_controller::DeviceTrustIdentity>(seed);
+  mobile_controller::DeviceTrustIdentity::ClearSecret(seed);
   client_id_.clear();
   InitializeControllerDiagnostics(options_.log_directory);
   WriteControllerDiagnostic("Session registering");
@@ -220,8 +261,9 @@ void ControllerSession::Tick() {
       if (e.code != MiniRtcSignalConnected)
         continue;
       if (state_ == "registering") {
-        if (e.data.size() != 13 || e.data.rfind("cli-", 0) != 0 ||
-            e.data.find_first_not_of("0123456789", 4) != std::string::npos) {
+        const bool temporary = e.data.size() == 13 && e.data.rfind("cli-", 0) == 0 &&
+                               e.data.find_first_not_of("0123456789", 4) == std::string::npos;
+        if (signed_id_.empty() ? !temporary : e.data != signed_id_) {
           Fail("cli_identity_not_supported");
           break;
         }
@@ -238,7 +280,7 @@ void ControllerSession::Tick() {
       if (e.code == MiniRtcConnectionConnected && !Connected()) {
         state_ = "connected";
         auto hello = MakeHostInformation("CrossDesk CLI", {}, false);
-        Send(kControlStream, hello.to_json());
+        Send(kControlStream, mobile_controller::DeviceTrustIdentity::Advertise(hello.to_json()));
         FreeRemoteAction(hello);
         RemoteAction mute{};
         mute.type = audio_capture;
@@ -279,6 +321,18 @@ void ControllerSession::Tick() {
       auto j = ParseBoundedJson(e.data);
       if (!j.is_object())
         continue;
+      if (auto proof = signing_identity_->ChallengeResponse(e.data, client_id_, "CrossDesk CLI")) {
+        if (!proof->empty()) Send(kControlStream, *proof);
+        continue;
+      }
+      if (j.value("type", json{}) == "device_trust_totp_challenge") {
+        const auto nonce = j.value("nonce", json{});
+        std::lock_guard lock(mutex_);
+        if (network_.reliable_data_encrypted && nonce.is_string() &&
+            nonce.get_ref<const std::string&>().size() == 64 && nonce != submitted_nonce_)
+          otp_nonce_ = nonce.get<std::string>();
+        continue;
+      }
       if (j.value("type", json{}) == "file_browser") {
         if (files_) files_->Message(std::move(j));
         continue;
@@ -318,6 +372,7 @@ void ControllerSession::Tick() {
       if (!a.from_json(e.data))
         continue;
       if (a.type == host_infomation) {
+        if (remote_capabilities_.empty()) capability_request_ = RequestRemote("capabilities");
         host_platform_ = a.i.platform;
         displays_.clear();
         for (size_t i = 0; i < std::min(a.i.display_num, size_t(64)); ++i)
@@ -530,6 +585,7 @@ json ControllerSession::Status() const {
   std::lock_guard lock(mutex_);
   return {{"state", state_},
           {"client_id", client_id_},
+          {"totp_required", NeedsOtp()},
           {"error", error_},
           {"generation", generation_},
           {"control", control_},

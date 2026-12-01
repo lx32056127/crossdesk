@@ -4,6 +4,7 @@
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/sha.h>
+#include <openssl/rand.h>
 
 #include <algorithm>
 #include <array>
@@ -37,11 +38,8 @@ class DeviceTrustIdentity::Impl {
   }
 
   static std::string GeneratePrivateKey() {
-    Key key(EVP_PKEY_Q_keygen(nullptr, nullptr, "ED25519"), EVP_PKEY_free);
-    Require(bool(key));
     Secret bytes;
-    size_t size = bytes.value.size();
-    Require(EVP_PKEY_get_raw_private_key(key.get(), bytes.value.data(), &size) == 1 && size == 32);
+    Require(RAND_priv_bytes(bytes.value.data(), bytes.value.size()) == 1);
     return Hex(bytes.value.data(), bytes.value.size());
   }
 
@@ -52,6 +50,17 @@ class DeviceTrustIdentity::Impl {
   }
 
   const std::string& Fingerprint() const { return fingerprint_; }
+
+  const std::string& PublicKey() const { return public_key_; }
+  std::string Sign(std::string_view transcript) const {
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+    std::array<unsigned char, 64> signature{};
+    size_t size = signature.size();
+    Require(context && EVP_DigestSignInit(context.get(), nullptr, nullptr, nullptr, key_.get()) == 1 &&
+          EVP_DigestSign(context.get(), signature.data(), &size,
+            reinterpret_cast<const unsigned char*>(transcript.data()), transcript.size()) == 1 && size == 64);
+    return Hex(signature.data(), signature.size());
+  }
 
   // nullopt: ordinary control message; empty: unsupported/malformed challenge.
   // No peer-controlled parse or crypto exception may escape a data callback.
@@ -68,15 +77,9 @@ class DeviceTrustIdentity::Impl {
       if (!IsHex(nonce, 32) || !Label(device_id) || !Label(name)) return std::string{};
       const auto transcript = nlohmann::json::array({"crossdesk.device-trust.v1", nonce,
           public_key_, device_id, name}).dump();
-      std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-      std::array<unsigned char, 64> signature{};
-      size_t size = signature.size();
-      Require(context && EVP_DigestSignInit(context.get(), nullptr, nullptr, nullptr, key_.get()) == 1 &&
-              EVP_DigestSign(context.get(), signature.data(), &size,
-                  reinterpret_cast<const unsigned char*>(transcript.data()), transcript.size()) == 1 && size == 64);
       return nlohmann::json{{"type", "device_trust_proof"}, {"version", 1}, {"nonce", nonce},
           {"public_key", public_key_}, {"device_id", device_id}, {"name", name},
-          {"signature", Hex(signature.data(), signature.size())}}.dump();
+          {"signature", Sign(transcript)}}.dump();
     } catch (const std::exception&) { return std::string{}; }
   }
 
@@ -116,6 +119,8 @@ std::string DeviceTrustIdentity::GeneratePrivateKey() { return Impl::GeneratePri
 std::string DeviceTrustIdentity::PairingInfo(const std::string& id, const std::string& name) const {
   return impl_->PairingInfo(id, name);
 }
+const std::string& DeviceTrustIdentity::PublicKey() const { return impl_->PublicKey(); }
+std::string DeviceTrustIdentity::Sign(std::string_view transcript) const { return impl_->Sign(transcript); }
 const std::string& DeviceTrustIdentity::Fingerprint() const { return impl_->Fingerprint(); }
 std::optional<std::string> DeviceTrustIdentity::ChallengeResponse(std::string_view data,
     const std::string& id, const std::string& name) const noexcept {

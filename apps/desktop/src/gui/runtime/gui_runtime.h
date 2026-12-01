@@ -7,6 +7,7 @@
 #ifndef _GUI_RUNTIME_H_
 #define _GUI_RUNTIME_H_
 
+#include <set>
 #include <atomic>
 #include <functional>
 #include <cstdint>
@@ -33,6 +34,7 @@
 #include "runtime/peer_transport.h"
 #include "runtime/privacy_session_policy.h"
 #include "runtime/trusted_devices.h"
+#include "runtime/device_totp.h"
 #ifdef __APPLE__
 #include "platform/macos/gui/runtime/mac_permission_migration.h"
 #endif
@@ -58,6 +60,10 @@ class GuiRuntime : protected gui_detail::GuiState {
     secure_desktop,
   };
 
+  std::mutex account_mutex_;
+  std::optional<nlohmann::json> pending_account_result_;
+  std::string account_only_endpoint_;  // UI thread
+  std::set<std::string> owned_account_devices_;  // UI thread
   GuiRuntime();
   ~GuiRuntime();
 
@@ -146,6 +152,10 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool RemoveTrustedDevice(const std::string& public_key);
   int SendTrustMessage(const std::string& remote_id, const nlohmann::json& message);
   std::unique_ptr<TrustedDevices> trusted_devices_;
+  std::unique_ptr<DeviceTotp> device_totp_;
+  std::atomic<bool> totp_enabled_{true};
+  std::string enrollment_secret_;  // GUI thread, never serialized or sent over signaling.
+  bool SendControllerOtp(const std::string& id, const std::string& nonce, const std::string& code);
   struct ControllerTrust {
     PeerEventHandler* events = nullptr;
     std::string nonce;
@@ -154,6 +164,7 @@ class GuiRuntime : protected gui_detail::GuiState {
     const char* failure_reason = nullptr;
     std::chrono::steady_clock::time_point deadline{}, next_challenge{};
     bool pending = false, invalid = false, closing = false, capable = false;
+    bool otp_required = true, otp_ok = false, secure = false, lease_checked = false;
     bool IsTrusted(const TrustedDevices* devices) const {
       return devices && !invalid && !closing && verified &&
              devices->Contains(verified->public_key);
