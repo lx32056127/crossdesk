@@ -164,6 +164,7 @@
     <string name="text_7eea7966c0b746c5" formatted="false">"Diese Anwendung verwendet OpenFEC zur Vorwärtsfehlerkorrektur unterCeCILL-C1.0, was eingeschränkte Garantien und Haftungsbeschränkungen bietet. Einzelheiten finden Sie in der vollständigen Lizenz."</string>
     <string name="text_c611b4e50b0dbc08" formatted="false">"Lokale ID "</string>
     <string name="text_97d10220f08dd7fc" formatted="false">"Lokale ID {0}"</string>
+    <string name="text_d5c68aaedf77bdac" formatted="false">"Dieses Gerät unterstützt nur ausgehende Verbindungen und hat kein Zugriffspasswort."</string>
     <string name="text_91f15d505770d7a0" formatted="false">"Quellcode und Build-Anweisungen für diese Version"</string>
     <string name="text_5b2c8ca2c5a87241" formatted="false">"Die Quellrevision ist für diesen Build nicht verfügbar."</string>
     <string name="text_f0e274aa130e08a2" formatted="false">"Zum Aktualisieren loslassen"</string>
@@ -285,6 +286,8 @@
     <string name="text_26c6e011e343708c" formatted="false">"Datenschutz und Autorisierung"</string>
     <string name="text_6cad42fd3da85585" formatted="false">"Sichtschutz"</string>
     <string name="text_e157fafb76aad954" formatted="false">"Sichtschutz aus"</string>
+    <string name="text_11a35e83a67480ee" formatted="false">"Der Bildschirm ist ungeschützt. Personen am entfernten Computer können Ihre Aktivitäten möglicherweise sehen."</string>
+    <string name="text_934c8d0236b295ed" formatted="false">"Der Sichtschutz ist unbestätigt. Personen am entfernten Computer können Ihre Aktivitäten möglicherweise sehen."</string>
     <string name="text_bbef0eac0c04f214" formatted="false">"Sichtschutz an"</string>
     <string name="text_0c7535f7c5e43b6f" formatted="false">"Datenschutzbildschirm entsperrt"</string>
     <string name="text_b62ac3dfb606c00b" formatted="false">"Anomalie des Sichtschutzbildschirms"</string>

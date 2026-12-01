@@ -93,7 +93,7 @@ private:
   void GalleryAction(const std::string& action, const std::string& value,
                      bool gallery_window = true);
   bool AddGalleryDevice(const std::string& id, const std::string& password,
-                        const std::string& group, bool remember_password);
+                        const std::string& group, bool remember_password, bool direct = false);
   bool ImportGalleryRecent(const std::string& group);
   void DeviceGroupAction(const std::string& action, const std::string& value,
                          bool gallery_window);
@@ -113,7 +113,7 @@ private:
   void SyncStreamWindow(StreamView& view);
   void ShowStreamWindow(const std::shared_ptr<RemoteSession>& session);
   void SyncStreamVideoFrame(StreamView& view, std::optional<double> timer_lateness_ms);
-  void SyncVideoFrameGapStats();
+  void SyncSessionVideoStats();
   void ScheduleNextVideoFrame();
   void PresentPendingVideoFrame(std::optional<double> timer_lateness_ms = std::nullopt);
   // Posted from a decoder thread when a frame becomes presentable. Coalesces

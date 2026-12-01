@@ -87,6 +87,7 @@ inline int ApplyMainWindowStrings(
   feedback.set_close(Text(localization::message_close[language]));
   auto& strings = window->global<ui::UiStrings>();
   strings.set_system_permissions(Text(localization::system_permissions[language]));
+  strings.set_manage_system_permissions(Text(localization::manage_system_permissions[language]));
   strings.set_permission_migration_running(Text(localization::permission_migration_running[language]));
   strings.set_permission_migration_failed(Text(localization::permission_migration_failed[language]));
   strings.set_retry_permission_migration(Text(localization::retry_permission_migration[language]));
@@ -248,7 +249,7 @@ inline int ApplyMainWindowStrings(
   strings.set_notification(Text(localization::notification[language]));
   strings.set_service_suppressed_message(
       Text(localization::windows_service_prompt_suppressed_message[language]));
-  strings.set_codec_h264(Text(localization::h264[language]));
+  strings.set_codec_auto(Text(localization::codec_auto[language]));
   strings.set_codec_av1(Text(localization::av1[language]));
   strings.set_self_hosted_settings(
       Text(localization::self_hosted_server_settings[language]));
@@ -324,6 +325,9 @@ inline int ApplyStreamWindowStrings(
   strings.set_stats_in(Text(localization::in[language]));
   strings.set_stats_out(Text(localization::out[language]));
   strings.set_stats_loss_rate(Text(localization::loss_rate[language]));
+  strings.set_display_fps_label(Text(localization::Literal("显示帧率", language)));
+  strings.set_decode_fps_label(Text(localization::Literal("解码帧率", language)));
+  strings.set_target_fps_label(Text(localization::Literal("目标帧率", language)));
   strings.set_stats_resolution(Text(localization::resolution[language]));
   strings.set_stats_video_latency(Text(localization::video_latency[language]));
   strings.set_stats_connection_latency(Text(localization::connection_latency[language]));

@@ -30,6 +30,10 @@ crossdesk-mcp serve --stdio --lab-device bench
 
 调用 `port_publish` 并传入 `{"name":"bench-adb","localPort":5037,"remotePort":5040}` 后，可在 MCP 所在机器上运行 `adb -H 127.0.0.1 -P 5040 devices -l`，读取被控桌面现有 ADB 服务的设备清单。映射支持 ADB 版本和设备枚举请求。`port_list` 显示当前映射，`port_unpublish` 接受同一个名称。断开会话会释放监听端口。
 
+MCP 通过原生 CLI 以设备 ID 建立会话，服务端需支持临时 `cli` 身份。面板中保存的授权用于管理 Agent 对该设备的访问。若被控端开启了 **仅允许可信设备控制**，当前 MCP 缺少所需的设备配对能力，此时请使用已与被控端配对的桌面或移动客户端。见 [可信设备与配对](../../docs/CONNECTIONS.md#trusted-devices)。
+
+目前侧栏已在 macOS 的 Codex 和 DSH 0.2.2-rc.1 验证；Harness 网页版不支持此侧栏。其他平台的画面、输入和系统权限表现请以实际环境为准。
+
 <a id="install-package"></a>
 
 ## 独立插件安装包（可选）
