@@ -8,28 +8,35 @@
 
 ## 准备工作
 
-需要准备两台电脑：
+安装本分支的桌面主包后即可运行 MCP。安装包包含 CLI、私有 Node.js 运行时和 ADB 36.0.0-13206524。将 MCP 客户端的 stdio 启动命令设为下表中的程序，参数为 `serve` 和 `--stdio`。
 
-- **本机**：运行 Codex 桌面版或 DeepSeek Harness（DSH）桌面版，安装 CrossDesk MCP。
-- **远端电脑**：安装并运行 [CrossDesk](https://www.crossdesk.cn/)，保持在线，准备好客户端显示的 9 位设备 ID 和访问密码。按系统提示授予屏幕录制、辅助功能等权限，详见 [客户端使用指南](../../docs/USER_GUIDE.md)。
+| 桌面平台 | 默认程序路径 |
+| --- | --- |
+| Windows x64 | 安装目录下的 `crossdesk-mcp.exe` |
+| Linux x64 | `/usr/bin/crossdesk-mcp` |
+| macOS Intel / Apple Silicon | `/Applications/CrossDesk.app/Contents/MacOS/crossdesk-mcp` |
 
-| 你使用的应用 | 本机需要准备什么 | 画面在哪里 |
-| --- | --- | --- |
-| DeepSeek Harness 桌面版 | 一个 CrossDesk MCP 平台插件包 | 当前对话的右侧浏览器 |
-| Codex 桌面版 | Node.js 22 或以上，以及 CrossDesk MCP 平台安装包 | 右侧内置浏览器 |
-| Codex CLI | Node.js 22 或以上，以及 CrossDesk MCP 平台安装包 | 系统浏览器或独立终端 |
+主控和被控端连接同一信令节点，默认地址随安装包的编译配置分发，也可以在连接面板中修改。两端绑定同一账号后，可从主控发起连接并留空设备密码。开启了本机双重认证的设备会在连接面板请求六位动态码。选择查看或控制授权后即可在 MCP 中访问相应功能。
 
-安装时需要联网下载依赖。MCP 和用于显示画面的应用应在同一台本机上运行。远端电脑使用自建服务器时，在连接面板的“高级设置”中填写相同的服务器和端口。
+### 远程诊断与 ADB 设备清单
 
-目前侧栏已在 macOS 的 Codex 和 DSH 0.2.2-rc.1 验证；Harness 网页版不支持此侧栏。其他平台的画面、输入和系统权限表现请以实际环境为准。
+先在连接面板保存被控桌面的别名。启动 MCP 时追加 `--lab-device` 和这个别名，例如：
+
+```sh
+crossdesk-mcp serve --stdio --lab-device bench
+```
+
+连接该设备并取得控制授权后，`agent_status` 返回主机信息，`terminal_exec` 支持 `hostname`、`adb version` 和 `adb devices -l`。远端 ADB 路径取自被控端的 CLI 设置。
+
+调用 `port_publish` 并传入 `{"name":"bench-adb","localPort":5037,"remotePort":5040}` 后，可在 MCP 所在机器上运行 `adb -H 127.0.0.1 -P 5040 devices -l`，读取被控桌面现有 ADB 服务的设备清单。映射支持 ADB 版本和设备枚举请求。`port_list` 显示当前映射，`port_unpublish` 接受同一个名称。断开会话会释放监听端口。
 
 <a id="install-package"></a>
 
-## 下载安装包
+## 独立插件安装包（可选）
 
 DSH 和 Codex 都使用下表中的**平台安装包**，其中已包含所需的原生程序。
 
-1. 登录 GitHub，打开 [CrossDesk 构建页面](https://github.com/kunkundi/crossdesk/actions/workflows/build-cli.yml)。
+1. 登录 GitHub，打开 [CrossDesk 构建页面](https://github.com/lx32056127/crossdesk/actions/workflows/build-cli.yml)。
 2. 选择一次成功的运行，在页面的 **Artifacts** 区域下载与你的本机对应的文件。
 3. 解压下载的 `.zip`，取出里面的 `.tgz` 安装包，例如 `chunkdash-crossdesk-mcp-0.2.0.tgz`。保留 `.tgz`，安装时直接使用它。
 
@@ -40,10 +47,9 @@ GitHub 要求登录后才能下载构建产物，操作说明见 [下载构建�
 | Apple Silicon Mac（M 系列芯片） | `crossdesk-mcp-darwin-arm64` |
 | Intel Mac | `crossdesk-mcp-darwin-x64` |
 | Linux x64（glibc） | `crossdesk-mcp-linux-x64` |
-| Linux arm64（glibc） | `crossdesk-mcp-linux-arm64` |
 | Windows x64 | `crossdesk-mcp-win32-x64` |
 
-Mac 可在“关于本机”中查看芯片；Windows 可在“设置 → 系统 → 系统信息”中查看系统类型；Linux 可运行 `uname -m` 查看架构，`x86_64` 对应 x64，`aarch64` 对应 arm64。
+Mac 可在“关于本机”中查看芯片；Windows 可在“设置 → 系统 → 系统信息”中查看系统类型；Linux 可运行 `uname -m` 查看架构，`x86_64` 对应 x64。
 
 不同平台解压后的 `.tgz` 文件名相同，请以下载时的产物名称区分。如果某次运行没有表中对应的产物，选择另一次提供该产物的运行；也可以按 [源码构建说明](DEVELOPMENT.md#从源码运行) 自行构建。
 
@@ -150,7 +156,7 @@ tool_timeout_sec = 90
 ## 用户连接流程
 
 1. 在右侧面板选择已保存设备，或选择“连接新设备”。
-2. 输入远端电脑的 **设备 ID** 和 **访问密码**。密码只在面板中填写，不发送到对话。
+2. 输入远端电脑的 **设备 ID**。同账号签名设备可留空访问密码，其他设备在面板中填写访问密码。
 3. 选择授权范围：**仅查看画面**适合观察和检查；需要打开网页、输入文字、操作文件时，选择 **允许 Agent 操作**。
 4. 点击 **授权并连接**。连接成功后，面板会显示远端桌面、分辨率和帧率。
 5. 回到对话下达任务。如果连接前已经安排了任务，Agent 会在连接就绪后继续执行。

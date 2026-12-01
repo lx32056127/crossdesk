@@ -28,6 +28,14 @@
   <a href="https://trendshift.io/repositories/17514?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-17514" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/17514/monthly?language=C%2B%2B" alt="kunkundi%2Fcrossdesk | Trendshift" width="250" height="55"/></a>
 </p>
 
+## 本分支的账号与设备
+
+桌面主包支持 Windows x64、Linux x64 和 macOS Intel / Apple Silicon，每个架构的安装包包含 GUI、`crossdesk-cli`、`crossdesk-mcp`、私有 Node.js 运行时和 ADB 36.0.0-13206524。Android arm64 APK 支持共享本机屏幕。在编译环境中设置 `CROSSDESK_DEFAULT_SERVER_HOST` 和可选的 `CROSSDESK_DEFAULT_SERVER_PORT`，桌面 GUI、CLI、MCP 和 Android 会使用该默认节点。未设置时使用回环地址和端口 29099；用户可在设置中改为自己的节点。STUN/TURN 地址由信令服务端下发。[主包构建](https://github.com/lx32056127/crossdesk/actions/workflows/build.yml) · [配套服务端](https://github.com/lx32056127/crossdesk-server/tree/cli)
+
+本地构建可导出上述环境变量。GitHub Actions 从 **Settings → Secrets and variables → Actions → Secrets** 读取同名 secret。留空即可发布使用回环默认值的通用包；填入后，推送和手动构建会把节点写入安装包，取得该包的人可以读取它。拉取请求的构建使用回环默认值。
+
+首次连接公开节点时，用管理员发放的邀请码注册或登录已有账号。该节点只允许同账号设备建立会话，信令服务在会话获准后签发临时 TURN 凭据。在其他设备登录同一账号后，可以查看、改名、解绑和连接已绑定的设备。启用「本机安全」中的双重认证后，新的控制端需要提交六位动态码。设备可以设置每次会话验证或指定授权时长。[CLI 与 ADB](apps/cli/docs/terminal-client.md) · [MCP 配置与远程诊断](apps/mcp/README.md) · [共享 Android 屏幕](apps/android/README.md)
+
 ## 特别赞助
 
 <table border="1">

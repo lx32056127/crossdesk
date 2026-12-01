@@ -28,6 +28,14 @@
   <a href="https://trendshift.io/repositories/17514?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-17514" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/17514/monthly?language=C%2B%2B" alt="kunkundi%2Fcrossdesk | Trendshift" width="250" height="55"/></a>
 </p>
 
+## Accounts and devices in this fork
+
+Desktop installers for Windows x64, Linux x64, and Intel and Apple Silicon Macs include the GUI, CLI, MCP server, private Node.js runtime and ADB 36.0.0-13206524. The Android arm64 APK supports screen sharing. Set `CROSSDESK_DEFAULT_SERVER_HOST` and optionally `CROSSDESK_DEFAULT_SERVER_PORT` in the build environment for all desktop tools and the Android app. Without a value, builds use loopback and port 29099. Users can change the endpoint in Settings. STUN/TURN is advertised by the signaling server. [Installer builds](https://github.com/lx32056127/crossdesk/actions/workflows/build.yml) · [Signaling server](https://github.com/lx32056127/crossdesk-server/tree/cli)
+
+Export the variables in your local build shell, or set the same names under **Settings → Secrets and variables → Actions → Secrets**. Leave the secrets empty to publish generic packages with loopback defaults. When set, push and manual builds embed the endpoint, which anyone with the resulting package can read. Pull request builds use loopback.
+
+On first connection, sign in or register with an administrator-issued invitation. The signaling server admits only devices owned by the same account and issues temporary TURN credentials for admitted sessions. Sign in on the other devices to list, rename, unbind and connect to them without a device password. A host with two-factor authentication enabled requests a six-digit code and can authorize that controller for one session or a chosen interval. [CLI and ADB](apps/cli/docs/terminal-client.md) · [MCP setup and remote diagnostics](apps/mcp/README.md) · [Android screen sharing](apps/android/README.md)
+
 ## Special Sponsors
 
 <table border="1">

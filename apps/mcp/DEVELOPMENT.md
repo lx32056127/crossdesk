@@ -248,13 +248,13 @@ crossdesk-mcp setup
 {
   "version": 1,
   "panel": "off",
-  "server": "api.crossdesk.cn",
-  "port": 9099,
+  "server": "signal.example.org",
+  "port": 29099,
   "devices": [{
     "alias": "work-pc",
     "device_id": "123456789",
-    "server": "api.crossdesk.cn",
-    "port": 9099,
+    "server": "signal.example.org",
+    "port": 29099,
     "authorization": "control",
     "credential": "environment",
     "environment_variable": "MY_CROSSDESK_PASSWORD"
