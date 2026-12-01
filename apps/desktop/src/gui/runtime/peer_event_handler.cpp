@@ -1,4 +1,5 @@
 #include "runtime/peer_event_handler.h"
+#include "runtime/device_access_password.h"
 
 #include <remote_action.h>
 #include <nlohmann/json.hpp>
@@ -67,20 +68,23 @@ bool PeerEventHandler::DataAllowed() const {
   return session && session->authorized && !session->closing;
 }
 
-void PeerEventHandler::SendClientInfo(MiniRtcPeerPtr* peer,
-                                      const std::string& client_id) {
+bool PeerEventHandler::SendClientInfo(MiniRtcPeerPtr* peer,
+                                      const std::string& client_id, const nlohmann::json& policy) {
   if (!peer) {
-    return;
+    return false;
   }
 
-  const nlohmann::json message = {{"type", "client_info"},
+  nlohmann::json message = {{"type", "client_info"},
                                   {"version", CROSSDESK_VERSION},
                                   {"platform", HostPlatformName(kClientPlatform)},
                                   {"device_name", GetHostName()}};
+  if (!policy.is_null() && client_id.rfind("C-", 0) != 0) message["password_access"] = policy;
   const std::string payload = message.dump();
   if (PeerSendSignalMessage(peer, payload.data(), payload.size()) != 0) {
     LOG_WARN("Failed to report client information");
+    return false;
   }
+  return true;
 }
 
 PeerEventHandler::PeerEventHandler(GuiRuntime& owner) : owner_(owner) {
@@ -248,7 +252,8 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
       runtime->signal_connected_ = true;
       runtime->need_to_send_recent_connections_ = true;
       LOG_INFO("Connected to signal server");
-      SendClientInfo(runtime->peer_, client_id);
+      try { SendClientInfo(runtime->peer_, client_id, access_password::Read()); }
+      catch (...) { SendClientInfo(runtime->peer_, client_id); }
       std::lock_guard<std::mutex> lock(runtime->password_change_mutex_);
       if (runtime->credential_recovery_in_progress_) {
         if (!handler->device_login_.UsedPassword()) {

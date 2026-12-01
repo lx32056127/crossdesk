@@ -7,6 +7,7 @@
 #include "platform/windows/service/shared_identity.h"
 #endif
 #include "rd_log.h"
+#include "runtime/device_access_password.h"
 
 namespace crossdesk {
 void GuiRuntime::InitializeTrustedDevices(const std::filesystem::path& directory) {
@@ -179,6 +180,15 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
 }
 
 void GuiRuntime::TickControllerTrust() {
+  const auto policy_now = std::chrono::steady_clock::now();
+  if (signal_connected_ && peer_ && policy_now >= next_password_policy_check_) {
+    next_password_policy_check_ = policy_now + std::chrono::seconds(3);
+    nlohmann::json policy;
+    try { policy = access_password::Read(); } catch (...) {}
+    if (policy != reported_password_policy_ &&
+        PeerEventHandler::SendClientInfo(peer_, client_id_, policy))
+      reported_password_policy_ = std::move(policy);
+  }
   struct Action {
     std::string id;
     PeerEventHandler* events;

@@ -329,7 +329,7 @@ SessionManager::SessionPtr SessionManager::Connect(
     const std::string& expected_key, bool saved_password) {
   if (stopping_ || sessions_.size() >= 24 || (controller_peer_ && !sessions_.empty()))
     throw std::runtime_error("LAN connection limit reached");
-  if (!ValidPassword(password))
+  if (!ValidAccessPassword(password))
     throw std::runtime_error(
         "LAN password must contain exactly 6 ASCII letters or digits");
   const auto target = ParseDialEndpoint(address, port);
@@ -497,7 +497,7 @@ void SessionManager::Message(const SessionPtr& s, const std::string& text) {
     Capable(j, s->channel->remote_address.find(':') != std::string::npos);
     s->auth_request = j.at("request_id");
     auto& submitted = j["password"].get_ref<std::string&>();
-    if (!ValidPassword(submitted)) {
+    if (!ValidAccessPassword(submitted)) {
       Wipe(submitted);
       Fail(s, "InvalidCredentials");
       return;
@@ -515,16 +515,18 @@ void SessionManager::Message(const SessionPtr& s, const std::string& text) {
       return;
     }
     s->phase = Session::Authenticating;
+    auto fixed = hooks_.fixed_verifier ? hooks_.fixed_verifier() : Json(nullptr);
     auth_jobs_.push_back(
         {s,
          std::async(std::launch::async,
                     [this, password = std::exchange(submitted, {}),
-                     record = identity_.verifier(),
+                     record = identity_.verifier(), fixed,
                      source = s->channel->remote_address,
                      target = identity_.id()]() mutable {
                       try {
                         auto result = auth_limiter_.Verify(source, target, [&] {
-                          return Identity::VerifyPassword(record, password);
+                          return Identity::VerifyPassword(record, password) ||
+                                 (!fixed.is_null() && Identity::VerifyPassword(fixed, password));
                         });
                         Wipe(password);
                         return result;
@@ -532,7 +534,7 @@ void SessionManager::Message(const SessionPtr& s, const std::string& text) {
                         Wipe(password);
                         throw;
                       }
-                    })});
+                    }), fixed});
     return;
   }
   if (s->phase == Session::AwaitAuthResult) {
@@ -673,6 +675,7 @@ void SessionManager::Tick() {
     bool failed = false;
     try {
       result = it->result.get();
+      if (hooks_.fixed_verifier && hooks_.fixed_verifier() != it->fixed) result.authenticated = false;
     } catch (...) {
       failed = true;
     }

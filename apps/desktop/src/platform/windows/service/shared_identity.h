@@ -26,6 +26,7 @@ class SharedHostIdentity {
   ~SharedHostIdentity();
   static bool Configured();
   static bool GuiPresent();
+  static void UpdateAccessPassword(const std::function<void(nlohmann::json&)>& change);
   static void UpdateSecondFactor(const std::function<void(nlohmann::json&)>& change);
   static bool Prepare(const std::filesystem::path& cache,
                       const std::filesystem::path& trusted_devices,

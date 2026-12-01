@@ -72,6 +72,7 @@ export component AccountDialog inherits SettingsDialog {
     in property <string> minutes;
     in property <bool> totp-enabled;
     in-out property <bool> security;
+    in property <int> password-access-mode;
     in property <[AccountDevice]> devices;
     in property <string> device-name;
     in property <image> enrollment-qr;
@@ -118,6 +119,20 @@ export component AccountDialog inherits SettingsDialog {
             }
             if root.security: VerticalLayout {
                 spacing: 8px;
+                Heading { text: "设备访问密码"; }
+                Caption { text: root.password-access-mode == 0 ? "跨账号 ID 密码连接已关闭" :
+                    root.password-access-mode == 2 ? "可使用固定密码或随机密码连接" : "可使用随机密码连接"; }
+                fixed := Field { placeholder-text: "固定密码，6–128 个可打印 ASCII 字符"; input-type: password; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Action { text: "保存固定密码"; enabled: fixed.text.character-count >= 6 && fixed.text.character-count <= 128;
+                        clicked => { root.request("access_fixed",fixed.text,"",""); fixed.text = ""; } }
+                    Action { text: "仅随机密码"; enabled: root.password-access-mode != 1;
+                        clicked => { root.request("access_random","","",""); fixed.text = ""; } }
+                    Action { text: "关闭跨账号"; enabled: root.password-access-mode != 0;
+                        clicked => { root.request("access_disabled","","",""); fixed.text = ""; } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
                 Heading { text: root.totp-enabled ? "动态验证码 · 已启用" : "动态验证码"; }
                 if !root.totp-enabled && root.secret == "": Action {
                     text: "设置身份验证器"; clicked => { root.request("otp_generate","","",""); }

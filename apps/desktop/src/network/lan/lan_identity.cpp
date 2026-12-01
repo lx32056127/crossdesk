@@ -447,6 +447,11 @@ std::string RandomHex(size_t bytes) {
           "Random generator failed");
   return Hex(data.data(), bytes);
 }
+bool ValidAccessPassword(const std::string& password) {
+  return password.size() >= 6 && password.size() <= 128 &&
+         std::all_of(password.begin(), password.end(), [](unsigned char c) { return c >= 32 && c < 127; });
+}
+
 bool ValidPassword(const std::string& password) {
   return password.size() == 6 &&
          password.find_first_not_of(
@@ -599,8 +604,7 @@ std::string Identity::ReadPassword() const {
       "crossdesk.lan.password.v1:" + id_ + ":" + verifier().dump());
 }
 nlohmann::json Identity::RegisterPassword(const std::string& password) {
-  Require(ValidPassword(password),
-          "LAN password must contain exactly 6 ASCII letters or digits");
+  Require(ValidAccessPassword(password), "密码须为 6 至 128 个可打印 ASCII 字符");
   const auto record = DevicePassword::Hash(password);
   Require(record.has_value(), "Cannot derive LAN password verifier");
   return {{"version", 3}, {"salt", record->salt}, {"hash", record->hash}};
@@ -613,7 +617,7 @@ bool Identity::CurrentVerifier(const nlohmann::json& verifier) {
 }
 bool Identity::VerifyPassword(const nlohmann::json& verifier,
                               const std::string& password) {
-  if (!ValidPassword(password) || !CurrentVerifier(verifier)) return false;
+  if (!ValidAccessPassword(password) || !CurrentVerifier(verifier)) return false;
   return DevicePassword::Verify(
       DevicePasswordRecord{verifier["salt"], verifier["hash"]}, password);
 }

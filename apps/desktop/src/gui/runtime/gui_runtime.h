@@ -67,6 +67,9 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool SendTcpFrame(const DesktopTcpForward::Link& link, std::string_view data);
   std::mutex account_mutex_;
   std::optional<nlohmann::json> pending_account_result_;
+  bool password_join_server_ = false;
+  std::chrono::steady_clock::time_point next_password_policy_check_{};
+  nlohmann::json reported_password_policy_;
   std::string account_only_endpoint_;  // UI thread
   struct AccountMember {
     std::string name;

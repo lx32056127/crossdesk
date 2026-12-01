@@ -50,6 +50,8 @@ public:
   auto EnterCallback() { return callbacks_.Enter(); }
   void Deactivate() { callbacks_.Close(); }
 
+  static bool SendClientInfo(MiniRtcPeerPtr* peer, const std::string& client_id,
+                             const nlohmann::json& policy = nullptr);
   static void OnReceiveVideoBuffer(const MiniRtcVideoFrame *video_frame,
                                    const char *user_id, size_t user_id_size,
                                    const char *src_id, size_t src_id_size,
@@ -80,7 +82,7 @@ public:
 private:
   static void DispatchConnectionStatus(MiniRtcConnectionStatus status, const char* id,
                                        size_t size, void* context);
-  static void SendClientInfo(MiniRtcPeerPtr* peer, const std::string& client_id);
+
   bool QueueEarlyData(const char* data, size_t size, const char* label,
                       size_t label_size);
   std::weak_ptr<lan::Session> direct_;

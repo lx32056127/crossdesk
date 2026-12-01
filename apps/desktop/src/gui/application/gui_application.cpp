@@ -1,3 +1,4 @@
+#include "runtime/device_access_password.h"
 #include <ctime>
 #include "adb_path.h"
 #include "runtime/account_endpoints.h"
@@ -2172,7 +2173,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
             recent.lan.port != port)
           continue;
         lan_expected_key_ = recent.lan.fingerprint;
-        if (use_saved_password && recent.remember_password && lan::ValidPassword(recent.password) &&
+        if (use_saved_password && recent.remember_password && lan::ValidAccessPassword(recent.password) &&
             (!lan::IsDnsName(address) ||
              lan::ValidFingerprint(lan_expected_key_))) {
           lan_saved_password_ = true;
@@ -2405,7 +2406,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
                                              bool remember) {
     const auto props = FindRemoteSession(ui_->connection_dialog_remote_id);
     const std::string password(value);
-    if (!props || password.empty() || password.size() > 6) {
+    if (!props || password.empty() || password.size() > 128) {
       return;
     }
     if (!props->connection_auth_.Begin(password)) return;
@@ -2855,6 +2856,7 @@ void GuiApplication::Tick() {
     const auto error = account->value("error", account->value("error_code", ""));
     for (bool gallery : {false, true}) ui_->Window(gallery)->set_account_status(UiText(error));
     if (account->contains("devices") && account->at("devices").is_array()) {
+      password_join_server_ = account->value("password_join_version", 0) == 1;
       const bool account_only = account->value("account_only", false);
       account_only_endpoint_ = account_only ? AccountKey(params_.signal_server_ip, params_.signal_server_port) : "";
       const auto name = account->value("account", "");
@@ -2879,11 +2881,11 @@ void GuiApplication::Tick() {
       auto ids = nlohmann::json::array();
       for (const auto& [id, _] : members) ids.push_back(id);
       const auto binding = nlohmann::json::array({params_.signal_server_ip, params_.signal_server_port,
-                                                  self, account_only, std::move(ids)}).dump();
+                                                  self, account_only, password_join_server_, std::move(ids)}).dump();
       if (ui_->saved_account_binding != binding) {
         try {
           SaveAccountEndpoint(params_.signal_server_ip, params_.signal_server_port,
-                              self, account->at("devices"), account_only);
+                              self, account->at("devices"), account_only, password_join_server_);
           ui_->saved_account_binding = binding;
         } catch (const std::exception& e) {
           ui_->saved_account_binding.clear();
@@ -4811,6 +4813,19 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
       if (auto props = FindRemoteSession(value)) CloseRemoteSession(props);
       return;
     }
+    if (op == "access_fixed" || op == "access_random" || op == "access_disabled" ||
+        op == "list" || op == "local_settings") {
+      try {
+        if (op.rfind("access_", 0) == 0) {
+          access_password::Set(op.substr(7), value);
+          next_password_policy_check_ = {};
+        }
+        const auto policy = access_password::Read();
+        for (auto w : {ui_->main, ui_->wall})
+          w->set_password_access_mode(policy.is_null() ? 0 : policy.contains("fixed") ? 2 : 1);
+        if (op.rfind("access_", 0) == 0) { main->set_account_status("已保存"); return; }
+      } catch (const std::exception& e) { main->set_account_status(UiText(e.what())); return; }
+    }
     if (op == "list" || op == "local_settings") {
       try { main->set_account_adb_path(UiText(adb::ConfiguredPath())); }
       catch (const std::exception& e) { main->set_account_status(UiText(e.what())); }
@@ -5711,6 +5726,7 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
       }
       owned_account_devices_.clear();
       account_only_endpoint_.clear();
+      password_join_server_ = false;
       ui_->saved_account_binding.clear();
       for (auto window : {ui_->main, ui_->wall}) {
         window->set_account_devices(std::make_shared<slint::VectorModel<ui::AccountDevice>>());
@@ -6518,17 +6534,13 @@ bool GuiApplication::AddGalleryDevice(const std::string& input,
           ui_->wall->global<ui::LanStrings>().invoke_error_message(UiText(e.what())));
       return false;
     }
-    if (!lan::ValidPassword(password))
-      return error("访问密码必须为 6 位英文字母或数字，区分大小写。");
+    if (!lan::ValidAccessPassword(password))
+      return error("访问密码须为 6 至 128 个可打印 ASCII 字符");
   } else {
     id = gallery::Workspace::NormalizeId(input);
     if (!gallery::Workspace::ValidId(id))
       return error("请输入有效的 9 位设备 ID");
-    if (password.empty() || password.size() > 6 ||
-        password.find_first_not_of(
-            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") !=
-            std::string::npos)
-      return error("请输入 1–6 位英文字母或数字密码");
+    if (!lan::ValidAccessPassword(password)) return error("访问密码须为 6 至 128 个可打印 ASCII 字符");
     if (!signal_connected_ && !DetachedHostFrontend())
       return error("尚未连接服务器，请稍后重试");
   }

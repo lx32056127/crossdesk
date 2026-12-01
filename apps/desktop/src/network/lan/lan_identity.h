@@ -50,6 +50,7 @@ inline constexpr char kAllInterfaces[] = "::";
 std::vector<Interface> LocalIpInterfaces(bool physical_only = false);
 std::vector<Interface> LocalMulticastInterfaces();
 std::string RandomHex(size_t bytes);
+bool ValidAccessPassword(const std::string& password);
 bool ValidPassword(const std::string& password);
 bool VerifyLanCertificate(X509* cert);
 

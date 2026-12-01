@@ -123,7 +123,7 @@ MiniRtcParams ControllerSession::Parameters() {
   return p;
 }
 bool ControllerSession::OwnsTarget(const SessionOptions& options, const std::string& target) {
-  return !LocalControllerId(options.host, options.port, target).empty();
+  return LocalAccountController(options.host, options.port, target).owns_target;
 }
 bool ControllerSession::SubmitOtp(const std::string& code) {
   bool secure;
@@ -180,15 +180,17 @@ void ControllerSession::Connect(SessionOptions options, std::string device,
   }
   otp_nonce_.clear(); submitted_nonce_.clear(); signed_id_.clear();
   const auto base = platform::GetConfigPath("CrossDesk");
-  const auto owner = LocalControllerId(options_.host, options_.port, device_);
+  const auto owner = LocalAccountController(options_.host, options_.port, device_);
   std::string seed;
-  if (!owner.empty()) {
-    std::fill(password_.begin(), password_.end(), '\0');
-    password_.clear();
+  if (!owner.id.empty()) {
+    if (owner.owns_target) {
+      std::fill(password_.begin(), password_.end(), '\0');
+      password_.clear();
+    }
     auto identity = device_identity_store::Read(base / "trusted-devices");
     if (!identity) throw std::runtime_error("The bound controller identity is missing");
     seed = identity->at("trust_private_key").get<std::string>();
-    signed_id_ = "C-" + owner;
+    signed_id_ = "C-" + owner.id;
   } else {
     device_identity_store::Update(base / "cli-identity", [&](auto& d, bool exists) {
       if (!exists) d["key"] = mobile_controller::DeviceTrustIdentity::GeneratePrivateKey();

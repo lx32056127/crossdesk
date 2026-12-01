@@ -222,17 +222,24 @@ SharedHostIdentity::~SharedHostIdentity() {
   if (lease_ != INVALID_HANDLE_VALUE) CloseHandle(lease_);
 }
 
-void SharedHostIdentity::UpdateSecondFactor(const std::function<void(Json&)>& change) {
+static void UpdateSecuritySetting(const wchar_t* file_name, const wchar_t* lock_name, const std::function<void(Json&)>& change) {
   RequireMachineDirectory(true);
-  Handle lock{Lock(L"second-factor.lock")};
-  if (lock.value == INVALID_HANDLE_VALUE) ThrowIoError(GetLastError(), "Cannot lock 2FA settings");
-  const auto file = UnattendedDataPath() / L"second-factor.json";
+  Handle lock{Lock(lock_name)};
+  if (lock.value == INVALID_HANDLE_VALUE) ThrowIoError(GetLastError(), "Cannot lock device security settings");
+  const auto file = UnattendedDataPath() / file_name;
   Json document = Json::object();
   if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES) document = Document(file);
-  else if (GetLastError() != ERROR_FILE_NOT_FOUND) ThrowIoError(GetLastError(), "Cannot read 2FA settings");
+  else if (GetLastError() != ERROR_FILE_NOT_FOUND) ThrowIoError(GetLastError(), "Cannot read device security settings");
   const auto before = document;
   change(document);
-  if (before != document) WriteMachine(L"second-factor.json", document.dump());
+  if (before != document) WriteMachine(file_name, document.dump());
+}
+
+void SharedHostIdentity::UpdateSecondFactor(const std::function<void(Json&)>& change) {
+  UpdateSecuritySetting(L"second-factor.json", L"second-factor.lock", change);
+}
+void SharedHostIdentity::UpdateAccessPassword(const std::function<void(Json&)>& change) {
+  UpdateSecuritySetting(L"access-password.json", L"access-password.lock", change);
 }
 
 bool SharedHostIdentity::Configured() {

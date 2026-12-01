@@ -73,6 +73,7 @@ class SessionManager {
     std::function<std::function<Prepared()>(const SessionPtr&)> prepare;
     std::function<void(const SessionPtr&)> attached, connected, closed;
     std::function<void(const std::string&)> error, diagnostic;
+    std::function<nlohmann::json()> fixed_verifier;
   };
   SessionManager(std::filesystem::path directory, Hooks hooks);
   // Outgoing-only. The caller owns the registered peer and closes it after
@@ -133,6 +134,7 @@ class SessionManager {
   struct AuthJob {
     SessionPtr session;
     std::future<DeviceAuthLimiter::Result> result;
+    nlohmann::json fixed;
   };
   struct PrepareJob {
     SessionPtr session;

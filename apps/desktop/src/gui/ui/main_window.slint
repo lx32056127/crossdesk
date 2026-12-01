@@ -352,6 +352,7 @@ component ServicePromptDialog inherits DialogSurface {
 component PasswordInput inherits FlatSurface {
     in-out property <string> text;
     in property <int> max-length: 0;
+    in property <bool> masked: false;
     in property <length> text-size: ImGuiFontStyle.base;
     in property <bool> error: false;
     private property <string> previous-text;
@@ -371,7 +372,7 @@ component PasswordInput inherits FlatSurface {
     editor := TextInput {
         x: 12px; y: 1px; width: parent.width - 24px; height: parent.height - 2px;
         text <=> root.text;
-        input-type: InputType.text;
+        input-type: root.masked ? InputType.password : InputType.text;
         single-line: true;
         color: #202124;
         font-size: root.text-size;
@@ -698,7 +699,7 @@ export component MainWindow inherits Window {
     in-out property <string> lan-prompt-endpoint;
     function submit-connection-password() {
         if root.lan-open {
-            if root.lan-connecting || root.lan-retry-after > 0 || root.lan-access-password.character-count != 6 { return; }
+            if root.lan-connecting || root.lan-retry-after > 0 || (root.lan-access-password.character-count < 6 || root.lan-access-password.character-count > 128) { return; }
             root.lan-connect(root.lan-remote-address, root.lan-remote-port, root.lan-access-password, root.lan-remember-password);
             root.lan-access-password = "";
         } else { root.connection-submit-password(root.connection-password, root.connection-remember-password); }
@@ -870,6 +871,7 @@ export component MainWindow inherits Window {
     callback tcp-stop(int);
     in-out property <bool> account-open: false;
     in-out property <bool> account-security;
+    in-out property <int> password-access-mode;
     in property <string> account-adb-path;
     in property <string> account-minutes;
     in property <string> default-host;
@@ -3128,14 +3130,14 @@ export component MainWindow inherits Window {
                 x: (parent.width - self.width) / 2; y: connection-prompt-text.y + connection-prompt-text.height + 16px;
                 width: 164px; height: 36px; text-size: 16px;
                 border-radius: UiRadius.control;
-                text <=> root.connection-password;
+                text <=> root.connection-password; masked: true; max-length: 128;
                 accepted => { root.submit-connection-password(); }
             }
             if root.lan-open && !root.lan-connecting: PasswordInput {
                 x: (parent.width - self.width) / 2; y: connection-prompt-text.y + connection-prompt-text.height + 16px;
-                width: 164px; height: 36px; text-size: 16px; max-length: 6;
+                width: 164px; height: 36px; text-size: 16px; max-length: 128;
                 border-radius: UiRadius.control;
-                text <=> root.lan-access-password;
+                text <=> root.lan-access-password; masked: true;
                 accepted => { root.submit-connection-password(); }
             }
             if root.prompt-password-required && !root.prompt-validating: Rectangle {
@@ -3169,7 +3171,7 @@ export component MainWindow inherits Window {
                 }
                 if root.prompt-password-required && !root.prompt-validating: WorkbenchButton {
                     primary: true; text: root.lan-open && root.lan-key-change != "" ? GalleryStrings.texts[223] : UiStrings.ok;
-                    enabled: !root.lan-open || (root.lan-retry-after == 0 && root.lan-access-password.character-count == 6);
+                    enabled: !root.lan-open || (root.lan-retry-after == 0 && root.lan-access-password.character-count >= 6 && root.lan-access-password.character-count <= 128);
                     clicked => { root.submit-connection-password(); }
                 }
                 if !root.prompt-password-required && !root.prompt-pending: WorkbenchButton {
@@ -3677,6 +3679,7 @@ export component MainWindow inherits Window {
             account: root.account-name; status: root.account-status; devices: root.account-devices;
             enrollment-qr: root.enrollment-qr; device-name: root.enrollment-device;
             security <=> root.account-security;
+            password-access-mode: root.password-access-mode;
             adb-path: root.account-adb-path; minutes: root.account-minutes;
             endpoint: root.active-endpoint; can-configure: !root.settings-session-active;
             request(op, a, b, c) => {root.account-action(op, a, b, c);}

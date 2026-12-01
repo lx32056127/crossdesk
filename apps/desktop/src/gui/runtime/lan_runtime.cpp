@@ -1,6 +1,7 @@
 #include <display_stream_id.h>
 
 #include "rd_log.h"
+#include "runtime/device_access_password.h"
 #include "runtime/gui_runtime.h"
 #if defined(__linux__) && !defined(__OHOS__)
 #include "platform/linux/headless/headless_console.h"
@@ -28,6 +29,10 @@ void GuiRuntime::InitializeLan() {
 #endif
   lan_error_.clear();
   lan::SessionManager::Hooks hooks;
+  hooks.fixed_verifier = [] {
+    const auto policy = access_password::Read();
+    return policy.contains("fixed") ? policy.at("fixed") : nlohmann::json(nullptr);
+  };
   hooks.diagnostic = [](const std::string& line) {
     LOG_INFO("LAN dial {}", line);
   };
@@ -174,7 +179,7 @@ void GuiRuntime::ConnectLan(const std::string& address, unsigned port,
     props->enable_mouse_control_ = !background;
     props->audio_capture_button_pressed_ = !background;
     props->remember_password_ = remember_password;
-    if (remember_password && lan::ValidPassword(password))
+    if (remember_password && lan::ValidAccessPassword(password))
       std::memcpy(props->remote_password_, password.data(), password.size());
     auto session =
         lan_->Connect(address, port, std::move(password), lan_expected_key_,
