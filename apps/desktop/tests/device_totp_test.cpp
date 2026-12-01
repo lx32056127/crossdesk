@@ -46,6 +46,15 @@ int main() {
   DeviceTotp unreadable([](const auto&) { throw std::runtime_error("read failed"); });
   CheckReadError([&] { unreadable.Enabled(); });
   CheckReadError([&] { unreadable.Leased(a, 1234567890); });
+  DeviceTotp::Document changed = DeviceTotp::Document::object();
+  DeviceTotp settings([&](const auto& edit) { edit(changed); });
+  Check(!settings.Duration());
+  settings.Enable(seed, "287082", 60, 59);
+  Check(settings.Approve(a, "081804", 1111111109));
+  Check(!settings.ChangeDuration("bad", 0, 1111111111) && settings.Duration() == 60);
+  Check(settings.Leased(a, 1111111111));
+  Check(settings.ChangeDuration("050471", 0, 1111111111) && settings.Duration() == 0);
+  Check(changed.at("totp").at("leases").empty() && !settings.Leased(a, 1111111112));
   Check(DeviceTotp::NewSecret().size() == 32 && DeviceTotp::NewSecret() != DeviceTotp::NewSecret());
   std::cout << "RFC 6238, replay, lockout, session-only, key binding, expiry, revocation and storage errors passed\n";
 }

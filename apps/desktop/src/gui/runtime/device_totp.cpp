@@ -80,9 +80,27 @@ std::string DeviceTotp::NewSecret() {
   return secret;
 }
 bool DeviceTotp::Enabled() const {
-  bool enabled = false;
-  update_([&](Document& d) { enabled = HasPolicy(d); });
-  return enabled;
+  return Duration().has_value();
+}
+std::optional<int> DeviceTotp::Duration() const {
+  std::optional<int> seconds;
+  update_([&](Document& d) { if (HasPolicy(d)) seconds = d.at("totp").at("seconds").get<int>(); });
+  return seconds;
+}
+bool DeviceTotp::ChangeDuration(const std::string& code, int seconds, int64_t now) {
+  if (seconds < 0 || seconds > 365 * 86400) throw std::invalid_argument("授权时长无效");
+  bool changed = false;
+  update_([&](Document& d) {
+    if (!HasPolicy(d)) return;
+    auto& policy = d.at("totp");
+    if (!Verify(policy, code, now)) return;
+    if (policy.at("seconds") != seconds) {
+      policy["seconds"] = seconds;
+      policy["leases"] = Document::object();
+    }
+    changed = true;
+  });
+  return changed;
 }
 void DeviceTotp::Enable(const std::string& secret, const std::string& code, int seconds, int64_t now) {
   auto step = Match(secret, code, now);
