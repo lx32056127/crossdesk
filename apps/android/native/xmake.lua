@@ -9,10 +9,15 @@ add_requires("openssl3 3.3.2", {system = false, configs = {shared = false}})
 
 includes("../../../libs/controller/mobile_direct.lua")
 target("crossdesk_android")
+    set_languages("c++20")
     add_mobile_direct_connection("../../..")
     set_kind("shared")
     add_deps("minirtc")
     add_packages("nlohmann_json", "libyuv", "openssl3")
+    local desktop = "../../../apps/desktop/src"
+    add_includedirs(desktop .. "/common", desktop .. "/gui")
+    add_files("screen_host.cpp", desktop .. "/common/private_file.cpp", desktop .. "/gui/runtime/device_identity_store.cpp",
+              desktop .. "/gui/runtime/device_totp.cpp", desktop .. "/gui/runtime/trusted_devices.cpp")
     add_files("rtc_bridge.cpp", "../../../libs/wire/src/remote_action.cpp", "../../../libs/wire/src/app_version.cpp", "../../../libs/wire/src/file_transfer.cpp", "../../../libs/controller/src/mobile_device_trust.cpp")
     add_files("../../../libs/controller/src/mobile_game_layout.cpp")
     add_includedirs("../../../libs/controller/include")

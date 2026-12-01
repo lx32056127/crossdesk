@@ -8,6 +8,9 @@ from urllib.parse import quote
 
 ANDROID = Path(__file__).resolve().parents[1]
 ROOT = ANDROID.parents[1]
+MINIRTC = ROOT / 'deps/submodules/minirtc'
+PATCH = ROOT / 'deps/patches/minirtc-data-encryption.patch'
+SOURCE_REPO = 'https://github.com/lx32056127/crossdesk'
 COMPONENTS = {
     'asio', 'concurrentqueue', 'dav1d', 'glib', 'inih', 'nlohmann_json',
     'kcp', 'libdatachannel', 'libffi', 'libnice', 'libsrtp', 'libyuv',
@@ -20,9 +23,27 @@ def git(*args, cwd=ROOT):
     return subprocess.check_output(['git', *args], cwd=cwd, text=True).strip()
 
 
+def source_modified():
+    status = subprocess.check_output(['git', 'status', '--porcelain=v1', '-z',
+                                      '--untracked-files=normal', '--ignore-submodules=none'], cwd=ROOT)
+    if not status:
+        return False
+    if status != b' M deps/submodules/minirtc\0':
+        return True
+    # Xmake applies this tracked patch during configuration. A changed gitlink,
+    # staged edits, untracked files or any extra patch delta change the source.
+    if (git('rev-parse', 'HEAD:deps/submodules/minirtc') != git('rev-parse', 'HEAD', cwd=MINIRTC)
+            or git('diff', '--cached', '--name-only', cwd=MINIRTC)
+            or git('ls-files', '--others', '--exclude-standard', cwd=MINIRTC)):
+        return True
+    actual = subprocess.check_output(['git', 'diff', '--binary', '--no-ext-diff', '--no-color',
+                                      '--abbrev=7', '--src-prefix=a/', '--dst-prefix=b/', 'HEAD'], cwd=MINIRTC)
+    return actual != PATCH.read_bytes()
+
+
 def write_pages(output, catalog, additional, revision, minirtc):
     """Small navigation catalog and separate, offline-selectable license documents."""
-    source = f'https://github.com/kunkundi/crossdesk/tree/{revision}'
+    source = f'{SOURCE_REPO}/tree/{revision}'
     mini_source = f'https://github.com/kunkundi/minirtc/tree/{minirtc}'
     components = []
     for entry in catalog['components']:
@@ -50,6 +71,7 @@ def write_pages(output, catalog, additional, revision, minirtc):
         ('原生构建配方', ANDROID / 'native/xmake.lua'),
         ('OpenSSL 构建配方', ROOT / 'deps/submodules/minirtc/thirdparty/openssl/xmake.lua'),
         ('MiniRTC 构建配方', ROOT / 'deps/submodules/minirtc/xmake.lua'),
+        ('MiniRTC 传输补丁', PATCH),
         ('原生构建脚本', ANDROID / 'scripts/build_native.py'),
         ('SVT-AV1 构建配方', ROOT / 'deps/submodules/minirtc/thirdparty/svt-av1/xmake.lua'),
     ]
@@ -80,14 +102,14 @@ def write_pages(output, catalog, additional, revision, minirtc):
     if not tag:
         versions = sorted(value for value in tags if value.startswith(('v', 'android-v')))
         tag = versions[0] if versions else None
-    dirty = bool(git('status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'))
+    dirty = source_modified()
     if os.environ.get('CROSSDESK_RELEASE_BUILD') == 'YES' and (dirty or not tag or not tag.startswith(('v', 'android-v'))):
         raise ValueError('Release source must be a clean checkout of a version tag, with matching submodules')
     metadata = {
         'schemaVersion': 1, 'revision': revision, 'tag': tag,
         'isModified': dirty,
         'sourceURL': source,
-        'buildInstructionsURL': f'https://github.com/kunkundi/crossdesk/blob/{quote(revision, safe="")}/apps/android/README.md',
+        'buildInstructionsURL': f'{SOURCE_REPO}/blob/{quote(revision, safe="")}/apps/android/README.md',
         'buildDocuments': build_documents, 'miniRTCRevision': minirtc,
     }
     (output / 'SourceMetadata.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
@@ -107,7 +129,7 @@ def main():
         'You can rebuild/relink modified libraries and install an APK signed with your own key.\n',
         f'Application base revision: {revision}\nMiniRTC base revision: {minirtc}\n'
         'This development build may contain local changes in CrossDesk and the MiniRTC submodule.\n'
-        'Source: https://github.com/kunkundi/crossdesk\n'
+        f'Source: {SOURCE_REPO}\n'
         'Build: apps/android/README.md; native source: deps/submodules/minirtc\n',
         (ROOT / 'LICENSE').read_text(),
     ]

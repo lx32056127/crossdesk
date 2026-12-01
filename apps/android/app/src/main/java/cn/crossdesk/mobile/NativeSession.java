@@ -35,6 +35,8 @@ final class NativeSession implements AutoCloseable {
         default void displayResolutionFailed(long requestId) { }
         default void signaling(int state, String deviceId) { }
         default void signalingEnded(String reason) { ended(reason); }
+        default void otpChallenge(NativeSession session, String device, String nonce) { }
+        default void accountResult(JSONObject message) { }
         default void presence(JSONObject message) { }
         default void announcement(JSONObject message) { }
         default void announcementFailed(String requestId) { }
@@ -278,6 +280,15 @@ final class NativeSession implements AutoCloseable {
                     int width = event.getInt("width"), height = event.getInt("height");
                     ui(() -> listener.videoSize(width, height));
                 } else if (type == 7) networkStatistics.receive(new RemoteNetworkStatistics.Report(event),RemoteNetworkStatistics.now());
+                else if (type == 14 && hosting && ScreenShareService.owns(this)) {
+                    String peer = event.getString("peer"), epoch = event.getString("epoch");
+                    int flag = event.getInt("flag");
+                    float x = (float) event.getDouble("x"), y = (float) event.getDouble("y");
+                    if (handle != 0 && nHostInputAllowed(handle, peer, epoch))
+                        ui(() -> ScreenInputService.pointer(this, epoch, flag, x, y));
+                }
+                else if (type == 13) ui(() -> listener.otpChallenge(this, remote, event.optString("nonce")));
+                else if (type == 12 && signalReady) ui(()->listener.accountResult(event));
                 else if (type == 8 && signalReady) ui(() -> listener.announcement(event));
                 else if (type == 9 && signalReady && presenceRequested) {
                     long generation=event.optLong("generation");
@@ -313,6 +324,48 @@ final class NativeSession implements AutoCloseable {
     void announcementRequest(JSONObject request,String requestId){
         byte[] bytes=request.toString().getBytes(StandardCharsets.UTF_8);
         execute(()->{if(!signalReady||identity.isEmpty()||!nAnnouncementRequest(handle,bytes))ui(()->listener.announcementFailed(requestId));});
+    }
+    private volatile boolean hosting;
+    private String publicIdentity() { return identity.split("@", 2)[0]; }
+    void startHosting(java.util.function.Consumer<Boolean> ready) {
+        RTC.execute(() -> {
+            hosting = !closed && handle != 0 && signalReady && ScreenShareService.owns(this)
+                && nHostStart(handle, context.getNoBackupFilesDir().getAbsolutePath());
+            boolean result = hosting;
+            main.post(() -> ready.accept(result));
+        });
+    }
+    void stopHosting() {
+        hosting = false;
+        RTC.execute(() -> { if (handle != 0) nHostStop(handle, publicIdentity()); });
+    }
+    void releaseReader(android.media.ImageReader reader) { RTC.execute(reader::close); }
+    void hostFrame(android.media.Image image, Runnable done) {
+        RTC.execute(() -> {
+            try {
+                if (!hosting || closed || handle == 0 || !ScreenShareService.owns(this)) return;
+                if (image != null) {
+                    android.media.Image.Plane p = image.getPlanes()[0];
+                    if (p.getPixelStride() == 4)
+                        nHostFrame(handle, p.getBuffer(), p.getRowStride(), image.getWidth(), image.getHeight());
+                }
+                nHostTick(handle, publicIdentity());
+            } finally {
+                if (image != null) image.close();
+                done.run();
+            }
+        });
+    }
+    void submitOtp(String nonce, String code) {
+        execute(() -> { if (handle == 0 || !nSubmitOtp(handle, nonce, code)) fail("验证码发送失败"); });
+    }
+    void accountRequest(JSONObject request) {
+        byte[] payload = request.toString().getBytes(StandardCharsets.UTF_8);
+        execute(() -> {
+            if (!signalReady || !nAccountRequest(handle, payload))
+                ui(() -> listener.accountResult(new JSONObject()));
+            java.util.Arrays.fill(payload, (byte) 0);
+        });
     }
     void presenceRequest(JSONArray ids){
         // Own the caller's list before crossing to the serialized RTC executor.
@@ -454,6 +507,14 @@ final class NativeSession implements AutoCloseable {
     private static native void nControl(long handle, int type, int value);
     private static native boolean nDisplayResolution(long handle,int displayId,String displayKey,int width,int height,long requestId);
     private static native boolean nVideoSettings(long handle,int quality,int frameRate,int preference,long requestId);
+    static native String nHostFactor(String path, String operation, String secret, String code, int seconds);
+    private static native boolean nHostStart(long handle, String directory);
+    private static native void nHostStop(long handle, String identity);
+    private static native void nHostTick(long handle, String identity);
+    private static native void nHostFrame(long handle, java.nio.ByteBuffer rgba, int stride, int width, int height);
+    private static native boolean nHostInputAllowed(long handle, String id, String epoch);
+    private static native boolean nSubmitOtp(long handle, String nonce, String code);
+    private static native boolean nAccountRequest(long handle, byte[] data);
     private static native boolean nAnnouncementRequest(long handle,byte[] data);
     private static native boolean nPresenceRequest(long handle,byte[] data);
     private static native boolean nClipboard(long handle, byte[] data);

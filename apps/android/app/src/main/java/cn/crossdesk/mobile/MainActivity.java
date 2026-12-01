@@ -71,6 +71,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private final java.util.List<Runnable> previewCards=new java.util.ArrayList<>();
     private final Runnable previewChanged=this::renderPreviews;
     private NativeSession session, signaling;
+    private static final int CAPTURE_SCREEN = 43;
+    private boolean choosingProjection;
     private final android.net.ConnectivityManager.NetworkCallback signalingNetwork =
         new android.net.ConnectivityManager.NetworkCallback() {
             @Override public void onAvailable(android.net.Network network) {
@@ -507,6 +509,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void connectOrPrompt(String id){
         expectedHostKey=history.fingerprint(serverKey(),id);
+        if (id.matches("[0-9]{9}") && accountOnlyEndpoint.equals(serverKey())) {
+            if (!accountBound) { openAccount(); return; }
+            rememberPassword=false;
+            begin(id,"",false);
+            return;
+        }
         String stored;
         try{stored=history.password(serverKey(),id);}catch(Exception error){passwordSheet(id,L10n.tr("已保存密码无法读取，请重新输入"),true);return;}
         if(!stored.isEmpty()){rememberPassword=true;begin(id,stored,true);return;}
@@ -635,6 +643,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         toggle.setOnCheckedChangeListener((button,checked)->{inputs.setVisibility(checked?View.VISIBLE:View.GONE);if(!checked){host=BuildConfig.SIGNAL_HOST;port=BuildConfig.SIGNAL_PORT;preferences.edit().putString("host",host).putInt("port",port).apply();ensureSignaling();} });
         backAction=()->{if(toggle.isChecked()&&!saveServer(address,number))return;hideKeyboard();home("");};
         identitySummary=text("",12,false);identitySummary.setTextColor(SECONDARY);identitySummary.setGravity(Gravity.CENTER);identitySummary.setPadding(dp(16),dp(12),dp(16),dp(16));identitySummary.setTextIsSelectable(true);content.addView(identitySummary);renderSignaling();
+        LinearLayout account = section(content, "账号", MobileUi.SETTINGS_CARD_RADIUS);
+        link(account, "我的设备", "", this::openAccount);
+        LinearLayout sharing = section(content, "本机被控", MobileUi.SETTINGS_CARD_RADIUS);
+        link(sharing, ScreenShareService.sharing() ? "停止屏幕共享" : "共享本机屏幕", "", this::toggleSharing);
+        link(sharing, "远程触控权限", "", () -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        link(sharing, "本机双重认证", "", this::factorSettings);
         LinearLayout trust=section(content,L10n.tr("本机配对信息"),MobileUi.SETTINGS_CARD_RADIUS);
         link(trust,L10n.tr("查看指纹"),"",this::showPairingInfo);ui.gap(content,28);
         LinearLayout privacy=section(content,L10n.tr("隐私"),MobileUi.SETTINGS_CARD_RADIUS);link(privacy,L10n.tr("隐私与授权"),preferences.getBoolean("networkConsent",false)?L10n.tr("已授权"):L10n.tr("未授权"),this::privacyPage);ui.divider(privacy);
@@ -709,6 +723,128 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         installRoot("announcement-detail",false);navigation(L10n.tr("公告详情"),this::announcements);
         announcementView=new AnnouncementView(ui,announcementInbox,item,this::announcementDetail,this::connectAnnouncements);
         root.addView(announcementView,new LinearLayout.LayoutParams(-1,0,1));announcementInbox.markRead(item);
+    }
+    private AlertDialog accountDialog;
+    private String accountOnlyEndpoint = "";
+    private boolean accountBound;
+    private void accountRequest(String op, String target, String value, String invite) {
+        if (signaling == null || signalState != 1) { toast("信令未连接"); return; }
+        try {
+            JSONObject body = new JSONObject().put("type", "account_request").put("operation", op);
+            if (op.equals("register") || op.equals("login")) {
+                body.put("username", target).put("password", value).put("invite", invite).put("name", android.os.Build.MODEL);
+            } else body.put("device", target).put("name", value);
+            signaling.accountRequest(body);
+        } catch (org.json.JSONException e) { toast("账号请求无效"); }
+    }
+    private void toggleSharing() {
+        if (ScreenShareService.sharing()) { ScreenShareService.stop(this); settings(); return; }
+        if (signaling == null || signalState != 1 || localIdentity.isEmpty()) { toast("请先连接信令服务器"); return; }
+        android.media.projection.MediaProjectionManager manager = getSystemService(android.media.projection.MediaProjectionManager.class);
+        Intent request = android.os.Build.VERSION.SDK_INT >= 34
+            ? manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+            : manager.createScreenCaptureIntent();
+        choosingProjection = true;
+        try { startActivityForResult(request, CAPTURE_SCREEN); }
+        catch (RuntimeException error) { choosingProjection = false; toast("此设备无法启动系统录屏"); }
+    }
+    private void factorSettings() {
+        if (ScreenShareService.sharing()) { toast("请在本机停止共享后修改 2FA"); return; }
+        String path = getNoBackupFilesDir().getAbsolutePath();
+        String state = NativeSession.nHostFactor(path, "enabled", "", "", 0);
+        if (state == null) { toast("无法读取本机 2FA 设置"); return; }
+        boolean enabled = state.equals("on");
+        String seed = enabled ? "" : NativeSession.nHostFactor(path, "seed", "", "", 0);
+        if (seed == null) { toast("无法生成密钥"); return; }
+        LinearLayout form = column();
+        form.setPadding(dp(20), dp(12), dp(20), 0);
+        if (!enabled) {
+            TextView label = new TextView(this);
+            label.setText("在验证器中添加此密钥，再输入六位动态码。\n" + seed);
+            label.setTextIsSelectable(true);
+            form.addView(label);
+        }
+        EditText code = accountField(form, "六位动态码", true);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        EditText hours = accountField(form, "授权小时数，0 表示仅本次会话", false);
+        hours.setInputType(InputType.TYPE_CLASS_NUMBER);
+        hours.setText("0");
+        if (enabled) hours.setVisibility(View.GONE);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("本机双重认证").setView(form)
+            .setNegativeButton("取消", null).setPositiveButton(enabled ? "关闭 2FA" : "启用", null);
+        if (enabled) builder.setNeutralButton("撤销限时授权", (d,w) ->
+            toast("ok".equals(NativeSession.nHostFactor(path,"revoke","","",0)) ? "授权已撤销" : "撤销失败"));
+        AlertDialog dialog = builder.create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            int seconds;
+            try { seconds = Math.multiplyExact(Integer.parseInt(hours.getText().toString()), 3600); }
+            catch (RuntimeException error) { hours.setError("请输入有效小时数"); return; }
+            if (seconds < 0 || seconds > 365 * 86400) { hours.setError("最多 8760 小时"); return; }
+            String result = NativeSession.nHostFactor(path, enabled ? "disable" : "enable", seed, code.getText().toString(), seconds);
+            if ("ok".equals(result)) { dialog.dismiss(); toast(enabled ? "已关闭" : "已启用"); }
+            else code.setError("验证码无效或本机设置无法保存");
+        });
+    }
+    private void openAccount() { accountRequest("list", "", "", ""); }
+    private EditText accountField(LinearLayout form, String hint, boolean password) {
+        EditText edit = new EditText(this);
+        edit.setHint(hint); edit.setSingleLine(true);
+        if (password) edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        form.addView(edit); return edit;
+    }
+    @Override public void otpChallenge(NativeSession owner, String device, String nonce) {
+        if (owner != session || isFinishing() || isDestroyed()) return;
+        android.widget.EditText code = new android.widget.EditText(this);
+        code.setSingleLine(true);
+        code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6)});
+        new AlertDialog.Builder(this).setTitle("设备 " + device + " 需要动态验证码").setView(code)
+            .setCancelable(false).setNegativeButton("取消连接", (d,w) -> owner.close())
+            .setPositiveButton("验证", (d,w) -> {
+                if (owner == session) owner.submitOtp(nonce, code.getText().toString());
+                code.setText("");
+            }).show();
+    }
+    @Override public void accountResult(JSONObject result) {
+        if (isFinishing() || isDestroyed()) return;
+        if (!result.has("devices")) { toast(result.optString("error", "账号服务不可用")); return; }
+        String account = result.optString("account");
+        accountOnlyEndpoint = result.optBoolean("account_only") ? serverKey() : "";
+        accountBound = !account.isEmpty();
+        if ("bootstrap".equals(result.optString("operation")) && accountBound) return;
+        if (accountDialog != null) accountDialog.dismiss();
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setNegativeButton("关闭", null);
+        if (account.isEmpty()) {
+            LinearLayout form = column(); form.setPadding(dp(20),0,dp(20),0);
+            EditText user = accountField(form, "用户名", false), pass = accountField(form, "账号密码", true);
+            EditText invite = accountField(form, "邀请码（注册时填写）", false);
+            dialog.setTitle("登录并绑定本机").setView(form)
+                .setPositiveButton("登录", (d,w)->accountRequest("login",user.getText().toString(),pass.getText().toString(),""))
+                .setNeutralButton("注册", (d,w)->accountRequest("register",user.getText().toString(),pass.getText().toString(),invite.getText().toString()));
+        } else {
+            JSONArray devices = result.optJSONArray("devices");
+            String[] labels = new String[devices.length()];
+            for (int i=0; i<labels.length; i++) {
+                JSONObject item = devices.optJSONObject(i);
+                labels[i] = item.optString("name") + "  " + item.optString("id") + (item.optBoolean("online") ? "  在线" : "  离线");
+            }
+            dialog.setTitle(account + " 的设备").setItems(labels, (d,i)->{
+                String id = devices.optJSONObject(i).optString("id");
+                new AlertDialog.Builder(this).setTitle(labels[i]).setItems(new String[]{"连接","重命名","解绑"},(a,action)->{
+                    if (action == 0) { rememberPassword=false; expectedHostKey=""; begin(id, "", false); }
+                    if (action == 1) {
+                        EditText name = new EditText(this);
+                        new AlertDialog.Builder(this).setTitle("设备名称").setView(name).setPositiveButton("保存",
+                            (b,w)->accountRequest("rename",id,name.getText().toString(),"")).setNegativeButton("取消",null).show();
+                    }
+                    if (action == 2) accountRequest("unbind",id,"","");
+                }).show();
+            });
+        }
+        accountDialog = dialog.show();
     }
     private void connectAnnouncements(){
         if(!preferences.getBoolean("networkConsent",false))consent(()->{ensureSignaling();renderAnnouncements();});
@@ -789,6 +925,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if (request == CAPTURE_SCREEN) {
+            choosingProjection = false;
+            if (result == RESULT_OK && data != null && signaling != null) {
+                try { ScreenShareService.start(this, signaling, data); }
+                catch (RuntimeException error) { toast("屏幕共享启动失败"); }
+            }
+            if (page.equals("settings")) settings();
+            return;
+        }
         if(request!=PICK_FILE&&request!=SAVE_FILE)return;
         NativeSession source=documentSession;java.io.File saved=documentToSave;
         documentSession=null;documentToSave=null;mainHandler.removeCallbacks(documentTimeout);
@@ -878,6 +1023,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         renderSignaling();signaling.start();
     }
     private void stopSignaling(){
+        if (ScreenShareService.owns(signaling)) ScreenShareService.stop(this);
         mainHandler.removeCallbacks(presenceTick);recentPresence.setConnected(false,android.os.SystemClock.elapsedRealtime());
         announcementInbox.setConnected(false);
         if(signaling!=null)signaling.close();
@@ -1214,6 +1360,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();appUpdates.setEnabled(preferences.getBoolean("networkConsent",false));if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);ensureSignaling();showConnectionMessage();}
     @Override protected void onStop(){dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         if(connectionDialog!=null)connectionDialog.dismiss();
+        if (!isFinishing() && session == null && (choosingProjection || ScreenShareService.owns(signaling))) {
+            super.onStop(); return;
+        }
         // Closing native PiP is an explicit end, not a request for invisible
         // fallback. An unavailable/failed PiP can hand its live session off.
         if(!isFinishing()&&!enteredPictureInPicture&&ready&&(backgroundSession!=null||documentSession==null)&&prepareBackgroundSession(false)){
