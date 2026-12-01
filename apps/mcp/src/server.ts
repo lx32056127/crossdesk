@@ -39,6 +39,7 @@ const uiNames: Record<UIAction, string> = {
   devices: "crossdesk_ui_list_devices",
   status: "crossdesk_ui_get_session",
   connect: "crossdesk_ui_connect",
+  verify_totp: "crossdesk_ui_verify_totp",
   video_open: "crossdesk_video_open",
   preview: "crossdesk_ui_preview",
   control: "crossdesk_viewer_control",
@@ -428,6 +429,9 @@ export function createServer(
   add("crossdesk_files_cancel", z.strictObject({ session_id: id, operation_id: id }),
     "Cancel a transfer and remove its unfinished staging files. Completed files remain available.",
     async (p, ctx) => output(await sessions.files({ ...p, operation: "cancel" }, ctx.mcpReq.signal)));
+  add("crossdesk_verify_totp", z.strictObject({ session_id: id, code: z.string().regex(/^\d{6}$/) }),
+    "Submit the current six-digit authenticator code to the connected device over its encrypted control channel.",
+    async (p, ctx) => output(await sessions.verifyTotp(p.session_id, p.code, ctx.mcpReq.signal)));
   add("crossdesk_system_status", z.strictObject({ session_id: id }),
     "Query the remote operating system's lock state and available secure-desktop service. unknown means the platform could not determine the state.",
     async (p, ctx) => output(await sessions.system({ ...p, command: "status" }, ctx.mcpReq.signal)),

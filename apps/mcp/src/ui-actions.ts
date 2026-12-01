@@ -7,6 +7,7 @@ export const uiSchemas = {
   devices: z.strictObject({}),
   status: z.strictObject({}),
   connect: uiConnect,
+  verify_totp: z.strictObject({ code: z.string().regex(/^\d{6}$/) }),
   video_open: z.strictObject({}),
   preview: z.strictObject({
     generation: z.int().nonnegative().optional(),
@@ -53,6 +54,9 @@ export async function uiAction(
       return sessions.preview(view, p, signal);
     case "connect":
       return sessions.connectUI(view, p, signal);
+    case "verify_totp":
+      if (!view.session) throw new Failure("NOT_READY");
+      return sessions.verifyTotp(view.session, p.code, signal);
     case "audio":
       if (!view.session) throw new Failure("NOT_READY");
       return sessions.audio({ session_id: view.session, ...p }, false, signal);

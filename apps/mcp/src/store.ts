@@ -111,6 +111,9 @@ export class DeviceStore {
   async password(d: Device, purpose: "connection" | "unlock" = "connection"): Promise<string> {
     const provider = purpose === "unlock" ? d.unlock_credential : d.credential;
     const variable = purpose === "unlock" ? d.unlock_environment_variable : d.environment_variable;
+    // The native client selects its signed desktop identity for an owned
+    // target. The signaling server verifies ownership for each empty join.
+    if (!provider && purpose === "connection") return "";
     if (provider === "environment") {
       const secret =
         variable && process.env[variable];

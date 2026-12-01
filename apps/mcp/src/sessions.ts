@@ -72,6 +72,9 @@ interface Session {
   monitor?: ReturnType<typeof setInterval>;
   recoveredFrom?: string;
   statusRequest?: Promise<Data>;
+  saveAfterApproval?: () => Promise<void>;
+  saving?: Promise<void>;
+  persistenceError?: string;
   closing?: Promise<void>;
   unlock?: UnlockRequest;
   unlocks: Map<string, UnlockRequest>;
@@ -234,6 +237,15 @@ export class Sessions {
       if (this.startRecovery(s)) return this.status(sessionId, viewId, signal);
       await this.dispose(s);
     }
+    if (s.saveAfterApproval && s.status.state === "ready" && !s.status.totp_required &&
+        typeof s.status.frame_age_ms === "number") {
+      const save = s.saveAfterApproval;
+      s.saveAfterApproval = undefined;
+      s.saving = save().catch(error => {
+        s.persistenceError = error instanceof Failure ? error.code : "CONFIG_WRITE_FAILED";
+      });
+    }
+    if (s.saving) await s.saving;
     this.checkUnlock(s);
     return {
       ...s.status,
@@ -241,6 +253,7 @@ export class Sessions {
       session_id: s.id,
       device_alias: s.device.alias,
       reconnect_enabled: s.recoveryEnabled,
+      ...(s.persistenceError ? { persistence_error: s.persistenceError } : {}),
       recovery_attempt: s.recoveryAttempt,
       ...(s.recoveredFrom ? { recovered_from: s.recoveredFrom } : {}),
       ...(s.unlock ? { unlock: this.unlockStatus(s.unlock) } : {}),
@@ -268,6 +281,7 @@ export class Sessions {
     }
   }
   private dispose(s: Session): Promise<void> {
+    s.saveAfterApproval = undefined;
     this.cancelUnlock(s);
     clearInterval(s.monitor);
     s.monitor = undefined;
@@ -480,11 +494,14 @@ export class Sessions {
       d.authorization = p.persistent_authorization ? p.mode : undefined;
       delete d.unlock_credential;
       delete d.unlock_environment_variable;
-      try {
-        await this.store.save(d, p.remember_password ? password : undefined, p.unlock_password);
-      } catch (error) {
-        result.persistence_error =
-          error instanceof Failure ? error.code : "CONFIG_WRITE_FAILED";
+      const access = p.remember_password && password ? password : undefined;
+      const unlock = p.unlock_password;
+      const save = () => this.store.save(d, access, unlock);
+      if (result.totp_required) {
+        this.session(result.session_id).saveAfterApproval = save;
+      } else {
+        try { await save(); }
+        catch (error) { result.persistence_error = error instanceof Failure ? error.code : "CONFIG_WRITE_FAILED"; }
       }
     }
     password = "";
@@ -583,6 +600,10 @@ export class Sessions {
         if (this.closing || signal?.aborted) throw new Failure("CANCELLED");
         s.status = await native.request("status", {}, 5000, signal);
         if (this.active.get(s.id) !== s || signal.aborted) throw new Failure("CANCELLED");
+        if (s.status.totp_required === true) {
+          s.connecting = false;
+          return { ...s.status, session_id: s.id, device_alias: s.device.alias, totp_required: true };
+        }
         if (s.status.state === "ready" && typeof s.status.frame_age_ms === "number" && s.status.frame_age_ms <= 2000) {
           s.connecting = false;
           return { ...s.status, automation: this.automation(s), session_id: s.id, device_alias: s.device.alias };
@@ -901,6 +922,11 @@ export class Sessions {
       await delay(Math.min(250, deadline - Date.now()), undefined, { signal });
     } while (Date.now() <= deadline);
     return { matched: false, wait_timed_out: true, search_incomplete: incomplete };
+  }
+  async verifyTotp(id: string, code: string, signal?: AbortSignal) {
+    const s = this.session(id);
+    await s.native.request("device_totp", { code }, 5000, signal);
+    return { session_id: s.id, submitted: true };
   }
   async system(p: Data, signal?: AbortSignal): Promise<Data> {
     const { session_id, ...args } = p;

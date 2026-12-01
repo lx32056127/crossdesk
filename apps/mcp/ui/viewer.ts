@@ -100,6 +100,15 @@ root.innerHTML = `
   <button id="disconnect" class="quiet danger" disabled>${icon("power")}<span>断开连接</span></button>
   <p class="menu-note">断开会结束当前远程会话。</p>
 </div>
+<dialog id="totp-dialog" class="unlock-dialog" aria-labelledby="totp-title">
+  <form id="totp-form">
+    <h2 id="totp-title">验证远端设备</h2>
+    <label for="totp-code">六位动态码</label>
+    <input id="totp-code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+    <button class="primary" type="submit">验证</button>
+    <button id="totp-cancel" type="button">断开连接</button>
+  </form>
+</dialog>
 <dialog id="unlock-dialog" class="unlock-dialog" aria-labelledby="unlock-title" aria-describedby="unlock-status">
   <div class="unlock-dialog-header"><h2 id="unlock-title">解锁远程电脑</h2><button id="unlock-close" type="button" aria-label="关闭解锁弹窗">×</button></div>
   <p id="unlock-status" role="status"></p>
@@ -332,8 +341,8 @@ function deviceChanged() {
   element("new-device-label").hidden = saved;
   input("server").disabled = input("port").disabled = saved;
   input("password").placeholder = saved
-    ? "留空使用已保存的密码"
-    : "输入远端访问密码";
+    ? "使用已保存的密码或同账号身份"
+    : "同账号设备可留空";
 }
 select("device").onchange = deviceChanged;
 input("save").onchange = () => {
@@ -456,7 +465,27 @@ element("unlock-cancel").onclick = async () => {
     renderUnlock(status);
   }
 };
+const totpDialog = element<HTMLDialogElement>("totp-dialog");
+element("totp-form").onsubmit = async event => {
+  event.preventDefault();
+  const code = input("totp-code").value;
+  input("totp-code").value = "";
+  try { await invoke("verify_totp", { code }); }
+  catch (error) { showError(error); }
+};
+element("totp-cancel").onclick = async () => {
+  try { await invoke("control", { operation: "disconnect" }); }
+  catch (error) { showError(error); }
+};
+totpDialog.oncancel = event => { event.preventDefault(); element("totp-cancel").click(); };
 function renderStatus(s: Data) {
+  if (s.totp_required && !totpDialog.open) {
+    totpDialog.showModal();
+    input("totp-code").focus();
+  } else if (!s.totp_required && totpDialog.open) {
+    input("totp-code").value = "";
+    totpDialog.close();
+  }
   const connected = s.state === "ready" || s.state === "waiting_frame";
   const hasSession = connected || s.state === "reconnecting";
   const lost = ["closed", "failed"].includes(s.state);
@@ -831,6 +860,7 @@ async function start() {
       devices: "crossdesk_ui_list_devices",
       status: "crossdesk_ui_get_session",
       connect: "crossdesk_ui_connect",
+      verify_totp: "crossdesk_ui_verify_totp",
       video_open: "crossdesk_video_open",
       preview: "crossdesk_ui_preview",
       control: "crossdesk_viewer_control",

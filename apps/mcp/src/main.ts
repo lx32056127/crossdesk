@@ -75,7 +75,7 @@ async function setup(store: DeviceStore, view?: string) {
     let password: string | undefined;
     if (!environment) {
       hidden = true;
-      process.stdout.write("访问密码（隐藏输入，可为空）：");
+      process.stdout.write("访问密码（同账号设备留空，其他设备隐藏输入）：");
       try {
         password = await rl.question("");
       } finally {
@@ -119,7 +119,7 @@ async function setup(store: DeviceStore, view?: string) {
         finally { hidden = false; process.stdout.write("\n"); }
       }
     }
-    await store.save(d, password, unlockSecret);
+    await store.save(d, password || undefined, unlockSecret);
     password = undefined;
     unlockSecret = undefined;
     process.stdout.write(
