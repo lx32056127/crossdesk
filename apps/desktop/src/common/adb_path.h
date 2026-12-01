@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "filesystem_utf8.h"
 #include "platform/path_backend.h"
 #include "private_file.h"
 #ifndef _WIN32
@@ -36,7 +37,7 @@ inline fs::path Selected(const std::optional<fs::path>& override_path = {}) {
   const auto file = SettingFile();
   if (fs::symlink_status(file).type() != fs::file_type::not_found) {
     auto value = private_file::Read(file);
-    if (!value.empty()) return CheckedPath(fs::u8path(value));
+    if (!value.empty()) return CheckedPath(PathFromUtf8(value));
   }
   const auto directory = platform::GetExecutableDirectory();
 #ifdef _WIN32
@@ -47,7 +48,7 @@ inline fs::path Selected(const std::optional<fs::path>& override_path = {}) {
 }
 
 inline void Save(const std::string& value) {
-  if (!value.empty()) CheckedPath(fs::u8path(value));
+  if (!value.empty()) CheckedPath(PathFromUtf8(value));
   const auto file = SettingFile();
   fs::create_directories(file.parent_path().parent_path());
   private_file::EnsureDirectory(file.parent_path(), true);
