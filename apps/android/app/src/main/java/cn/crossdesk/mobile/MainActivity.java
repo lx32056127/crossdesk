@@ -509,7 +509,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void connectOrPrompt(String id){
         expectedHostKey=history.fingerprint(serverKey(),id);
-        if (id.matches("[0-9]{9}") && accountOnlyEndpoint.equals(serverKey())) {
+        if (id.matches("[0-9]{9}") && (accountOnlyEndpoint.equals(serverKey()) ||
+                (passwordJoinEndpoint.equals(serverKey()) && (!accountBound || accountDeviceIds.contains(id))))) {
             if (!accountBound) { openAccount(); return; }
             rememberPassword=false;
             begin(id,"",false);
@@ -538,7 +539,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         remember.setChecked(rememberDefault);
         ui.gap(sheet,18);TextView connect=ui.primary(L10n.tr("连接"),()->{
             if (!dialog.isShowing() || session != null) return;
-            String secret=password.getText().toString();if(secret.isEmpty()||secret.length()>128||secret.contains("@")||(id.contains(":")&&!secret.matches("[a-zA-Z0-9]{6}"))){password.setError(L10n.tr("请输入有效访问密码"));return;}
+            String secret=password.getText().toString();if(secret.isEmpty()||secret.length()>128||(id.contains(":")&&!secret.matches("[ -~]{6,128}"))){password.setError(L10n.tr("请输入有效访问密码"));return;}
             rememberPassword=remember.isChecked();password.setText("");dialog.dismiss();begin(id,secret);
         });connect.setContentDescription(L10n.tr("确认连接"));sheet.addView(connect,ui.size(-1,48));
         ScrollView scroll=new ScrollView(this);scroll.addView(sheet);
@@ -727,6 +728,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private AlertDialog accountDialog;
     private String accountOnlyEndpoint = "";
+    private String passwordJoinEndpoint = "";
+    private final java.util.Set<String> accountDeviceIds = new java.util.HashSet<>();
     private boolean accountBound;
     private String accountDeviceName = "";
     private void accountRequest(String op, String target, String value, String invite) {
@@ -833,11 +836,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (!result.has("devices")) { toast(result.optString("error", "账号服务不可用")); return; }
         String account = result.optString("account");
         accountOnlyEndpoint = result.optBoolean("account_only") ? serverKey() : "";
+        passwordJoinEndpoint = result.optInt("password_join_version") == 1 ? serverKey() : "";
+        accountDeviceIds.clear();
         accountBound = !account.isEmpty();
         accountDeviceName = "";
         JSONArray members = result.optJSONArray("devices");
         for (int i = 0; members != null && i < members.length(); ++i) {
             JSONObject member = members.optJSONObject(i);
+            if (member != null) accountDeviceIds.add(member.optString("id"));
             if (member != null && member.optString("id").equals(result.optString("self")))
                 accountDeviceName = member.optString("name");
         }
@@ -1054,6 +1060,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         mainHandler.removeCallbacks(presenceTick);recentPresence.setConnected(false,android.os.SystemClock.elapsedRealtime());
         announcementInbox.setConnected(false);
         if(signaling!=null)signaling.close();
+        passwordJoinEndpoint="";accountOnlyEndpoint="";accountDeviceIds.clear();accountBound=false;
         accountDeviceName="";signaling=null;signalingServer="";localIdentity="";signalState=-1;signalError="";renderSignaling();
     }
     private void renderSignaling(){
