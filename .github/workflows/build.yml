@@ -677,6 +677,7 @@ jobs:
           body_path: ${{ runner.temp }}/release-notes.md
 
       - name: Upload artifacts to server
+        if: github.repository == 'kunkundi/crossdesk'
         uses: burnett01/rsync-deployments@5.2
         with:
           switches: -avzr --progress
@@ -687,12 +688,14 @@ jobs:
           remote_key: ${{ secrets.SERVER_KEY }}
 
       - name: Download current version.json
+        if: github.repository == 'kunkundi/crossdesk'
         run: |
           curl --fail --silent --show-error --retry 3 --max-time 30 \
             -H 'Cache-Control: no-cache' \
             https://version.crossdesk.cn/version.json -o current-version.json
 
       - name: Generate version.json for all platforms
+        if: github.repository == 'kunkundi/crossdesk'
         env:
           RELEASE_TAG: ${{ needs.prepare-version.outputs.version }}
           CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
@@ -703,6 +706,7 @@ jobs:
             --notes "${RUNNER_TEMP}/release-notes.md"
 
       - name: Upload version.json to server
+        if: github.repository == 'kunkundi/crossdesk'
         uses: burnett01/rsync-deployments@5.2
         with:
           switches: -avzr
