@@ -942,6 +942,17 @@ private:
       } else if (method == "device_totp") {
         Fields(j, {"id", "method", "code"});
         if (!session_.SubmitOtp(String(j, "code", 6))) throw std::invalid_argument("TOTP_NOT_ACCEPTED");
+      } else if (method == "lab_diagnostics") {
+        Fields(j, {"id", "method", "operation"});
+        const auto op = String(j, "operation", 16);
+        if (op != "status" && op != "hostname" && op != "adb_version" && op != "adb_devices" &&
+            op != "adb_wire_version" && op != "adb_wire_devices" && op != "adb_wire_long")
+          throw std::invalid_argument("INVALID_ARGUMENT");
+        if (!allowed_ || paused_ || !session_.ControlEnabled())
+          throw std::invalid_argument("CONTROL_DENIED");
+        if (remote_jobs_.size() >= 16) throw std::invalid_argument("BUSY");
+        TrackRemote(j, id, session_.RequestRemote("lab_diagnostics", {{"operation", op}}), false, {});
+        return false;
       } else if (method == "system") {
         Fields(j, {"id", "method", "command", "operation_id"});
         const auto command = String(j, "command", 16);

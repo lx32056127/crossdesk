@@ -16,6 +16,7 @@ import {
 import { DeviceStore, type Device } from "./store.js";
 import { nativeBinary, NativeClient } from "./native.js";
 import { displayEnvironment } from "./environment.js";
+import { AdbPort } from "./adb-port.js";
 
 // Keep the public error categories while exposing only known native reasons.
 const connectionErrors = new Map<string, string>([
@@ -99,6 +100,7 @@ export class Sessions {
   readonly views = new Map<string, View>();
   private current?: Session;
   private active = new Map<string, Session>();
+  private adbPort?: AdbPort;
   private replacements = new Map<string, string>();
   private captures = new Map<string, { session: string; native: NativeClient; created: number; displays: Data[] }>();
   private drags = new Map<string, { arguments: string; result: Data }>();
@@ -111,6 +113,7 @@ export class Sessions {
     readonly policy: Panel,
     private nativePath?: string,
     private videoOptions?: VideoOptions,
+    readonly labDevice?: string,
   ) {}
   choose(apps: boolean, preferHostBrowser = false): View["panel"] {
     if (this.policy === "apps" && !apps) throw new Failure("PANEL_UNSUPPORTED");
@@ -281,6 +284,7 @@ export class Sessions {
     }
   }
   private dispose(s: Session): Promise<void> {
+    if (this.adbPort?.session === s.id) this.clearPort();
     s.saveAfterApproval = undefined;
     this.cancelUnlock(s);
     clearInterval(s.monitor);
@@ -289,7 +293,8 @@ export class Sessions {
   }
   private monitor(s: Session) {
     clearInterval(s.monitor);
-    if (!s.recoveryEnabled || s.closing) return;
+    s.monitor = undefined;
+    if ((!s.recoveryEnabled && this.adbPort?.session !== s.id) || s.closing) return;
     s.monitor = setInterval(() => {
       if (s.recovering || s.connecting || this.closing) return;
       void this.status(s.id).catch((error) => {
@@ -928,6 +933,50 @@ export class Sessions {
     await s.native.request("device_totp", { code }, 5000, signal);
     return { session_id: s.id, submitted: true };
   }
+  private async labSession() {
+    if (!this.labDevice) throw new Failure("LAB_DEVICE_REQUIRED");
+    const target = await this.store.device(this.labDevice);
+    const matches = [...this.active.values()].filter(s => s.device.device_id === target.device_id &&
+      s.device.server === target.server && s.device.port === target.port && s.device.alias === target.alias &&
+      !s.connecting && !s.closing && !s.recovering && s.desiredControl && s.mode === "control");
+    if (matches.length !== 1) throw new Failure(matches.length ? "AMBIGUOUS_SESSION" : "CONTROL_SESSION_REQUIRED");
+    return matches[0]!;
+  }
+  async lab(operation: string, signal?: AbortSignal) {
+    const s = await this.labSession();
+    return s.native.request("lab_diagnostics", { operation }, 7000, signal);
+  }
+  listPorts() { return { ports: this.adbPort ? [this.adbPort.describe()] : [] }; }
+  private clearPort() {
+    this.adbPort?.close();
+    this.adbPort = undefined;
+  }
+  unpublishPort(name: string) {
+    if (this.adbPort?.name !== name) throw new Failure("PORT_NOT_FOUND");
+    const session = this.active.get(this.adbPort.session);
+    this.clearPort();
+    if (session) this.monitor(session);
+    return this.listPorts();
+  }
+  async publishPort(name: string, number: number) {
+    const s = await this.labSession();
+    if (this.adbPort && (this.adbPort.session !== s.id || this.adbPort.port !== number ||
+        this.adbPort.name !== name)) throw new Failure("PORT_ALREADY_PUBLISHED");
+    if (!this.adbPort) {
+      this.adbPort = new AdbPort(s.id, name, number, async operation => {
+        if (this.active.get(s.id) !== s || s.closing || !s.desiredControl)
+          throw new Failure("CONTROL_SESSION_REQUIRED");
+        const result = await s.native.request("lab_diagnostics", { operation }, 5000);
+        return result.wire_hex;
+      });
+    }
+    const current = this.adbPort;
+    try { await current.ready; }
+    catch (error) { if (current === this.adbPort) this.clearPort(); throw error; }
+    if (this.adbPort !== current || s.closing) throw new Failure("SESSION_CLOSED");
+    this.monitor(s);
+    return current.describe();
+  }
   async system(p: Data, signal?: AbortSignal): Promise<Data> {
     const { session_id, ...args } = p;
     const s = this.session(session_id);
@@ -942,7 +991,11 @@ export class Sessions {
   }
   async control(id: string, enabled: boolean) {
     const s = this.session(id);
-    if (!enabled) { this.cancelUnlock(s); s.desiredControl = false; }
+    if (!enabled) {
+      this.cancelUnlock(s);
+      s.desiredControl = false;
+      if (this.adbPort?.session === id) this.unpublishPort(this.adbPort.name);
+    }
     const result = await s.native.request("control", { enabled });
     s.desiredControl = enabled;
     return result;
@@ -1235,6 +1288,7 @@ export class Sessions {
   }
   async close() {
     this.closing = true;
+    this.clearPort();
     for (const controller of this.connecting) controller.abort();
     const pending = [...this.connectionDone];
     const results = await Promise.allSettled([...this.active.keys()].map((id) => this.disconnect(id)));

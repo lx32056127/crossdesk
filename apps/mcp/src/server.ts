@@ -432,6 +432,35 @@ export function createServer(
   add("crossdesk_verify_totp", z.strictObject({ session_id: id, code: z.string().regex(/^\d{6}$/) }),
     "Submit the current six-digit authenticator code to the connected device over its encrypted control channel.",
     async (p, ctx) => output(await sessions.verifyTotp(p.session_id, p.code, ctx.mcpReq.signal)));
+  if (sessions.labDevice) {
+    add("port_publish", z.strictObject({ name: z.string().min(1).max(64).default("adb-inventory"),
+      localPort: z.literal(5037), remotePort: z.int().min(1024).max(65535),
+      direction: z.literal("remoteToLocal").default("remoteToLocal"), persist: z.literal(false).optional(),
+      note: z.string().max(256).optional() }),
+      "Expose the selected device's loopback ADB inventory service on this MCP host's loopback port. Supports host:version, host:devices and host:devices-l. The mapping belongs to the active control session.",
+      async p => output(await sessions.publishPort(p.name, p.remotePort)));
+    add("port_list", z.strictObject({}), "List the ADB inventory ports published by this MCP instance.",
+      async () => output(sessions.listPorts()), { readOnly: true });
+    add("port_unpublish", z.strictObject({ name: z.string().min(1).max(64) }),
+      "Close a published ADB inventory listener and its local connections.",
+      async p => output(sessions.unpublishPort(p.name)));
+    add("agent_status", z.object({}), "Read the selected CrossDesk lab device's host and OS through its active control session.",
+      async (_p, ctx) => output(await sessions.lab("status", ctx.mcpReq.signal)), { readOnly: true });
+    add("terminal_exec", z.object({ command: z.string(), shell: z.string().optional(),
+      sessionId: z.string().optional(), tabName: z.string().optional(), terminalName: z.string().optional(),
+      preferExisting: z.boolean().optional(), createIfMissing: z.boolean().optional(),
+      workdir: z.string().optional(), timeoutSec: z.int().optional() }),
+      "Run a device diagnostic: hostname, adb version or adb devices -l. Uses the ADB selected on the remote device.",
+      async (p, ctx) => {
+        const op = new Map([["hostname", "hostname"], ["adb version", "adb_version"],
+          ["adb devices -l", "adb_devices"]]).get(p.command.trim());
+        if (!op || p.shell || p.sessionId || p.tabName || p.terminalName || p.workdir ||
+            p.createIfMissing || p.preferExisting) throw new Failure("UNSUPPORTED_DIAGNOSTIC");
+        const timeout = Math.max(1, Math.min(p.timeoutSec ?? 7, 7));
+        const result = await sessions.lab(op, AbortSignal.any([ctx.mcpReq.signal, AbortSignal.timeout(timeout * 1000)]));
+        return output(op === "hostname" ? { exitCode: 0, output: result.hostname } : result);
+      }, { readOnly: true });
+  }
   add("crossdesk_system_status", z.strictObject({ session_id: id }),
     "Query the remote operating system's lock state and available secure-desktop service. unknown means the platform could not determine the state.",
     async (p, ctx) => output(await sessions.system({ ...p, command: "status" }, ctx.mcpReq.signal)),

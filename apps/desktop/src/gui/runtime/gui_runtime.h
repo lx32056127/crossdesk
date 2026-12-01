@@ -204,6 +204,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   void SendRemoteInput(RemoteAction action, float wheel_delta = 0);
   InputOutcome ApplyRemoteInput(const std::string& remote_id, const RemoteAction& action);
   void HandleAutomation(const std::string& remote_id, const nlohmann::json& request);
+  std::string LabSessionKey(const std::string& id);
+  std::function<bool()> poll_lab_diagnostic_;  // Owned by the GUI/host event loop.
   DesktopAutomation desktop_automation_;
   std::mutex automation_mutex_;
   std::deque<std::function<void()>> automation_tasks_;

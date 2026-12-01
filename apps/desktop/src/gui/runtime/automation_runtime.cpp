@@ -1,8 +1,29 @@
 #include "runtime/gui_runtime.h"
 #include <stream_names.h>
 #include "screen_lock.h"
+#include "adb_path.h"
+#include "runtime/adb_inventory.h"
+#include "platform.h"
+#include <SDL3/SDL_process.h>
+#include <SDL3/SDL_platform.h>
+#include <array>
 
 namespace crossdesk {
+std::string GuiRuntime::LabSessionKey(const std::string& id) {
+  if (!IsAuthorizedController(id)) return {};
+#ifdef _WIN32
+  if (managed_host_frontend_ && id.rfind("lan/", 0) != 0) {
+    std::lock_guard lock(local_host_state_mutex_);
+    const auto it = local_controller_info_.find(id);
+    if (it == local_controller_info_.end() || !it->second.contains("epoch")) return {};
+    return std::to_string(it->second.at("epoch").get<uint64_t>());
+  }
+#endif
+  std::lock_guard lock(controller_trust_mutex_);
+  const auto it = controller_trust_.find(id);
+  if (it == controller_trust_.end() || !it->second.secure || it->second.closing) return {};
+  return it->second.nonce;
+}
 void GuiRuntime::HandleAutomation(const std::string& remote_id,
                                   const nlohmann::json& request) {
   using nlohmann::json;
@@ -24,6 +45,7 @@ void GuiRuntime::HandleAutomation(const std::string& remote_id,
     if (method == "capabilities") {
       json capabilities{{"input_ack", true}, {"clipboard", true}, {"files", true}};
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
+      capabilities["lab_diagnostics"] = true;
       capabilities["system"] = true;
       capabilities["desktop"] = true;
 #endif
@@ -61,6 +83,66 @@ void GuiRuntime::HandleAutomation(const std::string& remote_id,
         }
       });
 #endif
+    } else if (method == "lab_diagnostics") {
+      const auto op = request.at("arguments").at("operation").get<std::string>();
+      const auto key = LabSessionKey(remote_id);
+      if (key.empty()) { reply(false, "SECURE_SESSION_REQUIRED"); return; }
+      if (op == "status" || op == "hostname") {
+        reply(true, {{"connected",true},{"hostname",GetHostName()},{"platform",SDL_GetPlatform()}});
+        return;
+      }
+      const bool inventory = op == "adb_wire_version" || op == "adb_wire_devices" || op == "adb_wire_long";
+      if (!inventory && op != "adb_version" && op != "adb_devices") { reply(false, "INVALID_ARGUMENT"); return; }
+      if (unattended_host_) { reply(false, "USER_SESSION_REQUIRED"); return; }
+      std::lock_guard lock(automation_mutex_);
+      if (automation_closing_ || automation_tasks_.size() >= 32) { reply(false, "BUSY"); return; }
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      automation_tasks_.push_back([this, key, remote_id, op, inventory, reply, deadline] {
+        if (LabSessionKey(remote_id) != key) return;
+        if (poll_lab_diagnostic_) { reply(false, "BUSY"); return; }
+        if (std::chrono::steady_clock::now() >= deadline) { reply(false, "REQUEST_EXPIRED"); return; }
+        try {
+          if (inventory) {
+            auto query = std::make_shared<adb::InventoryQuery>(op);
+            poll_lab_diagnostic_ = [this, key, remote_id, query, reply, deadline] {
+              if (LabSessionKey(remote_id) != key) return true;
+              if (std::chrono::steady_clock::now() >= deadline) { reply(false, "REQUEST_EXPIRED"); return true; }
+              if (!query->Poll()) return false;
+              if (query->Succeeded()) reply(true, {{"wire_hex",query->WireHex()}});
+              else reply(false, "ADB_SERVER_UNAVAILABLE");
+              return true;
+            };
+            return;
+          }
+          const auto path = adb::Selected().u8string();
+          std::string binary(path.begin(), path.end());
+          const char* argv[] = {binary.c_str(), op == "adb_version" ? "version" : "devices",
+                                op == "adb_devices" ? "-l" : nullptr, nullptr};
+          auto cleanup = [](SDL_Process* p) {
+            if (!p) return;
+            if (!SDL_WaitProcess(p, false, nullptr)) SDL_KillProcess(p, true);
+            SDL_DestroyProcess(p);
+          };
+          std::shared_ptr<SDL_Process> process(SDL_CreateProcess(argv, true), cleanup);
+          if (!process) { reply(false, "ADB_START_FAILED"); return; }
+          if (auto* input = SDL_GetProcessInput(process.get())) SDL_CloseIO(input);
+          poll_lab_diagnostic_ = [this, key, remote_id, reply, deadline, process,
+                                  output = std::string{}]() mutable {
+            if (LabSessionKey(remote_id) != key) return true;
+            if (std::chrono::steady_clock::now() >= deadline) { reply(false, "REQUEST_EXPIRED"); return true; }
+            std::array<char,4096> bytes;
+            auto* stream = SDL_GetProcessOutput(process.get());
+            const auto size = SDL_ReadIO(stream, bytes.data(), bytes.size());
+            output.append(bytes.data(), size);
+            if (output.size() > 32768) { reply(false, "OUTPUT_LIMIT"); return true; }
+            if (size) return false;
+            int status = 0;
+            if (!SDL_WaitProcess(process.get(), false, &status)) return false;
+            reply(true, {{"exitCode",status},{"output",output}});
+            return true;
+          };
+        } catch (...) { reply(false, "ADB_PATH_UNAVAILABLE"); }
+      });
     } else if (method == "system") {
       const auto operation = request.at("arguments").at("operation").get<std::string>();
       if (operation != "status" && operation != "lock" && operation != "send_sas") {
@@ -110,6 +192,7 @@ void GuiRuntime::HandleAutomation(const std::string& remote_id,
 }
 
 void GuiRuntime::ProcessAutomationRequests() {
+  if (poll_lab_diagnostic_ && poll_lab_diagnostic_()) poll_lab_diagnostic_ = {};
   std::function<void()> task;
   {
     std::lock_guard lock(automation_mutex_);
