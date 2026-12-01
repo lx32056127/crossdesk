@@ -10,6 +10,19 @@
 namespace crossdesk {
 namespace {
 constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+bool HasPolicy(const nlohmann::json& document) {
+  if (!document.is_object()) throw std::runtime_error("Invalid local TOTP document");
+  const auto policy = document.find("totp");
+  if (policy == document.end()) return false;
+  const auto& secret = policy->at("secret").get_ref<const std::string&>();
+  const auto& seconds = policy->at("seconds");
+  if (secret.size() != 32 || secret.find_first_not_of(alphabet) != secret.npos ||
+      !seconds.is_number_integer() || seconds < 0 || seconds > 365 * 86400 ||
+      !policy->at("last_step").is_number_integer() || !policy->at("leases").is_object())
+    throw std::runtime_error("Invalid local TOTP configuration");
+  return true;
+}
+
 int64_t Match(const std::string& secret, const std::string& code, int64_t now) {
   if (secret.size() != 32 || code.size() != 6 || now < 30) return -1;
   std::array<unsigned char,20> key{};
@@ -68,11 +81,7 @@ std::string DeviceTotp::NewSecret() {
 }
 bool DeviceTotp::Enabled() const {
   bool enabled = false;
-  update_([&](Document& d) {
-    enabled = d.contains("totp");
-    if (enabled && !d.at("totp").at("secret").is_string())
-      throw std::runtime_error("Invalid local TOTP configuration");
-  });
+  update_([&](Document& d) { enabled = HasPolicy(d); });
   return enabled;
 }
 void DeviceTotp::Enable(const std::string& secret, const std::string& code, int seconds, int64_t now) {
@@ -99,14 +108,19 @@ void DeviceTotp::Revoke() {
 bool DeviceTotp::Leased(const std::string& key, int64_t now) const {
   bool valid = false;
   update_([&](Document& d) {
-    if (d.contains("totp")) valid = d.at("totp").at("leases").value(key, int64_t{0}) > now;
+    if (!HasPolicy(d) || d.at("totp").at("seconds") == 0) return;
+    const auto& leases = d.at("totp").at("leases");
+    const auto lease = leases.find(key);
+    if (lease == leases.end()) return;
+    if (!lease->is_number_integer()) throw std::runtime_error("Invalid local TOTP lease");
+    valid = *lease > now;
   });
   return valid;
 }
 bool DeviceTotp::Approve(const std::string& key, const std::string& code, int64_t now) {
   bool valid = false;
   update_([&](Document& d) {
-    if (!d.contains("totp") || key.size() != 64) return;
+    if (!HasPolicy(d) || key.size() != 64) return;
     auto& policy = d.at("totp");
     if (!Verify(policy, code, now)) return;
     int seconds = policy.at("seconds");

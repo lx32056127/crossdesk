@@ -148,9 +148,14 @@ bool GuiRuntime::HandleDeviceTrustMessage(const std::string& id, PeerEventHandle
       if (state.otp_required && !state.otp_ok && state.secure && state.verified &&
           !state.invalid && !state.closing && std::chrono::steady_clock::now() < state.deadline &&
           message.at("nonce") == state.nonce) {
-        state.otp_ok = device_totp_->Approve(state.verified->public_key,
-            message.at("code").get<std::string>(), std::time(nullptr));
-        if (!state.otp_ok) { state.invalid = true; state.failure_reason = "totp_denied"; }
+        const auto code = message.at("code").get<std::string>();
+        try {
+          state.otp_ok = device_totp_->Approve(state.verified->public_key, code, std::time(nullptr));
+          if (!state.otp_ok) { state.invalid = true; state.failure_reason = "totp_denied"; }
+        } catch (const std::exception&) {
+          state.invalid = true;
+          state.failure_reason = "totp_store_unavailable";
+        }
       }
     } else if (type == "device_trust_proof") {
       std::lock_guard lock(controller_trust_mutex_);
