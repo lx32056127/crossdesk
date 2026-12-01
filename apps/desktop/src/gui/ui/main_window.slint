@@ -826,6 +826,12 @@ export component MainWindow inherits Window {
     in property <bool> lock-on-disconnect-available: false;
     in-out property <bool> lock-on-disconnect-enabled: true;
     in-out property <bool> account-open: false;
+    in property <string> default-host;
+    in property <string> default-port;
+    in property <string> active-endpoint;
+    private property <bool> host-mode-before;
+    private property <string> host-before;
+    private property <string> port-before;
     in property <string> account-name;
     in property <string> account-status;
     in property <[string]> account-ids;
@@ -867,7 +873,6 @@ export component MainWindow inherits Window {
     callback cancel-settings;
     callback refresh-autostart-status;
     callback save-self-hosted-settings() -> bool;
-    callback cancel-self-hosted-settings;
     callback browse-save-path;
     callback open-download;
     callback open-manual-download;
@@ -918,7 +923,11 @@ export component MainWindow inherits Window {
     changed settings-scroll-y => { root.settings-toggle-hint-visible = false; }
     in-out property <bool> self-host-settings-open: false;
     changed self-host-settings-open => {
-        if !root.self-host-settings-open { root.self-host-settings-error = ""; }
+        if root.self-host-settings-open {
+            root.host-mode-before = root.self-hosted-enabled;
+            root.host-before = root.server-host;
+            root.port-before = root.server-port;
+        } else { root.self-host-settings-error = ""; }
     }
     in-out property <bool> about-open: false;
     in-out property <AboutPage> about-page: overview;
@@ -3548,34 +3557,52 @@ export component MainWindow inherits Window {
         DialogSurface {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 360px; height: root.self-host-settings-error == "" ? 266px : 322px;
+            width: 360px; height: root.self-host-settings-error == "" ? 306px : 362px;
             border-radius: UiRadius.surface; outline-color: UiSurface.edge; background: #f8fafc;
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
                 x: 18px; y: 18px; width: parent.width - 36px; height: 24px;
                 text: UiStrings.self-hosted-settings; font-size: 16px; font-weight: 600; color: #22324a;
             }
-            Text { x: 18px; y: 56px; width: parent.width - 36px; height: 20px; text: UiStrings.server-host; color: #34445a; font-size: 12px; overflow: elide; vertical-alignment: center; }
-            RoundedLineEdit {
-                x: 18px; y: 80px; width: parent.width - 36px; height: 30px;
+            SettingsToggleRow {
+                x: 18px; y: 52px; width: parent.width - 36px;
+                label: "使用自定义服务器"; checked <=> root.self-hosted-enabled;
+            }
+            Text { x: 18px; y: 96px; width: parent.width - 36px; height: 20px; text: UiStrings.server-host; color: #34445a; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            if root.self-hosted-enabled: RoundedLineEdit {
+                x: 18px; y: 120px; width: parent.width - 36px; height: 30px;
                 surrounding-background: #f8fafc;
                 normal-outline-color: UiSurface.edge;
                 text <=> root.server-host;
+                placeholder-text: root.default-host;
             }
-            Text { x: 18px; y: 120px; width: parent.width - 36px; height: 20px; text: UiStrings.server-port; color: #34445a; font-size: 12px; overflow: elide; vertical-alignment: center; }
-            RoundedLineEdit {
-                x: 18px; y: 144px; width: parent.width - 36px; height: 30px;
+            if !root.self-hosted-enabled: RoundedLineEdit {
+                x: 18px; y: 120px; width: parent.width - 36px; height: 30px;
+                surrounding-background: #f8fafc;
+                normal-outline-color: UiSurface.edge;
+                text: root.default-host; enabled: false;
+            }
+            Text { x: 18px; y: 160px; width: parent.width - 36px; height: 20px; text: UiStrings.server-port; color: #34445a; font-size: 12px; overflow: elide; vertical-alignment: center; }
+            if root.self-hosted-enabled: RoundedLineEdit {
+                x: 18px; y: 184px; width: parent.width - 36px; height: 30px;
                 surrounding-background: #f8fafc;
                 normal-outline-color: UiSurface.edge;
                 text <=> root.server-port; input-type: InputType.number;
+                placeholder-text: root.default-port;
+            }
+            if !root.self-hosted-enabled: RoundedLineEdit {
+                x: 18px; y: 184px; width: parent.width - 36px; height: 30px;
+                surrounding-background: #f8fafc;
+                normal-outline-color: UiSurface.edge;
+                text: root.default-port; enabled: false;
             }
             if root.self-host-settings-error != "": Text {
-                x: 18px; y: 186px; width: parent.width - 36px; height: 48px;
+                x: 18px; y: 226px; width: parent.width - 36px; height: 48px;
                 text: root.self-host-settings-error; color: #c53e3e; font-size: 11px; wrap: word-wrap;
             }
             SurfaceSeparator { x: 18px; y: parent.height - 66px; width: parent.width - 36px; height: 1px; outline-color: UiSurface.separator; }
             SettingsButton { x: parent.width - 114px; y: parent.height - 50px; width: 92px; primary: true; text: UiStrings.ok; clicked => { if root.save-self-hosted-settings() { root.self-host-settings-open = false; } } }
-            SettingsButton { x: parent.width - 124px - self.width; y: parent.height - 50px; width: max(80px, self.label-width); text: UiStrings.cancel; clicked => { root.cancel-self-hosted-settings(); root.self-host-settings-open = false; } }
+            SettingsButton { x: parent.width - 124px - self.width; y: parent.height - 50px; width: max(80px, self.label-width); text: UiStrings.cancel; clicked => { root.self-hosted-enabled = root.host-mode-before; root.server-host = root.host-before; root.server-port = root.port-before; root.self-host-settings-open = false; } }
         }
     }
 

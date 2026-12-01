@@ -1835,6 +1835,11 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
 #else
   main->set_file_save_path(file_transfer_save_path_buf_);
 #endif
+  const auto host = config_center_->IsSelfHosted() ? config_center_->GetSignalServerHost() : config_center_->GetDefaultServerHost();
+  const auto port = config_center_->IsSelfHosted() ? config_center_->GetSignalServerPort() : config_center_->GetDefaultSignalServerPort();
+  main->set_active_endpoint(UiText(host + ":" + std::to_string(port)));
+  main->set_default_host(UiText(config_center_->GetDefaultServerHost()));
+  main->set_default_port(UiText(std::to_string(config_center_->GetDefaultSignalServerPort())));
   main->set_server_host(signal_server_ip_self_);
   main->set_server_port(signal_server_port_self_);
   main->set_self_host_settings_error("");
@@ -2254,16 +2259,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   main->on_save_self_hosted_settings([this, main] {
     // Stage the endpoint until the surrounding settings dialog is confirmed.
-    return ValidateSelfHostedSettingsFromUi(main->get_gallery_mode());
-  });
-  main->on_cancel_self_hosted_settings([this, main] {
-    main->set_self_host_settings_error("");
-    const std::string host = config_center_->GetSignalServerHost();
-    main->set_server_host(UiText(host));
-    const int signal_port = config_center_->GetSignalServerPort();
-    main->set_server_port(signal_port > 0
-                                   ? UiText(std::to_string(signal_port))
-                                   : slint::SharedString{});
+    return !main->get_self_hosted_enabled() || ValidateSelfHostedSettingsFromUi(main->get_gallery_mode());
   });
   main->on_cancel_update([this] {
 #if CROSSDESK_HAS_UPDATER
@@ -5300,14 +5296,14 @@ void GuiApplication::SyncFileTransferNotifications() {
 
 bool GuiApplication::ValidateSelfHostedSettingsFromUi(bool gallery_window) {
   auto& main = ui_->Window(gallery_window);
-  const auto input = std::string(main->get_server_host());
+  const auto input = main->get_server_host().empty() ? config_center_->GetDefaultServerHost() : std::string(main->get_server_host());
   MiniRtcSignalServerAddress address{};
   if (MiniRtcParseSignalServerAddress(input.data(), input.size(), &address) != 0) {
     main->set_self_host_settings_error(UiText(
         localization::self_hosted_address_invalid[localization_language_index_]));
     return false;
   }
-  const auto port = address.port ? std::optional<int>(address.port) : ParsePort(main->get_server_port());
+  const auto port = address.port ? std::optional<int>(address.port) : ParsePort(main->get_server_port().empty() ? main->get_default_port() : main->get_server_port());
   if (!port) {
     main->set_self_host_settings_error(UiText(
         localization::self_hosted_port_invalid[localization_language_index_]));
@@ -5353,9 +5349,7 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         "无法读取设备身份或可信列表，请修复后再启用。", localization_language_index_)));
     return false;
   }
-  const bool has_endpoint = main->get_self_hosted_enabled() ||
-      !std::string(main->get_server_host()).empty() ||
-      !std::string(main->get_server_port()).empty();
+  const bool has_endpoint = main->get_self_hosted_enabled();
   if (has_endpoint && !ValidateSelfHostedSettingsFromUi(gallery_window)) {
     main->set_settings_tab(0);
     main->set_self_host_settings_open(true);
