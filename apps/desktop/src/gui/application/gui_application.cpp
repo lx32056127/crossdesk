@@ -2905,7 +2905,6 @@ void GuiApplication::Tick() {
         auto window = ui_->Window(gallery);
         if (name.empty() && account->value("operation", "") == "bootstrap" &&
             !window->get_settings_open() && !window->get_account_open()) {
-          window->set_account_security(false);
           window->set_account_open(true);
         }
       }

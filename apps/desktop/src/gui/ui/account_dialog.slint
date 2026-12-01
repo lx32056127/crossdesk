@@ -64,14 +64,14 @@ export component AccountDevices inherits VerticalLayout {
     }
 }
 
-export component AccountDialog inherits SettingsDialog {
+export component AccountSettings inherits ScrollView {
     in property <string> account;
     in property <string> status;
     in property <string> secret;
     in property <string> adb-path;
     in property <string> minutes;
     in property <bool> totp-enabled;
-    in-out property <bool> security;
+    in property <string> section;
     in property <int> password-access-mode;
     in property <[AccountDevice]> devices;
     in property <string> device-name;
@@ -81,96 +81,96 @@ export component AccountDialog inherits SettingsDialog {
     private property <bool> registering;
     callback request(string, string, string, string);
     callback configure();
-    title: root.security ? "本机设置" : "账号与设备";
-    close-label: "关闭";
-    action-text: root.security ? "账号与设备" : "本机设置";
-    action => { root.security = !root.security; root.request(root.security ? "local_settings" : "list","","",""); }
-    ScrollView {
-        x: 22px; y: root.content-top; width: parent.width - 44px; height: parent.height - self.y - 14px;
-        horizontal-scrollbar-policy: always-off;
-        viewport-width: self.visible-width; viewport-height: content.preferred-height;
-        content := VerticalLayout {
-            width: parent.width; padding: 2px; spacing: 9px;
+    callback open-forwarding();
+    horizontal-scrollbar-policy: always-off;
+    viewport-width: self.visible-width; viewport-height: content.preferred-height;
+    content := VerticalLayout {
+        width: parent.width; padding: 2px; spacing: 9px;
+        if root.section == "account": HorizontalLayout {
+            spacing: 8px;
+            Caption { text: "信令服务  " + root.endpoint; horizontal-stretch: 1; vertical-alignment: center; }
+            Action { text: "服务器设置"; enabled: root.can-configure; clicked => { root.configure(); } }
+        }
+        if root.section == "account" && root.account == "": VerticalLayout {
+            spacing: 8px;
+            Heading { text: root.registering ? "注册并绑定本机" : "登录并绑定本机"; }
+            user := Field { placeholder-text: "用户名"; }
+            pass := Field { placeholder-text: "账号密码"; input-type: password; }
+            invite := Field { visible: root.registering; placeholder-text: "管理员提供的邀请码"; }
             HorizontalLayout {
                 spacing: 8px;
-                Caption { text: "信令服务  " + root.endpoint; horizontal-stretch: 1; vertical-alignment: center; }
-                Action { text: "服务器设置"; enabled: root.can-configure; clicked => { root.configure(); } }
+                Action { primary: true; text: root.registering ? "注册" : "登录";
+                    enabled: user.text != "" && pass.text != "" && (!root.registering || invite.text != "");
+                    clicked => { root.request(root.registering ? "register" : "login", user.text, pass.text, root.registering ? invite.text : ""); pass.text = ""; invite.text = ""; }
+                }
+                Action { quiet: true; text: root.registering ? "已有账号，去登录" : "注册账号";
+                    clicked => { root.registering = !root.registering; pass.text = ""; invite.text = ""; } }
+                Rectangle { horizontal-stretch: 1; }
             }
-            if !root.security && root.account == "": VerticalLayout {
-                spacing: 8px;
-                Heading { text: root.registering ? "注册并绑定本机" : "登录并绑定本机"; }
-                user := Field { placeholder-text: "用户名"; }
-                pass := Field { placeholder-text: "账号密码"; input-type: password; }
-                invite := Field { visible: root.registering; placeholder-text: "管理员提供的邀请码"; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Action { primary: true; text: root.registering ? "注册" : "登录";
-                        enabled: user.text != "" && pass.text != "" && (!root.registering || invite.text != "");
-                        clicked => { root.request(root.registering ? "register" : "login", user.text, pass.text, root.registering ? invite.text : ""); pass.text = ""; invite.text = ""; }
-                    }
-                    Action { quiet: true; text: root.registering ? "已有账号，去登录" : "注册账号";
-                        clicked => { root.registering = !root.registering; pass.text = ""; invite.text = ""; } }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-            }
-            if !root.security && root.account != "": AccountDevices {
-                manage: true; account: root.account; devices: root.devices;
-                request(op, a, b, c) => { root.request(op, a, b, c); }
-            }
-            if root.security: VerticalLayout {
-                spacing: 8px;
-                Heading { text: "设备访问密码"; }
-                Caption { text: root.password-access-mode == 0 ? "跨账号 ID 密码连接已关闭" :
-                    root.password-access-mode == 2 ? "可使用固定密码或随机密码连接" : "可使用随机密码连接"; }
-                fixed := Field { placeholder-text: "固定密码，6–128 个可打印 ASCII 字符"; input-type: password; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    Action { text: "保存固定密码"; enabled: fixed.text.character-count >= 6 && fixed.text.character-count <= 128;
-                        clicked => { root.request("access_fixed",fixed.text,"",""); fixed.text = ""; } }
-                    Action { text: "仅随机密码"; enabled: root.password-access-mode != 1;
-                        clicked => { root.request("access_random","","",""); fixed.text = ""; } }
-                    Action { text: "关闭跨账号"; enabled: root.password-access-mode != 0;
-                        clicked => { root.request("access_disabled","","",""); fixed.text = ""; } }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-                Heading { text: root.totp-enabled ? "动态验证码 · 已启用" : "动态验证码"; }
-                if !root.totp-enabled && root.secret == "": Action {
-                    text: "设置身份验证器"; clicked => { root.request("otp_generate","","",""); }
-                }
-                if root.secret != "": HorizontalLayout {
-                    spacing: 12px;
-                    Image { source: root.enrollment-qr; width: 178px; height: 178px; image-fit: contain; image-rendering: pixelated; accessible-label: "身份验证器二维码"; }
-                    VerticalLayout {
-                        alignment: center; spacing: 7px;
-                        Heading { text: root.device-name; wrap: word-wrap; }
-                        Caption { text: "使用身份验证器扫码，或手动输入密钥"; }
-                        Text { text: root.secret; font-size: 12px; color: WorkbenchStyle.text; wrap: char-wrap; }
-                    }
-                }
-                if root.totp-enabled || root.secret != "": VerticalLayout {
-                    spacing: 6px;
-                    code := Field { placeholder-text: "身份验证器中的 6 位验证码"; input-type: password; }
-                    Caption { text: "授权分钟数（0 表示仅本次会话）"; }
-                    duration := Field { text: root.minutes; placeholder-text: "0"; input-type: number; }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Action { primary: true; text: root.totp-enabled ? "保存授权时长" : "验证并启用"; enabled: code.text != "";
-                            clicked => { root.request(root.totp-enabled ? "otp_duration" : "otp_enable",code.text,duration.text,""); code.text = ""; } }
-                        if root.totp-enabled: Action { text: "关闭验证"; enabled: code.text != ""; clicked => { root.request("otp_disable",code.text,"",""); code.text = ""; } }
-                        if root.totp-enabled: Action { text: "撤销已记住的设备"; clicked => { root.request("otp_revoke","","",""); } }
-                        Rectangle { horizontal-stretch: 1; }
-                    }
-                }
-                Heading { text: "ADB 工具"; }
-                Caption { text: "留空使用安装包内置版本。"; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    adb := Field { text: root.adb-path; placeholder-text: "ADB 可执行文件的绝对路径"; }
-                    Action { text: "保存路径"; clicked => { root.request("adb_path",adb.text,"",""); } }
-                }
-            }
-            if root.status != "": Caption { text: root.status; }
         }
+        if root.section == "account" && root.account != "": AccountDevices {
+            manage: true; account: root.account; devices: root.devices;
+            request(op, a, b, c) => { root.request(op, a, b, c); }
+        }
+        if root.section == "security": VerticalLayout {
+            spacing: 8px;
+            Heading { text: "设备访问密码"; }
+            Caption { text: root.password-access-mode == 0 ? "跨账号 ID 密码连接已关闭" :
+                root.password-access-mode == 2 ? "可使用固定密码或随机密码连接" : "可使用随机密码连接"; }
+            fixed := Field { placeholder-text: "固定密码，6–128 个可打印 ASCII 字符"; input-type: password; }
+            HorizontalLayout {
+                spacing: 6px;
+                Action { text: "保存固定密码"; enabled: fixed.text.character-count >= 6 && fixed.text.character-count <= 128;
+                    clicked => { root.request("access_fixed",fixed.text,"",""); fixed.text = ""; } }
+                Action { text: "仅随机密码"; enabled: root.password-access-mode != 1;
+                    clicked => { root.request("access_random","","",""); fixed.text = ""; } }
+                Action { text: "关闭跨账号"; enabled: root.password-access-mode != 0;
+                    clicked => { root.request("access_disabled","","",""); fixed.text = ""; } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Heading { text: root.totp-enabled ? "动态验证码 · 已启用" : "动态验证码"; }
+            if !root.totp-enabled && root.secret == "": Action {
+                text: "设置身份验证器"; clicked => { root.request("otp_generate","","",""); }
+            }
+            if root.secret != "": HorizontalLayout {
+                spacing: 12px;
+                Image { source: root.enrollment-qr; width: 178px; height: 178px; image-fit: contain; image-rendering: pixelated; accessible-label: "身份验证器二维码"; }
+                VerticalLayout {
+                    alignment: center; spacing: 7px;
+                    Heading { text: root.device-name; wrap: word-wrap; }
+                    Caption { text: "使用身份验证器扫码，或手动输入密钥"; }
+                    Text { text: root.secret; font-size: 12px; color: WorkbenchStyle.text; wrap: char-wrap; }
+                }
+            }
+            if root.totp-enabled || root.secret != "": VerticalLayout {
+                spacing: 6px;
+                code := Field { placeholder-text: "身份验证器中的 6 位验证码"; input-type: password; }
+                Caption { text: "授权分钟数（0 表示仅本次会话）"; }
+                duration := Field { text: root.minutes; placeholder-text: "0"; input-type: number; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Action { primary: true; text: root.totp-enabled ? "保存授权时长" : "验证并启用"; enabled: code.text != "";
+                        clicked => { root.request(root.totp-enabled ? "otp_duration" : "otp_enable",code.text,duration.text,""); code.text = ""; } }
+                    if root.totp-enabled: Action { text: "关闭验证"; enabled: code.text != ""; clicked => { root.request("otp_disable",code.text,"",""); code.text = ""; } }
+                    if root.totp-enabled: Action { text: "撤销已记住的设备"; clicked => { root.request("otp_revoke","","",""); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+        if root.section == "tools": VerticalLayout {
+            spacing: 8px;
+            Heading { text: "TCP 转发"; }
+            Action { text: "管理转发规则"; clicked => { root.open-forwarding(); } }
+            Heading { text: "ADB 工具"; }
+            Caption { text: "留空使用安装包内置版本。"; }
+            HorizontalLayout {
+                spacing: 6px;
+                adb := Field { text: root.adb-path; placeholder-text: "ADB 可执行文件的绝对路径"; }
+                Action { text: "保存路径"; clicked => { root.request("adb_path",adb.text,"",""); } }
+            }
+        }
+        @children
+        if root.status != "": Caption { text: root.status; }
     }
 }
 

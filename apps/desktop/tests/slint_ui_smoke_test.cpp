@@ -760,19 +760,22 @@ bool VerifyWorkbenchActions() {
   click(width - 38, 20);
   click(width - 78, 56);
   if (!window->get_settings_open()) return false;
-  // Both tabs must remain at the same position, including with a save error.
-  click(width / 2 + 87, 89);
-  if (window->get_settings_tab() != 1) return false;
-  click(width / 2 - 87, 89);
-  if (window->get_settings_tab() != 0) return false;
-  click(width / 2 + 87, 89);
+  // The five tabs share the same row even while a page shows a save error.
+  const float tab_width = (std::min(548.0f, width - 24.0f) - 56.0f) / 5.0f;
+  auto select_settings = [&](int index) {
+    click(width / 2 + (index - 2) * tab_width, 89);
+    return window->get_settings_tab() == index;
+  };
+  for (int tab : {1, 2, 3, 4, 0}) {
+    if (!select_settings(tab)) return false;
+  }
+  if (!select_settings(1)) return false;
   window->set_gallery_settings_error("Unable to save settings. Please try again.");
-  click(width / 2 - 87, 89);
-  if (window->get_settings_tab() != 0) return false;
+  if (!select_settings(0)) return false;
   window->set_gallery_settings_error("");
   window->set_settings_open(false);
   // DeskHub follows the ID/IP mode switch when direct IP connections are enabled.
-  click(window->get_ip_direct_enabled() ? 204 : 60, 20);
+  click(window->get_ip_direct_enabled() ? 280 : 135, 20);
   if (!gallery_opened) return false;
   crossdesk::ui::RecentConnection device{};
   device.remote_id = "987654321";

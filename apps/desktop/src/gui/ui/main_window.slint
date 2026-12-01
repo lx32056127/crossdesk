@@ -1,4 +1,4 @@
-import { AccountDevice, AccountDevices, AccountDialog, OtpPrompt } from "account_dialog.slint";
+import { AccountDevice, AccountDevices, AccountSettings, OtpPrompt } from "account_dialog.slint";
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
@@ -870,7 +870,6 @@ export component MainWindow inherits Window {
     callback tcp-add(int, string, string);
     callback tcp-stop(int);
     in-out property <bool> account-open: false;
-    in-out property <bool> account-security;
     in-out property <int> password-access-mode;
     in property <string> account-adb-path;
     in property <string> account-minutes;
@@ -971,7 +970,13 @@ export component MainWindow inherits Window {
     private property <bool> settings-toggle-hint-visible: false;
     private property <length> settings-toggle-hint-x: 0px;
     private property <length> settings-toggle-hint-y: 0px;
-    changed settings-tab => { root.settings-toggle-hint-visible = false; }
+    changed settings-tab => {
+        root.settings-toggle-hint-visible = false;
+        if root.settings-open {
+            root.account-action("account_close","","","");
+            if root.settings-tab >= 2 { root.account-action(root.settings-tab == 2 ? "list" : "local_settings","","",""); }
+        }
+    }
     changed settings-scroll-y => { root.settings-toggle-hint-visible = false; }
     in-out property <bool> self-host-settings-open: false;
     changed self-host-settings-open => {
@@ -1143,7 +1148,7 @@ export component MainWindow inherits Window {
     changed settings-open => {
         root.settings-toggle-hint-visible = false;
         if root.settings-open {
-            root.settings-tab = 0;
+            root.settings-tab = root.account-open ? 2 : 0;
             root.settings-scroll-y = 0px;
             root.menu-open = false;
             root.gallery-network-open = false;
@@ -1155,7 +1160,12 @@ export component MainWindow inherits Window {
             root.dialog-focus-pending = true;
         } else {
             root.autostart-guide-open = false;
+            root.account-open = false;
+            root.account-action("account_close","","","");
         }
+    }
+    changed account-open => {
+        if root.account-open { root.settings-open = true; root.settings-tab = 2; }
     }
 
     changed wayland-notice-open => {
@@ -1434,10 +1444,6 @@ export component MainWindow inherits Window {
                     if event.text == Key.Escape { root.tcp-open = false; }
                     return accept;
                 }
-                if root.account-open {
-                    if event.text == Key.Escape { root.account-open = false; root.account-action("account_close","","",""); }
-                    return accept;
-                }
                 if root.settings-open && !root.self-host-settings-open && !root.trusted-devices-open {
                     if event.text == Key.Escape { root.cancel-settings(); root.settings-open = false; }
                     return accept;
@@ -1620,7 +1626,7 @@ export component MainWindow inherits Window {
                 device-list := AccountDevices {
                     width: parent.width; account: root.account-name; devices: root.account-devices;
                     request(op, a, b, c) => { root.account-action(op, a, b, c); }
-                    open-account => { root.account-security = false; root.account-open = true; root.account-action("list", "", "", ""); }
+                    open-account => { root.account-open = true; }
                 }
             }
         }
@@ -3316,10 +3322,11 @@ export component MainWindow inherits Window {
         settings-dialog := DialogSurface {
             // Center every content section; the scrollbar sits in the right margin.
             private property <length> content-inset: 26px;
+            private property <[string]> sections: [GalleryStrings.texts[113], GalleryStrings.texts[54], "账号与设备", "访问安全", "工具"];
             private property <length> scrollbar-gutter: 22px;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: min(400px, parent.width - 40px);
+            width: min(548px, parent.width - 24px);
             height: min(446px, parent.height - 16px);
             background: #f8fafc; border-radius: UiRadius.surface; outline-color: UiSurface.edge;
 
@@ -3337,14 +3344,14 @@ export component MainWindow inherits Window {
                 border-width: 1px; border-color: WorkbenchStyle.accent;
                 outline-color: UiSurface.edge;
                 Rectangle {
-                    x: root.settings-tab == 1 ? parent.width / 2 + 1px : 2px;
-                    y: 2px; width: (parent.width - 6px) / 2; height: parent.height - 4px;
+                    x: 2px + root.settings-tab * (parent.width - 4px) / settings-dialog.sections.length;
+                    y: 2px; width: (parent.width - 4px) / settings-dialog.sections.length; height: parent.height - 4px;
                     background: WorkbenchStyle.accent; border-radius: UiRadius.control;
                     animate x { duration: 180ms; easing: ease-in-out; }
                 }
-                for label[index] in [GalleryStrings.texts[113], GalleryStrings.texts[54]]: Rectangle {
-                    x: index == 1 ? parent.width / 2 + 1px : 2px;
-                    y: 2px; width: (parent.width - 6px) / 2; height: parent.height - 4px;
+                for label[index] in settings-dialog.sections: Rectangle {
+                    x: 2px + index * (parent.width - 4px) / settings-dialog.sections.length;
+                    y: 2px; width: (parent.width - 4px) / settings-dialog.sections.length; height: parent.height - 4px;
                     accessible-role: button; accessible-label: label;
                     accessible-action-default => { tab-touch.clicked(); }
                     Text {
@@ -3448,58 +3455,6 @@ export component MainWindow inherits Window {
                             }
                         }
                         SettingsGroup {
-                            title: GalleryStrings.texts[120];
-                            rows: 7 + (root.privacy-black-screen-available ? 1 : 0)
-                                + (root.mac-permission-settings-visible ? 1 : 0)
-                                + (root.portable-service-settings-visible ? 1 : 0);
-                            SettingsToggleRow { label: UiStrings.privacy-on-connect; checked <=> root.privacy-on-connect-enabled; enabled: root.privacy-setting-available; }
-                            if root.privacy-black-screen-available: SettingsToggleRow { label: UiStrings.privacy-black-screen; checked <=> root.privacy-black-screen; }
-                            SettingsToggleRow { label: UiStrings.privacy-local-unlock; checked <=> root.privacy-local-unlock-allowed; enabled: root.privacy-setting-available; }
-                            SettingsToggleRow { label: UiStrings.lock-on-disconnect; checked <=> root.lock-on-disconnect-enabled; enabled: root.lock-on-disconnect-available; }
-                            SettingsRow {
-                                label: "账号与设备";
-                                SettingsButton { x: parent.width - self.width - 12px; y: 4px; width: 104px; height: 28px;
-                                    text: "我的设备"; clicked => { root.account-security = false; root.account-open = true; root.account-action("list", "", "", ""); } }
-                            }
-                            SettingsRow {
-                                label: "本机安全与 ADB";
-                                SettingsButton { x: parent.width - self.width - 12px; y: 4px; width: 104px; height: 28px;
-                                    text: "本机设置"; clicked => { root.account-security = true; root.account-open = true; root.account-action("local_settings","","",""); } }
-                            }
-                            SettingsToggleRow { label: TrustStrings.only; checked <=> root.trusted-devices-only; }
-                            SettingsRow {
-                                label: TrustStrings.title; divider: root.mac-permission-settings-visible || root.portable-service-settings-visible;
-                                SettingsButton {
-                                    x: parent.width - self.width - 12px; y: 4px;
-                                    width: max(104px, self.label-width); height: 28px;
-                                    text: TrustStrings.manage;
-                                    clicked => { root.trusted-devices-open = true; root.trust-action("open", "", ""); }
-                                }
-                            }
-                            if root.mac-permission-settings-visible: SettingsRow {
-                                label: UiStrings.system-permissions; divider: false;
-                                label-reserve: permissions-button.width + 24px;
-                                permissions-button := SettingsButton {
-                                    x: parent.width - self.width - 12px; y: 4px;
-                                    width: max(104px, self.label-width); height: 28px;
-                                    text: UiStrings.manage-system-permissions;
-                                    clicked => { root.open-permissions(); }
-                                }
-                            }
-                            if root.portable-service-settings-visible: SettingsRow {
-                                label: UiStrings.service-settings-label; divider: false;
-                                label-reserve: service-button.width + 24px;
-                                service-button := SettingsButton {
-                                    x: parent.width - self.width - 12px; y: 4px;
-                                    width: max(104px, self.label-width); height: 28px;
-                                    text: root.portable-service-installed || root.portable-service-needs-repair
-                                        ? UiStrings.repair-service : UiStrings.install-service;
-                                    enabled: !root.portable-service-installing;
-                                    clicked => { root.open-portable-service(); }
-                                }
-                            }
-                        }
-                        SettingsGroup {
                             title: GalleryStrings.texts[122]; rows: 2;
                             SettingsToggleRow { label: UiStrings.save-remote-previews; checked <=> root.save-remote-previews; }
                             SettingsRow {
@@ -3523,6 +3478,62 @@ export component MainWindow inherits Window {
                             font-size: 11px; color: WorkbenchStyle.muted;
                         }
 
+                    }
+                }
+            }
+            if root.settings-tab >= 2: AccountSettings {
+                x: settings-dialog.content-inset; y: 108px;
+                width: parent.width - 2 * settings-dialog.content-inset; height: parent.height - 180px;
+                section: root.settings-tab == 2 ? "account" : root.settings-tab == 3 ? "security" : "tools";
+                password-access-mode: root.password-access-mode;
+                secret: root.enrollment-secret; totp-enabled: root.totp-enabled;
+                account: root.account-name; status: root.account-status; devices: root.account-devices;
+                enrollment-qr: root.enrollment-qr; device-name: root.enrollment-device;
+                adb-path: root.account-adb-path; minutes: root.account-minutes;
+                endpoint: root.active-endpoint; can-configure: !root.settings-session-active;
+                request(op, a, b, c) => { root.account-action(op, a, b, c); }
+                configure => { root.self-host-settings-open = true; }
+                open-forwarding => { root.tcp-error = ""; root.tcp-open = true; }
+                if root.settings-tab == 3: SettingsGroup {
+                    title: GalleryStrings.texts[120];
+                    rows: 5 + (root.privacy-black-screen-available ? 1 : 0)
+                        + (root.mac-permission-settings-visible ? 1 : 0)
+                        + (root.portable-service-settings-visible ? 1 : 0);
+                    SettingsToggleRow { label: UiStrings.privacy-on-connect; checked <=> root.privacy-on-connect-enabled; enabled: root.privacy-setting-available; }
+                    if root.privacy-black-screen-available: SettingsToggleRow { label: UiStrings.privacy-black-screen; checked <=> root.privacy-black-screen; }
+                    SettingsToggleRow { label: UiStrings.privacy-local-unlock; checked <=> root.privacy-local-unlock-allowed; enabled: root.privacy-setting-available; }
+                    SettingsToggleRow { label: UiStrings.lock-on-disconnect; checked <=> root.lock-on-disconnect-enabled; enabled: root.lock-on-disconnect-available; }
+                    SettingsToggleRow { label: TrustStrings.only; checked <=> root.trusted-devices-only; }
+                    SettingsRow {
+                        label: TrustStrings.title; divider: root.mac-permission-settings-visible || root.portable-service-settings-visible;
+                        SettingsButton {
+                            x: parent.width - self.width - 12px; y: 4px;
+                            width: max(104px, self.label-width); height: 28px;
+                            text: TrustStrings.manage;
+                            clicked => { root.trusted-devices-open = true; root.trust-action("open", "", ""); }
+                        }
+                    }
+                    if root.mac-permission-settings-visible: SettingsRow {
+                        label: UiStrings.system-permissions; divider: false;
+                        label-reserve: permissions-button.width + 24px;
+                        permissions-button := SettingsButton {
+                            x: parent.width - self.width - 12px; y: 4px;
+                            width: max(104px, self.label-width); height: 28px;
+                            text: UiStrings.manage-system-permissions;
+                            clicked => { root.open-permissions(); }
+                        }
+                    }
+                    if root.portable-service-settings-visible: SettingsRow {
+                        label: UiStrings.service-settings-label; divider: false;
+                        label-reserve: service-button.width + 24px;
+                        service-button := SettingsButton {
+                            x: parent.width - self.width - 12px; y: 4px;
+                            width: max(104px, self.label-width); height: 28px;
+                            text: root.portable-service-installed || root.portable-service-needs-repair
+                                ? UiStrings.repair-service : UiStrings.install-service;
+                            enabled: !root.portable-service-installing;
+                            clicked => { root.open-portable-service(); }
+                        }
                     }
                 }
             }
@@ -3667,27 +3678,6 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-        }
-    }
-    if root.account-open: Rectangle {
-        z: 52;
-        background: #15223850;
-        TouchArea {}
-        AccountDialog { width: min(parent.width - 12px, 540px); height: min(parent.height - 12px, root.account-security ? 570px : root.account-name != "" ? 470px : 354px);
-            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            secret: root.enrollment-secret; totp-enabled: root.totp-enabled;
-            account: root.account-name; status: root.account-status; devices: root.account-devices;
-            enrollment-qr: root.enrollment-qr; device-name: root.enrollment-device;
-            security <=> root.account-security;
-            password-access-mode: root.password-access-mode;
-            adb-path: root.account-adb-path; minutes: root.account-minutes;
-            endpoint: root.active-endpoint; can-configure: !root.settings-session-active;
-            request(op, a, b, c) => {root.account-action(op, a, b, c);}
-            configure => {
-                root.account-action("account_close","","",""); root.account-open = false;
-                root.settings-open = true; root.self-host-settings-open = true;
-            }
-            close => {root.account-open = false; root.account-action("account_close","","","");}
         }
     }
     if root.otp-target != "": OtpPrompt {
