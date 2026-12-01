@@ -2871,7 +2871,7 @@ void GuiApplication::Tick() {
   }
   const auto now_account = std::chrono::steady_clock::now();
   if (!ui_->main->get_account_name().empty() &&
-      (ui_->main->get_my_devices() || ui_->main->get_account_open()) &&
+      (ui_->main->get_my_devices() || ui_->main->get_account_open() || ui_->wall->window().is_visible()) &&
       now_account - ui_->account_refreshed >= 15s && peer_) {
     RequestAccountList();
   }
@@ -6254,6 +6254,7 @@ void GuiApplication::ShowGalleryWindow() {
     }
     need_to_send_recent_connections_ = true;
     ui_->wall->show();
+    RequestAccountList();
   }
   window.set_minimized(false);
 #if defined(__APPLE__)
@@ -7154,7 +7155,9 @@ void GuiApplication::SyncGallery() {
   ui_->gallery_synced = now;
   // Track every group, including devices that have never connected, without
   // replacing the recent-device subscription or starting an interactive probe.
-  const auto presence_ids = ui_->gallery.Ids();
+  auto presence_ids = ui_->gallery.Ids();
+  for (const auto& [id, _] : owned_account_devices_)
+    if (id != client_id_ && !ui_->gallery.Contains(id)) presence_ids.push_back(id);
   if (gallery_presence_ids_ != presence_ids) {
     gallery_presence_ids_ = presence_ids;
     need_to_send_recent_connections_ = true;
@@ -7184,6 +7187,9 @@ void GuiApplication::SyncGallery() {
     return localization::Literal(zh, localization_language_index_).c_str();
   };
   const auto name = [this](const std::string& id) {
+    const auto member = owned_account_devices_.find(id);
+    if (member != owned_account_devices_.end() && !member->second.name.empty())
+      return member->second.name;
     for (const auto& [_, recent] : recent_connections_)
       if (recent.lan.address.empty())
         if (recent.remote_id == id)
@@ -7307,7 +7313,7 @@ void GuiApplication::SyncGallery() {
                  (!connecting || operation.password)) {
           std::string password = operation.password.value_or("");
           bool remember = operation.remember_password;
-          if (!operation.password)
+          if (!operation.password && !owned_account_devices_.count(operation.id))
             for (const auto& [_, recent] : recent_connections_)
               if (recent.lan.address.empty())
                 if (recent.remote_id == operation.id) {
@@ -7409,6 +7415,11 @@ void GuiApplication::SyncGallery() {
   const int group_index = std::clamp(ui_->wall->get_gallery_group_index(), 0,
                                      int(wall.groups.size()));
   auto ids = wall.Ids(group_index == 0 ? "" : wall.groups[group_index - 1]);
+  for (const auto& [id, _] : owned_account_devices_) {
+    if (id != client_id_ && !ui_->gallery_hidden_active_ids.count(id) && !wall.Contains(id) &&
+        (group_index == 0 || wall.MatchesGroup(id, wall.groups[group_index - 1])))
+      ids.push_back(id);
+  }
   if (group_index == 0) {
     std::shared_lock lock(remote_sessions_mutex_);
     std::vector<std::string> active;
@@ -7477,8 +7488,9 @@ void GuiApplication::SyncGallery() {
                      props->connection_status_ == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
                      !props->closing_;
     const auto online = device_presence_cache_.GetOnline(id);
-    tile.online = tile.connected || online.value_or(false);
-    tile.presence_known = tile.connected || online.has_value();
+    const auto member = owned_account_devices_.find(id);
+    tile.online = tile.connected || online.value_or(member != owned_account_devices_.end() && member->second.online);
+    tile.presence_known = tile.connected || online.has_value() || member != owned_account_devices_.end();
     tile.status = UiText(
         tile.connected ? tr("等待画面")
                        : tr("未连接"));
