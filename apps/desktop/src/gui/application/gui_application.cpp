@@ -1127,6 +1127,9 @@ struct GuiApplication::SlintUi {
   std::chrono::steady_clock::time_point gallery_synced{};
   std::chrono::steady_clock::time_point account_refreshed{};
   std::string saved_account_binding;
+  std::vector<DesktopTcpForward::Link> tcp_peers;
+  std::vector<std::string> tcp_rows;
+  std::vector<int> tcp_rule_ids;
   std::chrono::steady_clock::time_point gallery_network_synced{};
   std::shared_ptr<slint::VectorModel<ui::GalleryNetworkDevice>> gallery_network_model =
       std::make_shared<slint::VectorModel<ui::GalleryNetworkDevice>>();
@@ -1874,6 +1877,27 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
+  main->on_tcp_add([this,main](int index, slint::SharedString local, slint::SharedString service) {
+    const auto& peers = ui_->tcp_peers;
+    if (index < 0 || static_cast<size_t>(index) >= peers.size() ||
+        TcpLink(peers[index].peer, peers[index].host) != peers[index]) {
+      main->set_tcp_error("请选择已连接的设备");
+      return;
+    }
+    const auto parse = [](const char* text) -> uint16_t {
+      unsigned port = 0;
+      const auto end = text + std::strlen(text);
+      const auto result = std::from_chars(text, end, port);
+      return result.ec == std::errc{} && result.ptr == end && port <= 65535 ? port : 0;
+    };
+    main->set_tcp_error(UiText(tcp_forward_.Add(peers[index], parse(local.data()), parse(service.data()))));
+    TickTcpForward();
+  });
+  main->on_tcp_stop([this](int index) {
+    if (index >= 0 && static_cast<size_t>(index) < ui_->tcp_rule_ids.size())
+      tcp_forward_.Remove(ui_->tcp_rule_ids[index], [this](const auto& link, auto data) { return SendTcpFrame(link,data); });
+    TickTcpForward();
+  });
   main->on_connection_mode_changed([this, main](bool lan_mode) {
     const auto mode = lan_mode ? ConfigCenter::CONNECTION_MODE::DIRECT_IP
                                : ConfigCenter::CONNECTION_MODE::DEVICE_ID;
@@ -2876,6 +2900,7 @@ void GuiApplication::Tick() {
       now_account - ui_->account_refreshed >= 15s && peer_) {
     RequestAccountList();
   }
+  TickTcpForward();
   PollDiagnosticExport();
 #ifdef _WIN32
   PollReceiveFolderDialog();
@@ -6162,6 +6187,53 @@ void GuiApplication::ExportDiagnosticLogs() {
                                          filters, "ZIP archive");
   finished(path ? path : "");
 #endif
+}
+
+void GuiApplication::TickTcpForward() {
+  if (!ui_->main->get_tcp_open() && tcp_forward_.Rules().empty()) return;
+  std::vector<DesktopTcpForward::Link> links;
+  std::vector<std::string> targets;
+  {
+    std::shared_lock lock(remote_sessions_mutex_);
+    for (const auto& [id, _] : remote_sessions_) targets.push_back(id);
+  }
+  for (const auto& id : targets)
+    if (auto link = TcpLink(id, false)) links.push_back(*link);
+  for (const auto& id : ConnectedControllers())
+    if (auto link = TcpLink(id, true)) links.push_back(*link);
+  std::sort(links.begin(), links.end(), [](const auto& a, const auto& b) {
+    return std::tie(a.host,a.peer) < std::tie(b.host,b.peer);
+  });
+  tcp_forward_.Tick(links, [this](const auto& link, auto data) { return SendTcpFrame(link,data); });
+  auto window = ui_->main;
+  if (ui_->tcp_peers != links) {
+    std::vector<slint::SharedString> peers;
+    std::vector<bool> hosting;
+    for (const auto& link : links) {
+      peers.push_back(UiText(link.peer + (link.host ? " · 共享本机服务" : " · 转发到对端")));
+      hosting.push_back(link.host);
+    }
+    window->set_tcp_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(peers));
+    window->set_tcp_hosting(std::make_shared<slint::VectorModel<bool>>(hosting));
+    window->set_tcp_selected(0);
+    ui_->tcp_peers = links;
+  }
+  std::vector<std::string> rows;
+  std::vector<int> ids;
+  for (const auto& rule : tcp_forward_.Rules()) {
+    std::string description = rule.link.host ? "共享 " + std::to_string(rule.service)
+        : "127.0.0.1:" + std::to_string(rule.local) + " → " + std::to_string(rule.service);
+    rows.push_back(description + " · " + rule.link.peer + " · " +
+                   (rule.streams ? std::to_string(rule.streams) + " 个连接" : rule.status));
+    ids.push_back(rule.id);
+  }
+  if (rows != ui_->tcp_rows || ids != ui_->tcp_rule_ids) {
+    std::vector<slint::SharedString> labels;
+    for (const auto& row : rows) labels.push_back(UiText(row));
+    window->set_tcp_rules(std::make_shared<slint::VectorModel<slint::SharedString>>(labels));
+    ui_->tcp_rows = std::move(rows);
+    ui_->tcp_rule_ids = std::move(ids);
+  }
 }
 
 void GuiApplication::PollDiagnosticExport() {

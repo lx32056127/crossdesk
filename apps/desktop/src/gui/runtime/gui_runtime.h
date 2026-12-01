@@ -36,6 +36,7 @@
 #include "runtime/privacy_session_policy.h"
 #include "runtime/trusted_devices.h"
 #include "runtime/device_totp.h"
+#include "runtime/desktop_tcp_forward.h"
 #ifdef __APPLE__
 #include "platform/macos/gui/runtime/mac_permission_migration.h"
 #endif
@@ -61,6 +62,9 @@ class GuiRuntime : protected gui_detail::GuiState {
     secure_desktop,
   };
 
+  DesktopTcpForward tcp_forward_;
+  std::optional<DesktopTcpForward::Link> TcpLink(const std::string& peer, bool host);
+  bool SendTcpFrame(const DesktopTcpForward::Link& link, std::string_view data);
   std::mutex account_mutex_;
   std::optional<nlohmann::json> pending_account_result_;
   std::string account_only_endpoint_;  // UI thread

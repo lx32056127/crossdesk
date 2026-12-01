@@ -147,6 +147,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
 #endif
     if (!trusted) return;
   }
+  if (source_id == runtime->control_data_label_ && DesktopTcpForward::IsFrame(data, size)) {
+    if (!runtime->unattended_host_) {
+      if (auto link = runtime->TcpLink(remote_id, !viewer))
+        runtime->tcp_forward_.Receive(*link, data, size);
+    }
+    return;
+  }
   // The service-owned host runs as SYSTEM. Do not expose filesystem or
   // clipboard operations in that security context.
   if (runtime->unattended_host_ &&

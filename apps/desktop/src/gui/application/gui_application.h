@@ -77,6 +77,7 @@ private:
   void PollUpdateCheck();
   void ExportDiagnosticLogs();
   void PollDiagnosticExport();
+  void TickTcpForward();
   void ShareLocalCursorState();
   bool RequestPasswordChange(const std::string &password);
   void HandlePasswordChangeResult();

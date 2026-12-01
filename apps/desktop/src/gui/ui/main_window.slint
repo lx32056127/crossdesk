@@ -825,6 +825,14 @@ export component MainWindow inherits Window {
     in-out property <bool> privacy-black-screen: false;
     in property <bool> lock-on-disconnect-available: false;
     in-out property <bool> lock-on-disconnect-enabled: true;
+    in-out property <bool> tcp-open;
+    in-out property <int> tcp-selected;
+    in property <[string]> tcp-peers;
+    in property <[bool]> tcp-hosting;
+    in property <[string]> tcp-rules;
+    in-out property <string> tcp-error;
+    callback tcp-add(int, string, string);
+    callback tcp-stop(int);
     in-out property <bool> account-open: false;
     in-out property <bool> account-security;
     in property <string> account-adb-path;
@@ -961,7 +969,7 @@ export component MainWindow inherits Window {
     // Automatic prompts must not interrupt another dialog or menu.
     private property <bool> main-unobstructed: !root.gallery-mode
         && !root.controller-panel-open && !root.menu-open && !root.settings-open
-        && !root.account-open && root.otp-target == "" && !root.self-host-settings-open && !root.about-open && !root.feedback-open
+        && !root.tcp-open && !root.account-open && root.otp-target == "" && !root.self-host-settings-open && !root.about-open && !root.feedback-open
         && !root.update-dialog-visible && !root.messages-open
         && !root.confirm-registration && !root.update-confirm-open
         && !root.reset-password-open && !root.alias-open
@@ -1377,6 +1385,10 @@ export component MainWindow inherits Window {
                     if event.text == Key.Escape { root.messages-open = false; }
                     return accept;
                 }
+                if root.tcp-open {
+                    if event.text == Key.Escape { root.tcp-open = false; }
+                    return accept;
+                }
                 if root.account-open {
                     if event.text == Key.Escape { root.account-open = false; root.account-action("account_close","","",""); }
                     return accept;
@@ -1438,6 +1450,12 @@ export component MainWindow inherits Window {
             text: GalleryStrings.texts[54];
             z: 8;
             clicked => { root.open-gallery(); }
+        }
+        WorkbenchButton {
+            visible: !root.gallery-mode;
+            x: open-gallery-button.x + open-gallery-button.width + 6px; y: open-gallery-button.y;
+            width: 82px; height: 28px; text: "TCP 转发"; z: 8;
+            clicked => { root.tcp-error = ""; root.tcp-open = true; }
         }
         controlled-button := WorkbenchButton {
             visible: !root.gallery-mode && root.controllers.length > 0;
@@ -3525,6 +3543,47 @@ export component MainWindow inherits Window {
         }
     }
 
+    if root.tcp-open: Rectangle {
+        z: 52; background: #15223850;
+        TouchArea {}
+        SettingsDialog {
+            x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+            width: min(530px, parent.width - 16px); height: min(420px, parent.height - 16px);
+            title: "TCP 端口转发"; close-label: "关闭"; close => { root.tcp-open = false; }
+            VerticalLayout {
+                x: 22px; y: parent.content-top; width: parent.width - 44px;
+                height: parent.height - self.y - 16px; spacing: 9px;
+                if root.tcp-peers.length == 0: Text {
+                    text: "连接另一台桌面设备后，可通过该会话转发 TCP。"; color: WorkbenchStyle.muted; wrap: word-wrap;
+                }
+                if root.tcp-peers.length > 0: GroupFilter {
+                    height: 32px; model: root.tcp-peers; system-count: 0; current-index <=> root.tcp-selected;
+                }
+                if root.tcp-peers.length > 0: HorizontalLayout {
+                    spacing: 8px;
+                    local := RoundedLineEdit { visible: !root.tcp-hosting[root.tcp-selected]; placeholder-text: "本机监听端口"; input-type: number; }
+                    service := RoundedLineEdit { placeholder-text: root.tcp-hosting[root.tcp-selected] ? "本机服务端口" : "对端已共享的端口"; input-type: number; }
+                    SettingsButton {
+                        primary: true; text: root.tcp-hosting[root.tcp-selected] ? "共享" : "开始转发";
+                        clicked => { root.tcp-add(root.tcp-selected,local.text,service.text); }
+                    }
+                }
+                if root.tcp-error != "": Text { text: root.tcp-error; color: #b42318; wrap: word-wrap; }
+                ScrollView {
+                    vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+                    viewport-width: self.visible-width; viewport-height: rules.preferred-height;
+                    rules := VerticalLayout {
+                        width: parent.width; spacing: 6px;
+                        for rule[i] in root.tcp-rules: HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: rule; color: WorkbenchStyle.text; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                            SettingsButton { text: "停止"; width: 52px; clicked => { root.tcp-stop(i); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
     if root.account-open: Rectangle {
         z: 52;
         background: #15223850;

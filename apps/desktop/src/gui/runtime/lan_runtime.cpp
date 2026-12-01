@@ -234,6 +234,32 @@ std::vector<std::string> GuiRuntime::ConnectedControllers() {
     if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) ids.push_back(id);
   return ids;
 }
+std::optional<DesktopTcpForward::Link> GuiRuntime::TcpLink(const std::string& peer, bool host) {
+  if (host) {
+    auto session = LabSessionKey(peer);
+    if (!session.empty()) return DesktopTcpForward::Link{peer, std::move(session), true};
+  } else if (auto remote = FindRemoteSession(peer);
+             remote && !remote->closing_ && remote->peer_events_ &&
+             remote->connection_status_ == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
+             remote->net_traffic_stats_.Load().reliable_data_encrypted) {
+    return DesktopTcpForward::Link{peer, std::to_string(remote->instance_id_), false};
+  }
+  return std::nullopt;
+}
+
+bool GuiRuntime::SendTcpFrame(const DesktopTcpForward::Link& link, std::string_view data) {
+  if (TcpLink(link.peer, link.host) != link) return false;
+  if (link.host) return SendControllerData(link.peer, data.data(), data.size(), control_data_label_.c_str()) == 0;
+  auto remote = FindRemoteSession(link.peer);
+  if (!remote) return false;
+  std::shared_lock lock(remote_sessions_mutex_);
+  if (std::to_string(remote->instance_id_) != link.session ||
+      remote->closing_ || !remote->peer_ || !remote->peer_events_) return false;
+  const auto wire = remote->peer_events_->WireId(link.peer);
+  return PeerSendReliableDataFrameToPeer(remote->peer_, data.data(), data.size(),
+      control_data_label_.c_str(), wire.data(), wire.size()) == 0;
+}
+
 void GuiRuntime::BeginShutdown() {
   if (stopping_) return;
   stopping_ = true;

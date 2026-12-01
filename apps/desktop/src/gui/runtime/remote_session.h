@@ -89,6 +89,8 @@ struct RemoteSession {
   std::mutex otp_mutex_;
   std::string otp_nonce_, otp_submitted_;
   std::shared_ptr<Thumbnail> history_store_;
+  inline static std::atomic<uint64_t> next_instance_{0};
+  const uint64_t instance_id_ = ++next_instance_;
   uint64_t history_generation_ = 0;
   // Wall membership, stream-window visibility and input ownership are separate.
   std::atomic<bool> wall_managed_{false};

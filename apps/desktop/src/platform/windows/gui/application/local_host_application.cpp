@@ -35,11 +35,13 @@ bool GuiRuntime::SendLocalHostCommand(Json message) {
 bool GuiRuntime::ForwardUserSessionData(const std::string& id,
     const std::string& stream, const char* data, size_t size, bool trusted) {
   if (!trusted && stream != control_data_label_) return true;
-  const bool user_stream = stream == file_label_ || stream == file_feedback_label_ ||
+  const bool forward = stream == control_data_label_ && DesktopTcpForward::IsFrame(data, size);
+  if (forward && (!trusted || LabSessionKey(id).empty())) return true;
+  const bool user_stream = forward || stream == file_label_ || stream == file_feedback_label_ ||
       stream == clipboard_label_ || stream == web_clipboard::kStream ||
       stream == kClipboardFilesStream;
   Json action;
-  if ((stream == control_data_label_ || stream == kWebControlStream) && size <= 65536)
+  if (!forward && (stream == control_data_label_ || stream == kWebControlStream) && size <= 65536)
     action = Json::parse(data, data + size, nullptr, false);
   const auto type = action.is_object() ? action.value("type", Json{}) : Json{};
   const bool host_info = type == static_cast<int>(ControlType::host_infomation);
