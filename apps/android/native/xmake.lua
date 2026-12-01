@@ -20,3 +20,5 @@ target("crossdesk_android")
     add_syslinks("android", "log")
     add_shflags("-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384", {force = true})
     set_targetdir("../app/build/native/arm64-v8a")
+
+includes("../../../deps/patches")

@@ -121,3 +121,5 @@ if build_cli then
     end
     includes(path.join(source_dir, "apps/cli/xmake.lua"))
 end
+
+if build_desktop or build_cli then includes(path.join(source_dir, "deps/patches")) end

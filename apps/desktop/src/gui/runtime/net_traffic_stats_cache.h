@@ -67,6 +67,7 @@ class NetTrafficStatsCache {
     data_outbound_stats_.Store(stats.data_outbound_stats);
     total_inbound_stats_.Store(stats.total_inbound_stats);
     total_outbound_stats_.Store(stats.total_outbound_stats);
+    reliable_data_encrypted_.store(stats.reliable_data_encrypted, std::memory_order_relaxed);
     srtp_active_.store(stats.srtp_active, std::memory_order_relaxed);
     rtt_ms_.store(stats.rtt_ms, std::memory_order_relaxed);
     connection_latency_.Update(stats.rtt_ms);
@@ -93,6 +94,7 @@ class NetTrafficStatsCache {
     stats.data_outbound_stats = data_outbound_stats_.Load();
     stats.total_inbound_stats = total_inbound_stats_.Load();
     stats.total_outbound_stats = total_outbound_stats_.Load();
+    stats.reliable_data_encrypted = reliable_data_encrypted_.load(std::memory_order_relaxed);
     stats.srtp_active = srtp_active_.load(std::memory_order_relaxed);
     stats.rtt_ms = rtt_ms_.load(std::memory_order_relaxed);
     return stats;
@@ -169,6 +171,7 @@ class NetTrafficStatsCache {
   OutboundStats data_outbound_stats_;
   InboundStats total_inbound_stats_;
   OutboundStats total_outbound_stats_;
+  std::atomic<bool> reliable_data_encrypted_{false};
   std::atomic<bool> srtp_active_{false};
   std::atomic<double> rtt_ms_{-1};
   std::atomic<int64_t> last_report_ms_{0};

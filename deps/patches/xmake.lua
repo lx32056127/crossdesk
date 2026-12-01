@@ -1,0 +1,21 @@
+-- Apply the transport reporting patch once per checkout before native compilation.
+local patch_root = os.scriptdir()
+rule("crossdesk.minirtc_data_encryption")
+    on_load(function(target)
+        local git = import("lib.detect.find_tool")("git")
+        local root = path.join(patch_root, "../submodules/minirtc")
+        local patchfile = path.join(patch_root, "minirtc-data-encryption.patch")
+        local args = {"-C", root, "apply", "--reverse", "--check", patchfile}
+        if not git then raise("Git is required to prepare MiniRTC") end
+        local gitdir = os.iorunv(git.program, {"-C", root, "rev-parse", "--absolute-git-dir"}):trim()
+        local lock = io.openlock(path.join(gitdir, "crossdesk-transport.lock"))
+        lock:lock()
+        local applied = os.execv(git.program, args, {try = true, stdout = os.nuldev(), stderr = os.nuldev()})
+        local result = applied == 0 and 0 or os.execv(git.program, {"-C", root, "apply", patchfile}, {try = true})
+        lock:close()
+        assert(result == 0, "Failed to apply the CrossDesk MiniRTC patch")
+    end)
+rule_end()
+target("transport")
+    add_rules("crossdesk.minirtc_data_encryption")
+target_end()
