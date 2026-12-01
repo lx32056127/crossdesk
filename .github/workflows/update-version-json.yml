@@ -11,12 +11,12 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   update-version-json:
-    name: Upload release downloads and update version.json
-    if: github.event_name == 'workflow_dispatch' || (github.event.release.tag_name != 'latest' && !github.event.release.prerelease)
+    name: Publish the GitHub Releases update manifest
+    if: github.event_name == 'workflow_dispatch' || (github.event.release.tag_name != 'latest' && (startsWith(github.event.release.tag_name, 'v') || startsWith(github.event.release.tag_name, 'android-v') || startsWith(github.event.release.tag_name, 'ios-v')) && !github.event.release.prerelease)
     runs-on: ubuntu-24.04
     concurrency:
       group: publish-release-metadata
@@ -30,60 +30,11 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
 
-      - name: Download release information and assets
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import os
-          import re
-          if not re.fullmatch(r'(?:ios-|android-)?v[0-9]+(?:\.[0-9]+){1,3}(?:-[0-9]+)*', os.environ['RELEASE_TAG']):
-              raise ValueError('Use a desktop, iOS or Android version tag')
-          PY
-          gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" \
-            --json tagName,name,body,publishedAt,isDraft,isPrerelease > release.json
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          release = json.loads(Path('release.json').read_text())
-          if release['isDraft'] or release['isPrerelease']:
-              raise ValueError('Only published stable releases update version.json')
-          PY
-          gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" \
-            --pattern 'crossdesk-*' --dir release
-
-      - name: Upload release assets to download server
-        uses: burnett01/rsync-deployments@5.2
-        with:
-          switches: -avzr --progress
-          path: release/*
-          remote_path: /var/www/html/downloads/
-          remote_host: ${{ secrets.SERVER_HOST }}
-          remote_user: ${{ secrets.SERVER_USER }}
-          remote_key: ${{ secrets.SERVER_KEY }}
-
-      - name: Download current version.json
-        shell: bash
-        run: |
-          curl --fail --silent --show-error --retry 3 --max-time 30 \
-            -H 'Cache-Control: no-cache' \
-            https://version.crossdesk.cn/version.json -o current-version.json
-
-      - name: Merge release version and download URLs
+      - name: Publish release metadata
         shell: bash
         env:
           CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
           CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
         run: |
-          python3 .github/scripts/update_version_manifest.py \
-            --current current-version.json --output version.json --artifacts release \
-            --release-json release.json
-
-      - name: Upload version.json to server
-        uses: burnett01/rsync-deployments@5.2
-        with:
-          switches: -avzr
-          path: version.json
-          remote_path: /var/www/html/version/
-          remote_host: ${{ secrets.SERVER_HOST }}
-          remote_user: ${{ secrets.SERVER_USER }}
-          remote_key: ${{ secrets.SERVER_KEY }}
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'crossdesk-*' --dir release
+          bash .github/scripts/publish_update_channel.sh "$RELEASE_TAG" release

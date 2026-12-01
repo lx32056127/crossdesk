@@ -21,7 +21,7 @@ macOS / Linux 在准备阶段取消授权会保留原程序和连接。下载或
 - 安装位置不受应用内更新支持。
 - 当前发布包没有可用的签名更新信息，或校验未通过。
 
-从 [官网](https://www.crossdesk.cn/) 或 [GitHub Releases](https://github.com/kunkundi/crossdesk/releases) 下载与你的系统和架构匹配的完整安装包，关闭 CrossDesk 后安装。保留原有安装类型；Linux 普通版和虚拟桌面版按实际用途选择。
+从 [GitHub Releases](https://github.com/lx32056127/crossdesk/releases) 下载与你的系统和架构匹配的完整安装包，关闭 CrossDesk 后安装。保留原有安装类型；Linux 普通版和虚拟桌面版按实际用途选择。
 
 ## 各平台注意事项
 
@@ -151,8 +151,7 @@ xmake b crossdesk
 
 签名覆盖 `payload` 字符串的原始 UTF-8 字节；客户端先验签，再解析。
 签名包含版本、平台、包名、下载地址、大小和哈希，避免下载记录被互换。
-仅允许 `https://downloads.crossdesk.cn/` 下与版本和平台匹配的包名，
-禁止下载重定向，包大小上限为 2 GiB，禁止同版本安装及降级。
+客户端读取本仓库 `update-channel` Release 的 `version.json`，从对应版本的 GitHub Release 下载安装包。GitHub 可重定向到其文件 CDN。安装前校验包名、平台、大小和 SHA-256，包大小上限为 2 GiB。升级按数值版本和补丁号判断，同版本的 Git 短哈希用于识别构建。
 便携包和移动端包不会获得此自动安装入口。
 
 ## 平台边界

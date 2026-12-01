@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 
-DOWNLOAD_BASE = "https://downloads.crossdesk.cn/"
+RELEASES = "https://github.com/lx32056127/crossdesk/releases/download/"
 ARTIFACTS = {
     "windows-x64": ("win-x64", "exe"),
     "windows-x64-portable": ("win-x64-portable", "zip"),
@@ -95,7 +95,7 @@ def release_order(metadata):
     return numbers + (0,) * (4 - len(numbers)) + (patch,)
 
 
-def artifact_downloads(directory):
+def artifact_downloads(directory, tag):
     downloads = {}
     private_key = os.environ.get("CROSSDESK_UPDATE_PRIVATE_KEY", "")
     public_key = os.environ.get("CROSSDESK_UPDATE_PUBLIC_KEY", "")
@@ -115,7 +115,7 @@ def artifact_downloads(directory):
                 # Older releases may retain their unsigned APK after adding a signed one.
                 if "-unsigned-" in path.name:
                     continue
-            downloads[key] = {"url": DOWNLOAD_BASE + path.name, "filename": path.name,
+            downloads[key] = {"url": f"{RELEASES}{tag}/{path.name}", "filename": path.name,
                               "version": metadata["version"], "releaseDate": metadata["releaseDate"]}
             with path.open("rb") as artifact:
                 hasher = hashlib.sha256()
@@ -126,7 +126,7 @@ def artifact_downloads(directory):
             if private_key and key.startswith(("windows-", "macos-", "linux-")) and "portable" not in key:
                 payload = json.dumps({
                     "schema": 1, "platform": key, "version": metadata["version"],
-                    "url": DOWNLOAD_BASE + path.name, "filename": path.name,
+                    "url": f"{RELEASES}{tag}/{path.name}", "filename": path.name,
                     "size": path.stat().st_size, "sha256": digest,
                 }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
                 downloads[key]["update"] = sign_update(payload, private_key, public_key)
@@ -208,7 +208,7 @@ def main():
         published_date = None
     current_text = args.current.read_text()
     current = json.loads(current_text)
-    downloads = artifact_downloads(args.artifacts)
+    downloads = artifact_downloads(args.artifacts, tag)
     result = merge_release(current, tag, name, notes, downloads, published_date)
     if result == current:
         args.output.write_text(current_text)

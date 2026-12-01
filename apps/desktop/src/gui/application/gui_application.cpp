@@ -3,6 +3,7 @@
 #include "runtime/account_endpoints.h"
 #include "runtime/enrollment_qr.h"
 #include "application/gui_application.h"
+#include "version_checker/release_channel.h"
 #include "application/login_launch_policy.h"
 
 #include <SDL3/SDL.h>
@@ -2309,7 +2310,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_open_manual_download([this] {
     const auto& latest = update_checker_->latest();
     OpenUrl(latest && !latest->download_url.empty() ? latest->download_url
-                                                   : "https://crossdesk.cn");
+                                                   : crossdesk::release_channel::releases);
   });
   main->on_open_download([this, main] {
 #if CROSSDESK_HAS_UPDATER
@@ -2347,6 +2348,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const std::string link(url);
     if (link.starts_with("https://")) OpenUrl(link);
   });
+  main->on_open_release_page([this] { OpenUrl(release_channel::releases); });
   main->on_open_website([this] { OpenUrl("https://crossdesk.cn"); });
   main->on_open_feedback_github([this, main] {
     if (!OpenUrl("https://github.com/kunkundi/crossdesk/issues/new/choose")) {

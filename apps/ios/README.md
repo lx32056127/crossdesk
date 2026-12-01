@@ -239,21 +239,17 @@ git push origin ios-v1.7.6-20261112
 ```
 
 The tag starts only the iOS build and publishes its unsigned ZIP to a dedicated
-GitHub Release and the existing download server. The tag version must match the
+GitHub Release. The tag version must match the
 iOS target, and its date must be valid. To retry a release, run `Release Mobile`
 manually and enter the existing tag in `source_tag`; it builds that tag's source
 even when the workflow is dispatched from a different branch. Source metadata
 records the iOS tag and exact application/MiniRTC commits.
 
 Mobile releases keep the desktop `latest` tag and GitHub's latest release
-selection unchanged. After uploading the ZIP, the workflow merges its server
-URL, version and release date into `downloads.ios-arm64` in the shared
-`https://version.crossdesk.cn/version.json`.
-This entry describes the unsigned download artifact; the iOS app checks the
-App Store listing for its own updates instead.
-Top-level desktop version information and other platforms' entries are retained.
-Uploads preserve other platforms' files and use the existing `SERVER_HOST`,
-`SERVER_USER` and `SERVER_KEY` repository secrets. Regular desktop version tags
+selection unchanged. After uploading the ZIP, the workflow records the version, release date
+and GitHub asset URL in the shared update manifest under `downloads.ios-arm64`.
+The iOS app checks the App Store listing for its own updates.
+Regular desktop version tags
 still publish all platforms and update their download entries through
 `Build and Release`. All publishing jobs share one queue when updating the manifest.
 To upload an existing release and refresh its download metadata without rebuilding,

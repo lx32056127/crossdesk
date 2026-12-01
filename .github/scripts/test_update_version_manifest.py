@@ -21,7 +21,7 @@ class ManifestTest(unittest.TestCase):
         self.current = {
             "version": "1.6.0-20260930", "latest_version": "1.6.0-20260930",
             "releaseDate": "2026-09-30", "releaseNotes": "Desktop notes", "patch": 0,
-            "downloads": {"windows-x64": {"url": "https://downloads.crossdesk.cn/existing.exe"}},
+            "downloads": {"windows-x64": {"url": "https://github.com/lx32056127/crossdesk/releases/download/android-v1.6.0-20261002/existing.exe"}},
             "custom": {"keep": True},
         }
 
@@ -30,7 +30,7 @@ class ManifestTest(unittest.TestCase):
             path.unlink()
         for name in names:
             (self.artifacts / name).write_bytes(b"release fixture")
-        return manifest.artifact_downloads(self.artifacts)
+        return manifest.artifact_downloads(self.artifacts, "android-v1.6.0-20261002")
 
     def merge(self, tag, downloads, current=None):
         return manifest.merge_release(current or self.current, tag, tag, "Release notes", downloads)
@@ -44,7 +44,7 @@ class ManifestTest(unittest.TestCase):
                 self.assertEqual(result[key], value)
         self.assertEqual(result["downloads"]["windows-x64"], original["downloads"]["windows-x64"])
         self.assertEqual(result["downloads"]["android-arm64"]["url"],
-                         "https://downloads.crossdesk.cn/crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk")
+                         "https://github.com/lx32056127/crossdesk/releases/download/android-v1.6.0-20261002/crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk")
         self.assertEqual(result["downloads"]["android-arm64"]["version"], "1.6.0-20261002")
         self.assertEqual(result["downloads"]["android-arm64"]["releaseDate"], "2026-10-02")
         self.assertNotIn("platforms", result)
@@ -99,7 +99,7 @@ class ManifestTest(unittest.TestCase):
         signed = self.files("crossdesk-android-arm64-v1.6.0-20261002.apk")
         result = self.merge("android-v1.6.0-20261002", signed, current)
         self.assertEqual(result["downloads"]["android-arm64"]["url"],
-                         "https://downloads.crossdesk.cn/crossdesk-android-arm64-v1.6.0-20261002.apk")
+                         "https://github.com/lx32056127/crossdesk/releases/download/android-v1.6.0-20261002/crossdesk-android-arm64-v1.6.0-20261002.apk")
         self.assertEqual(result["version"], self.current["version"])
         self.assertEqual(result["downloads"]["windows-x64"], self.current["downloads"]["windows-x64"])
         self.assertNotIn("platforms", result)

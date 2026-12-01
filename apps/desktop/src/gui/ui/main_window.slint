@@ -928,6 +928,7 @@ export component MainWindow inherits Window {
     callback confirm-update;
     callback cancel-update;
     callback open-website;
+    callback open-release-page;
     callback open-afdian-sponsor;
     callback open-github-sponsor;
     callback open-kofi-sponsor;
@@ -4061,14 +4062,14 @@ export component MainWindow inherits Window {
                             width: update-website-label.preferred-width;
                             accessible-role: button;
                             accessible-label: update-website-label.text;
-                            accessible-action-default => { root.open-website(); }
+                            accessible-action-default => { root.open-release-page(); }
                             update-website-label := Text {
-                                text: UiStrings.access-website + "https://crossdesk.cn";
+                                text: "GitHub Releases";
                                 color: website-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
                                 font-size: 13px;
                                 vertical-alignment: center;
                             }
-                            website-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-website(); } }
+                            website-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-release-page(); } }
                         }
                     }
                 }

@@ -1,4 +1,5 @@
 #include "updater/update_core.h"
+#include "version_checker/release_channel.h"
 
 #include <app_version.h>
 #include <httplib.h>
@@ -22,7 +23,6 @@
 namespace crossdesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
-constexpr const char* kDownloadOrigin = "https://downloads.crossdesk.cn";
 
 std::string Hex(const unsigned char* data, std::size_t length) {
   constexpr char digits[] = "0123456789abcdef";
@@ -100,7 +100,7 @@ Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_k
     throw std::runtime_error("Update platform/version does not match this installation");
   if (!artifact.size || artifact.size > kMaxPackageSize ||
       artifact.filename != ExpectedFilename(platform, artifact.version) ||
-      artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
+      artifact.url != release_channel::PackageUrl(artifact.version, artifact.filename))
     throw std::runtime_error("Invalid update package metadata");
   Unhex(artifact.sha256, 32);
   return artifact;
@@ -143,11 +143,11 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
   try {
     const auto download = nlohmann::json::parse(manifest).at("downloads").at(platform);
     const auto filename = ExpectedFilename(platform, version);
-    const auto url = std::string(kDownloadOrigin) + "/" + filename;
+    const auto url = release_channel::PackageUrl(version, filename);
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
-  return "https://crossdesk.cn";
+  return release_channel::releases;
 }
 
 std::string SignedDownload(const std::string& manifest, const std::string& platform) {
@@ -186,12 +186,12 @@ void VerifyPackage(const fs::path& file, const Artifact& artifact) {
 
 void DownloadPackage(const Artifact& artifact, const fs::path& destination,
                      std::atomic<int>& progress, const std::atomic<bool>& cancel) {
-  httplib::Client client(kDownloadOrigin);
+  httplib::Client client(release_channel::origin);
   client.set_connection_timeout(10);
   client.set_read_timeout(30);
   client.set_write_timeout(10);
   client.set_max_timeout(30 * 60 * 1000);
-  client.set_follow_location(false);
+  client.set_follow_location(true);  // GitHub serves release assets through its CDN.
 #if defined(__linux__)
   for (const char* bundle : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"}) {
     if (fs::exists(bundle)) { client.set_ca_cert_path(bundle); break; }
@@ -200,7 +200,7 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   std::ofstream file(destination, std::ios::binary | std::ios::trunc);
   if (!file) throw std::runtime_error("Cannot create update download");
   std::uint64_t received = 0;
-  const auto response = client.Get(("/" + artifact.filename).c_str(),
+  const auto response = client.Get(artifact.url.substr(std::string(release_channel::origin).size()),
       [&](const httplib::Response& headers) {
         return headers.status == 200 && !cancel.load();
       },
