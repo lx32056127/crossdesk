@@ -1,4 +1,5 @@
 #include "config_center.h"
+#include <crossdesk_default_endpoint.h>
 
 #include <algorithm>
 #include <charconv>
@@ -864,11 +865,11 @@ std::string ConfigCenter::GetSignalServerHost() const {
 int ConfigCenter::GetSignalServerPort() const { return signal_server_port_; }
 
 std::string ConfigCenter::GetDefaultServerHost() const {
-  return signal_server_host_default_;
+  return kDefaultSignalHost;
 }
 
 int ConfigCenter::GetDefaultSignalServerPort() const {
-  return server_port_default_;
+  return kDefaultSignalPort;
 }
 
 bool ConfigCenter::IsSelfHosted() const { return enable_self_hosted_; }

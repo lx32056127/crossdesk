@@ -36,6 +36,9 @@ jobs:
   build:
     needs: prepare
     uses: ./.github/workflows/build-mcp.yml
+    secrets:
+      CROSSDESK_DEFAULT_SERVER_HOST: ${{ secrets.CROSSDESK_DEFAULT_SERVER_HOST }}
+      CROSSDESK_DEFAULT_SERVER_PORT: ${{ secrets.CROSSDESK_DEFAULT_SERVER_PORT }}
 
   validate:
     needs: [prepare, build]

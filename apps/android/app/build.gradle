@@ -4,7 +4,16 @@ android {
     namespace = 'cn.crossdesk.mobile'
     compileSdk = 36
     ndkVersion = '28.2.13676358'
+    buildFeatures { buildConfig = true }
     defaultConfig {
+        def host = providers.environmentVariable('CROSSDESK_DEFAULT_SERVER_HOST').orNull ?: '127.0.0.1'
+        def port = providers.environmentVariable('CROSSDESK_DEFAULT_SERVER_PORT').orNull ?: '29099'
+        if (!(host ==~ /[a-zA-Z0-9.:-]{1,253}/))
+            throw new GradleException('Invalid CROSSDESK_DEFAULT_SERVER_HOST')
+        if (!(port ==~ /[0-9]{1,5}/) || !(port.toInteger() in 1..65535))
+            throw new GradleException('Invalid CROSSDESK_DEFAULT_SERVER_PORT')
+        buildConfigField 'String', 'SIGNAL_HOST', '"' + host + '"'
+        buildConfigField 'int', 'SIGNAL_PORT', port.toInteger().toString()
         applicationId = 'cn.crossdesk.mobile'
         minSdk = 26
         targetSdk = 36

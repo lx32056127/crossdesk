@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
   mkdir,
@@ -39,12 +40,15 @@ const deviceSchema = z.strictObject({
   unlock_environment_variable: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/).optional(),
 });
 export type Device = z.infer<typeof deviceSchema>;
+const endpoint = z.object({ server: host, port: z.int().min(1).max(65535) }).parse(
+  JSON.parse(readFileSync(new URL("./default-endpoint.json", import.meta.url), "utf8")),
+);
 const configSchema = z.strictObject({
   version: z.literal(1),
   panel: panel.default("auto"),
   video: videoOptions.prefault({}),
-  server: host.default("api.crossdesk.cn"),
-  port: z.int().min(1).max(65535).default(9099),
+  server: host.default(endpoint.server),
+  port: z.int().min(1).max(65535).default(endpoint.port),
   devices: z.array(deviceSchema).max(256),
 });
 export type Config = z.infer<typeof configSchema>;

@@ -38,6 +38,9 @@ jobs:
   build:
     needs: prepare
     uses: ./.github/workflows/build-cli.yml
+    secrets:
+      CROSSDESK_DEFAULT_SERVER_HOST: ${{ secrets.CROSSDESK_DEFAULT_SERVER_HOST }}
+      CROSSDESK_DEFAULT_SERVER_PORT: ${{ secrets.CROSSDESK_DEFAULT_SERVER_PORT }}
 
   publish:
     needs: [prepare, build]

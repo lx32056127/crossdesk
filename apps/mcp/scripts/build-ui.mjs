@@ -9,6 +9,13 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const logo = "data:image/png;base64," +
   (await readFile(resolve(root, "ui/assets/crossdesk.png"))).toString("base64");
 await mkdir(resolve(root, "dist"), { recursive: true });
+const server = process.env.CROSSDESK_DEFAULT_SERVER_HOST || "127.0.0.1";
+const port = process.env.CROSSDESK_DEFAULT_SERVER_PORT || "29099";
+if (!/^[a-zA-Z0-9.:-]{1,253}$/.test(server))
+  throw new Error("Invalid CROSSDESK_DEFAULT_SERVER_HOST");
+if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535)
+  throw new Error("Invalid CROSSDESK_DEFAULT_SERVER_PORT");
+await writeFile(resolve(root, "dist/default-endpoint.json"), JSON.stringify({ server, port: Number(port) }));
 for (const mode of ["apps", "browser"]) {
   const result = await build({
     entryPoints: [resolve(root, "ui/viewer.ts")],

@@ -9,6 +9,11 @@ on:
         type: string
         default: "0"
   workflow_call:
+    secrets:
+      CROSSDESK_DEFAULT_SERVER_HOST:
+        required: false
+      CROSSDESK_DEFAULT_SERVER_PORT:
+        required: false
     inputs:
       source_tag:
         description: "Existing source tag for a standalone Android release."
@@ -214,6 +219,9 @@ jobs:
                                f"ANDROID_ARTIFACT_VERSION={tag.removeprefix('android-')}\n")
 
       - name: Build APKs
+        env:
+          CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
+          CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         working-directory: apps/android
         run: |
           ./gradlew --no-daemon --stacktrace \

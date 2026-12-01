@@ -53,6 +53,25 @@ local wire_dir = path.join(source_dir, "libs/wire")
 
 target("crossdesk_wire")
     set_kind("static")
+    on_load(function (target)
+        local host = os.getenv("CROSSDESK_DEFAULT_SERVER_HOST")
+        local port = os.getenv("CROSSDESK_DEFAULT_SERVER_PORT")
+        host = host and host ~= "" and host or "127.0.0.1"
+        port = port and port ~= "" and port or "29099"
+        assert(#host <= 253 and host:match("^[%w.:%-]+$"), "Invalid CROSSDESK_DEFAULT_SERVER_HOST")
+        assert(port:match("^%d+$") and #port <= 5 and tonumber(port) >= 1 and tonumber(port) <= 65535,
+               "Invalid CROSSDESK_DEFAULT_SERVER_PORT")
+        local dir = path.join(target:autogendir(), "signaling")
+        local header = path.join(dir, "crossdesk_default_endpoint.h")
+        local content = '#pragma once\nnamespace crossdesk {\n' ..
+            'inline constexpr char kDefaultSignalHost[] = "' .. host .. '";\n' ..
+            'inline constexpr int kDefaultSignalPort = ' .. tonumber(port) .. ';\n}\n'
+        if not os.isfile(header) or io.readfile(header) ~= content then
+            os.mkdir(dir)
+            io.writefile(header, content)
+        end
+        target:add("includedirs", dir, {public = true})
+    end)
     add_packages("nlohmann_json", {public = true})
     add_files(path.join(wire_dir, "src/*.cpp"))
     add_headerfiles(path.join(wire_dir,

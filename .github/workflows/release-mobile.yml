@@ -65,6 +65,9 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.platform == 'android'
     uses: ./.github/workflows/build-android.yml
+    secrets:
+      CROSSDESK_DEFAULT_SERVER_HOST: ${{ secrets.CROSSDESK_DEFAULT_SERVER_HOST }}
+      CROSSDESK_DEFAULT_SERVER_PORT: ${{ secrets.CROSSDESK_DEFAULT_SERVER_PORT }}
     with:
       source_tag: ${{ needs.prepare.outputs.tag }}
 

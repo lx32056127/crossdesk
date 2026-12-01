@@ -7,6 +7,11 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      CROSSDESK_DEFAULT_SERVER_HOST:
+        required: false
+      CROSSDESK_DEFAULT_SERVER_PORT:
+        required: false
 
 permissions:
   contents: read
@@ -124,6 +129,9 @@ jobs:
           key: ${{ steps.dependency-key.outputs.key }}
           restore-keys: ${{ steps.dependency-key.outputs.prefix }}
       - name: Configure native dependencies
+        env:
+          CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
+          CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         run: xmake f -y --import="${{ runner.temp }}/crossdesk-cli-config.lua"
       # xmake f installs required packages. Save before compiling or packaging the CLI,
       # so failures in those later steps do not discard successfully installed dependencies.
@@ -134,11 +142,17 @@ jobs:
           path: ${{ env.XMAKE_PKG_INSTALLDIR }}
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: Build
+        env:
+          CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
+          CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         run: xmake build crossdesk-cli
       - name: Sign macOS CLI
         if: runner.os == 'macOS'
         run: codesign --force --sign - build/macosx/${{ matrix.arch }}/release/crossdesk-cli
       - name: Report native environment
+        env:
+          CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
+          CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         run: xmake run crossdesk-cli doctor --json
       - name: Package native program and npm entry
         run: npm --prefix apps/cli run pack:npm
@@ -148,6 +162,9 @@ jobs:
           path: build/npm/*.tgz
           if-no-files-found: error
       - name: Build MCP and DSH plugin
+        env:
+          CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
+          CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         shell: bash
         run: |
           npm --prefix apps/mcp ci

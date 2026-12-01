@@ -7,6 +7,11 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      CROSSDESK_DEFAULT_SERVER_HOST:
+        required: false
+      CROSSDESK_DEFAULT_SERVER_PORT:
+        required: false
 
 permissions:
   contents: read
@@ -27,6 +32,9 @@ jobs:
       - run: npm ci
         working-directory: apps/mcp
       - run: npm run build
+        env:
+          CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
+          CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         working-directory: apps/mcp
       - run: npm run pack:npm
         working-directory: apps/mcp
