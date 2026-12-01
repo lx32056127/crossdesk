@@ -78,6 +78,14 @@ function setup_targets()
         crossdesk_windows_resource = "apps/desktop/resources/windows/crossdesk_portable.rc"
     end
 
+    target("device_totp_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("apps/desktop/src/gui")
+        add_packages("openssl3", "nlohmann_json")
+        add_files("apps/desktop/tests/device_totp_test.cpp", "apps/desktop/src/gui/runtime/device_totp.cpp")
+    target_end()
+
     target("rd_log")
         set_kind("object")
         add_rules("crossdesk.build_identity")

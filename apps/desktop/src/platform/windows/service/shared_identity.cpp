@@ -222,6 +222,19 @@ SharedHostIdentity::~SharedHostIdentity() {
   if (lease_ != INVALID_HANDLE_VALUE) CloseHandle(lease_);
 }
 
+void SharedHostIdentity::UpdateSecondFactor(const std::function<void(Json&)>& change) {
+  RequireMachineDirectory(true);
+  Handle lock{Lock(L"second-factor.lock")};
+  if (lock.value == INVALID_HANDLE_VALUE) ThrowIoError(GetLastError(), "Cannot lock 2FA settings");
+  const auto file = UnattendedDataPath() / L"second-factor.json";
+  Json document = Json::object();
+  if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES) document = Document(file);
+  else if (GetLastError() != ERROR_FILE_NOT_FOUND) ThrowIoError(GetLastError(), "Cannot read 2FA settings");
+  const auto before = document;
+  change(document);
+  if (before != document) WriteMachine(L"second-factor.json", document.dump());
+}
+
 bool SharedHostIdentity::Configured() {
   const auto path = UnattendedDataPath() / kSnapshot;
   const DWORD attributes = GetFileAttributesW(path.c_str());

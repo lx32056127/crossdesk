@@ -10,6 +10,8 @@
 #include <windows.h>
 
 #include <filesystem>
+#include <functional>
+#include <nlohmann/json.hpp>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -24,6 +26,7 @@ class SharedHostIdentity {
   ~SharedHostIdentity();
   static bool Configured();
   static bool GuiPresent();
+  static void UpdateSecondFactor(const std::function<void(nlohmann::json&)>& change);
   static bool Prepare(const std::filesystem::path& cache,
                       const std::filesystem::path& trusted_devices,
                       const std::string& host_config, std::string& error);
