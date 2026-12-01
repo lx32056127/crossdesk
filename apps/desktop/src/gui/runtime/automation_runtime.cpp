@@ -1,8 +1,9 @@
+// Asio must include Winsock 2 before gui_runtime.h pulls in windows.h.
+#include "runtime/adb_inventory.h"
 #include "runtime/gui_runtime.h"
 #include <stream_names.h>
 #include "screen_lock.h"
 #include "adb_path.h"
-#include "runtime/adb_inventory.h"
 #include "platform.h"
 #include <SDL3/SDL_process.h>
 #include <SDL3/SDL_platform.h>
