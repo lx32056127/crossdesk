@@ -43,6 +43,37 @@ env:
   CROSSDESK_DESKTOP_VERSION: ${{ inputs.desktop_version }}
 
 jobs:
+  build-server:
+    name: Build Linux x64 signaling server
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: lx32056127/crossdesk-server
+          ref: cli
+          path: server
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: ${{ env.XMAKE_MIN_VERSION }}
+          cache-key: crossdesk-account-server
+      - working-directory: server
+        run: |
+          git rev-parse HEAD
+          xmake f -m release -y
+          xmake build crossdesk_server
+          xmake build credential_server_fixture
+          python3 -m venv "${RUNNER_TEMP}/account-test"
+          "${RUNNER_TEMP}/account-test/bin/pip" install requests cryptography websockets
+          "${RUNNER_TEMP}/account-test/bin/python" tests/account_integration.py build/linux/x86_64/release/credential_server_fixture
+      - uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-server-linux-x64
+          path: server/build/linux/x86_64/release/crossdesk_server
+          if-no-files-found: error
+
   prepare-version:
     name: Resolve desktop version
     runs-on: ubuntu-24.04
@@ -590,7 +621,7 @@ jobs:
   release:
     name: Publish Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [prepare-version, build-linux, build-macos, build-android, sign-android, build-windows-x64]
+    needs: [prepare-version, build-server, build-linux, build-macos, build-android, sign-android, build-windows-x64]
     runs-on: ubuntu-latest
     concurrency:
       group: publish-release-metadata
