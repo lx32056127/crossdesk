@@ -33,7 +33,10 @@ function nativeEnvironment(): NodeJS.ProcessEnv {
 }
 export async function nativeBinary(override?: string): Promise<string> {
   let binary: string;
+  const sibling = fileURLToPath(new URL(process.platform === "win32"
+    ? "../../crossdesk-cli.exe" : "../../crossdesk-cli", import.meta.url));
   if (override) binary = resolve(override);
+  else if (existsSync(sibling)) binary = sibling;
   else {
     const target = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
     if (

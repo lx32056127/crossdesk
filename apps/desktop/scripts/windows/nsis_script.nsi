@@ -118,6 +118,8 @@ installApp:
     ; output directory after building crossdesk; its License.txt ships with it.
     File /r "..\..\..\..\build\windows\x64\release\usbmmidd_v2"
 
+    File /r "..\..\..\..\build\windows\x64\release\desktop-tools\*.*"
+
     Call RegisterInstalledService
 
     ; Import the previous user's startup preference after installing service
@@ -206,6 +208,10 @@ keepMachineProfile:
     Delete "$INSTDIR\crossdesk_session_helper.exe"
     Delete "$INSTDIR\crossdesk_privacy_cursor_helper.exe"
     Delete "$INSTDIR\crossdesk_privacy_window.dll"
+    Delete "$INSTDIR\crossdesk-cli.exe"
+    Delete "$INSTDIR\crossdesk-mcp.exe"
+    RMDir /r "$INSTDIR\platform-tools"
+    RMDir /r "$INSTDIR\mcp"
     Delete "$INSTDIR\uninstall.exe"
 
     ; Leave the install directory before removing it

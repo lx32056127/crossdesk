@@ -71,6 +71,14 @@ verify_dependencies() {
 }
 
 verify_dependencies "$APP_EXECUTABLE"
+TOOLS="$APP_BUNDLE/Contents/MacOS"
+for tool in crossdesk-cli crossdesk-mcp mcp/node platform-tools/adb; do
+    lipo "$TOOLS/$tool" -verify_arch "$EXPECTED_ARCH"
+    verify_dependencies "$TOOLS/$tool"
+done
+"$TOOLS/crossdesk-cli" doctor --json >/dev/null
+"$TOOLS/crossdesk-mcp" --version
+"$TOOLS/platform-tools/adb" version | grep -Fx 'Version 36.0.0-13206524'
 UPDATER="$APP_BUNDLE/Contents/MacOS/crossdesk_updater"
 if [[ ! -x "$UPDATER" ]] || ! lipo "$UPDATER" -verify_arch "$EXPECTED_ARCH" >/dev/null 2>&1; then
     echo "Missing updater or incorrect updater architecture" >&2

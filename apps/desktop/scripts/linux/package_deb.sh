@@ -80,6 +80,9 @@ DESKTOP_DIR="$DEB_DIR/usr/share/applications"
 
 install -d "$DEBIAN_DIR" "$BIN_DIR" "$PRIVATE_DIR" "$DESKTOP_DIR"
 install -m 0755 "$SCRIPT_DIR/autostart_postinst.sh" "$DEBIAN_DIR/postinst"
+cp -a "$(dirname "$BUILD_BINARY")/desktop-tools/." "$PRIVATE_DIR/"
+ln -s "../lib/$PKG_NAME/crossdesk-cli" "$BIN_DIR/crossdesk-cli"
+ln -s "../lib/$PKG_NAME/crossdesk-mcp" "$BIN_DIR/crossdesk-mcp"
 install -m 0755 "$BUILD_BINARY" "$PRIVATE_DIR/crossdesk-bin"
 install -m 0755 "$(dirname "$BUILD_BINARY")/crossdesk_updater" "$PRIVATE_DIR/crossdesk_updater"
 
@@ -195,52 +198,37 @@ Type=Application
 NoDisplay=true
 EOF
 
-# Stage and strip the application once, then package it with two dependency sets.
-# Keep the executable, launcher and configuration paths identical when switching.
-for package_name in "$PKG_NAME" "$VIRTUAL_PACKAGE_NAME"; do
-    extra_depends=""
-    description="$DESCRIPTION"
-    other_package="$VIRTUAL_PACKAGE_NAME"
-    if [[ "$package_name" == "$VIRTUAL_PACKAGE_NAME" ]]; then
-        extra_depends=", $HEADLESS_RUNTIME_DEPS"
-        description="CrossDesk with Xfce and Xvfb for independent virtual desktops."
-        other_package="$PKG_NAME"
-    fi
-    cat > "$DEBIAN_DIR/control" <<EOF
-Package: $package_name
+cat > "$DEBIAN_DIR/control" <<EOF
+Package: $PKG_NAME
 Version: $DEB_VERSION
 Architecture: $DEBIAN_ARCH
 Maintainer: $MAINTAINER
-Description: $description
+Description: $DESCRIPTION
 Depends: libc6 (>= 2.31), libstdc++6 (>= 10), libx11-6, libxext6,
  libxrender1, libxft2, libfribidi0, libxrandr2, libxfixes3, libxcursor1, libxi6, libxcb1, libxcb-randr0,
  libxcb-xtest0, libxcb-xinerama0, libxcb-shape0, libxcb-xkb1,
  libxcb-xfixes0, libxv1, libxtst6, $ALSA_RUNTIME_DEP, libsndio7.0,
  libxcb-shm0, libpulse0, libdrm2, libdbus-1-3, libgl1,
- fuse3 (>= 3.2) | fuse (>= 2.9)$extra_depends
+ fuse3 (>= 3.2) | fuse (>= 2.9)
 Recommends: $RECOMMENDS
-Conflicts: $other_package
-Replaces: $other_package
+Conflicts: $VIRTUAL_PACKAGE_NAME
+Replaces: $VIRTUAL_PACKAGE_NAME
 Priority: optional
 Section: utils
 EOF
-    if [[ "$package_name" == "$VIRTUAL_PACKAGE_NAME" ]]; then
-        echo "Provides: $PKG_NAME (= $DEB_VERSION)" >> "$DEBIAN_DIR/control"
-    fi
-    # Read beside the executable by the updater; never store this in user config.
-    echo "$package_name" > "$PRIVATE_DIR/package-name"
-    chmod 0644 "$PRIVATE_DIR/package-name"
-    OUTPUT_FILE="$PROJECT_ROOT/${package_name}-linux-${DEBIAN_ARCH}-${APP_VERSION}.deb"
-    rm -f "$OUTPUT_FILE"
-    dpkg-deb --root-owner-group --build "$DEB_DIR" "$OUTPUT_FILE"
-    dpkg-deb --info "$OUTPUT_FILE" >/dev/null
-    dpkg-deb --contents "$OUTPUT_FILE" > "$WORK_DIR/package-contents.txt"
+# Read beside the executable by the updater; never store this in user config.
+echo "$PKG_NAME" > "$PRIVATE_DIR/package-name"
+chmod 0644 "$PRIVATE_DIR/package-name"
+OUTPUT_FILE="$PROJECT_ROOT/${PKG_NAME}-linux-${DEBIAN_ARCH}-${APP_VERSION}.deb"
+rm -f "$OUTPUT_FILE"
+dpkg-deb --root-owner-group --build "$DEB_DIR" "$OUTPUT_FILE"
+dpkg-deb --info "$OUTPUT_FILE" >/dev/null
+dpkg-deb --contents "$OUTPUT_FILE" > "$WORK_DIR/package-contents.txt"
 
-    if [[ -n "$SLINT_NEEDED" ]] && \
-       ! grep -q "usr/lib/$PKG_NAME/$SLINT_NEEDED" "$WORK_DIR/package-contents.txt"; then
-        echo "Packaged artifact is missing $SLINT_NEEDED" >&2
-        exit 1
-    fi
+if [[ -n "$SLINT_NEEDED" ]] && \
+   ! grep -q "usr/lib/$PKG_NAME/$SLINT_NEEDED" "$WORK_DIR/package-contents.txt"; then
+    echo "Packaged artifact is missing $SLINT_NEEDED" >&2
+    exit 1
+fi
 
-    echo "Deb package created: $OUTPUT_FILE"
-done
+echo "Deb package created: $OUTPUT_FILE"
