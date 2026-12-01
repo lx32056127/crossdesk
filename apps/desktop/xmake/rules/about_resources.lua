@@ -8,7 +8,7 @@ rule("crossdesk.about_resources")
         import("core.base.json")
         import("core.project.config")
 
-        local root = os.projectdir()
+        local root = os.getenv("CROSSDESK_SOURCE_DIR") or os.projectdir()
         local function read(relative)
             return assert(io.readfile(path.join(root, relative)))
         end
@@ -17,8 +17,12 @@ rule("crossdesk.about_resources")
             try {function() result = os.iorunv("git", table.join({"-C", directory}, args)) end}
             return result and result:trim() or ""
         end
-        local repository = "https://github.com/kunkundi/crossdesk"
+        local repository = "https://github.com/lx32056127/crossdesk"
         local revision = git(root, {"rev-parse", "HEAD"})
+        local build_version = config.get("CROSSDESK_VERSION") or "0.0.0"
+        if revision ~= "" and not build_version:match("%-g%x+$") then
+            build_version = build_version .. "-g" .. git(root, {"rev-parse", "--short=8", "HEAD"})
+        end
         local source = repository .. (revision ~= "" and "/tree/" .. revision or "")
         local mini_root = path.join(root, "deps/submodules/minirtc")
         local mini_revision = git(mini_root, {"rev-parse", "HEAD"})
@@ -39,7 +43,7 @@ rule("crossdesk.about_resources")
             aom = {"libaom", "https://aomedia.googlesource.com/aom/+/v"}
         }
         local components = {{
-            id = "crossdesk", name = "CrossDesk", version = config.get("CROSSDESK_VERSION") or "0.0.0",
+            id = "crossdesk", name = "CrossDesk", version = build_version,
             license = "GPL-3.0-only", sourceURL = source,
             documents = {{title = "GNU GPL v3", text = read("LICENSE")}}
         }, {

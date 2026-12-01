@@ -10,6 +10,7 @@
 #include <array>
 #include <fstream>
 #include <memory>
+#include <regex>
 #include <stdexcept>
 #include <vector>
 
@@ -48,7 +49,8 @@ std::vector<unsigned char> Unhex(const std::string& value, std::size_t size) {
 }
 
 std::string ExpectedFilename(const std::string& platform, const std::string& version) {
-  if (version.empty() || version.find_first_not_of("0123456789.-") != std::string::npos)
+  static const std::regex release_version(R"([0-9]+(\.[0-9]+){1,3}(-[0-9]+)*(-g[0-9a-f]{8,40})?)");
+  if (version.size() > 100 || !std::regex_match(version, release_version))
     throw std::runtime_error("Invalid release filename version");
   if (platform == "windows-x64") return "crossdesk-win-x64-v" + version + ".exe";
   if (platform == "windows-x64-portable")

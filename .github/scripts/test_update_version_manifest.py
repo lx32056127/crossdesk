@@ -126,6 +126,16 @@ class ManifestTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.files(*names)
 
+    def test_git_build_uses_versioned_release_asset(self):
+        version = "1.7.8-2-20261201-g01234567"
+        tag = "v" + version
+        name = f"crossdesk-win-x64-{tag}.exe"
+        (self.artifacts / name).write_bytes(b"installer")
+        item = manifest.artifact_downloads(self.artifacts, tag)["windows-x64"]
+        self.assertEqual(item["url"], f"{manifest.RELEASES}{tag}/{name}")
+        self.assertEqual(item["version"], version)
+        self.assertEqual(manifest.release_order(item), manifest.release_order({"version": "1.7.8-2"}))
+
     def test_hotfix_version_and_date_formats(self):
         for value in ("v1.6.0-2-20261002", "v1.6.0-20261002-2"):
             info = manifest.version_info(value)

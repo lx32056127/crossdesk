@@ -130,6 +130,7 @@ jobs:
             VERSION_NUM="v${VERSION_BASE}-${BUILD_DATE}"
           fi
 
+          VERSION_NUM="${VERSION_NUM}-g$(git rev-parse --short=8 HEAD)"
           echo "version=${VERSION_NUM}" >> "$GITHUB_OUTPUT"
           echo "Desktop version: ${VERSION_NUM}"
 

@@ -51,7 +51,7 @@ def sign_update(payload, private_key, expected_public_key):
 
 
 def version_fields(version):
-    version = version.removeprefix("v")
+    version = re.sub(r"-g[0-9a-f]{8,40}$", "", version.removeprefix("v"))
     base = r"[0-9]+(?:\.[0-9]+){1,3}"
     for pattern in (
         rf"(?P<base>{base})-(?P<patch>[0-9]+)-(?P<date>[0-9]{{8}})",
@@ -103,7 +103,7 @@ def artifact_downloads(directory, tag):
         if not path.is_file():
             continue
         for key, (prefix, extension) in ARTIFACTS.items():
-            match = re.fullmatch(rf"crossdesk-{prefix}-v([0-9][0-9.\-]*)\.{extension}", path.name)
+            match = re.fullmatch(rf"crossdesk-{prefix}-v([0-9][0-9.\-]*(?:-g[0-9a-f]{{8,40}})?)\.{extension}", path.name)
             if not match:
                 continue
             metadata = version_info(match[1])

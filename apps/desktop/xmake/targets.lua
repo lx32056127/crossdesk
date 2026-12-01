@@ -1,5 +1,10 @@
 function setup_targets()
     local crossdesk_version = get_config("CROSSDESK_VERSION") or "0.0.0"
+    local root = os.getenv("CROSSDESK_SOURCE_DIR") or os.projectdir()
+    local metadata = path.join(root, ".git")
+    if not crossdesk_version:match("%-g%x+$") and (os.isdir(metadata) or os.isfile(metadata)) then
+        crossdesk_version = crossdesk_version .. "-g$(shell git -C apps/desktop rev-parse --short=8 HEAD)"
+    end
     local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
     local windows_resource_defines = {
         "CROSSDESK_VERSION_STRING=\"" .. crossdesk_version .. "\""

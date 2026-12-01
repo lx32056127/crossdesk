@@ -99,8 +99,7 @@ python3 -c "from pathlib import Path; p=Path('crossdesk-update-public.der').read
 
 GitHub Actions 从分支手动打包时，在 `Build and Release` 的
 `Run workflow` 中填写 `desktop_version`（例如 `1.7.2`），`patch` 保持
-`0`。三个桌面平台会使用同一个数字版本并追加构建日期。空着不填的分支
-构建使用 `0.0.0-日期`；版本标签构建继续使用标签中的版本号。
+`0`。桌面构建使用同一版本、北京时间日期和源码提交短哈希，例如 `v1.7.8-20261201-g0123abcd`。空着不填时，分支构建读取源码中的客户端版本。
 `desktop_version` 只影响桌面安装包，不改变移动端版本。
 
 `prepare-version` 前置任务统一生成完整桌面版本，通过 job outputs 传给
