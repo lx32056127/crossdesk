@@ -28,6 +28,14 @@ crossdesk-mcp serve --stdio --lab-device bench
 
 连接该设备并取得控制授权后，`agent_status` 返回主机信息，`terminal_exec` 支持 `hostname`、`adb version` 和 `adb devices -l`。远端 ADB 路径取自被控端的 CLI 设置。
 
+桌面两端升级后，可以在已授权的控制会话中用 `terminal_exec` 运行沙盒 Bash 脚本。传入 `session_id`，或在启动时指定 `--lab-device`。例如下面的调用在被控桌面上计算平方数，标准输出为 `1,4,9`。
+
+```json
+{"shell":"sandbox","command":"for n in 1 2 3; do echo $((n*n)); done | paste -sd,","workdir":"/work","timeoutSec":10}
+```
+
+每次调用独享临时内存文件系统，可用 Bash 变量、控制流、管道、重定向和内建文本工具。工作目录是沙盒内的绝对路径。宿主文件、系统程序、USB 和网络均不向脚本开放。脚本和返回的标准输出与错误输出各限 8 KiB（两路输出合计），默认超时 10 秒，最长 30 秒。结果包含 `stdout`、`stderr`、`exitCode` 和 `truncated`。旧版被控端需升级才能使用沙盒。
+
 调用 `port_publish` 并传入 `{"name":"bench-adb","localPort":5037,"remotePort":5040}` 后，可在 MCP 所在机器上运行 `adb -H 127.0.0.1 -P 5040 devices -l`，读取被控桌面现有 ADB 服务的设备清单。映射支持 ADB 版本和设备枚举请求。`port_list` 显示当前映射，`port_unpublish` 接受同一个名称。断开会话会释放监听端口。
 
 MCP 通过原生 CLI 以设备 ID 建立会话，服务端需支持临时 `cli` 身份。面板中保存的授权用于管理 Agent 对该设备的访问。若被控端开启了 **仅允许可信设备控制**，当前 MCP 缺少所需的设备配对能力，此时请使用已与被控端配对的桌面或移动客户端。见 [可信设备与配对](../../docs/CONNECTIONS.md#trusted-devices)。

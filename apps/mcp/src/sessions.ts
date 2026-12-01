@@ -946,6 +946,26 @@ export class Sessions {
     const s = await this.labSession();
     return s.native.request("lab_diagnostics", { operation }, 7000, signal);
   }
+  async sandboxShell(p: { session_id?: string; command: string; workdir?: string; timeoutSec?: number }, signal?: AbortSignal) {
+    if (!p.session_id && !this.labDevice) throw new Failure("SESSION_ID_REQUIRED");
+    const s = this.labDevice ? await this.labSession() : this.session(p.session_id!);
+    const timeoutSec = p.timeoutSec ?? 10;
+    const deadline = Date.now() + 2500;
+    // The host receives its first encryption statistics shortly after the first frame.
+    // A SECURE_SESSION_REQUIRED rejection occurs before the host queues any work.
+    for (;;) {
+      if ((p.session_id && p.session_id !== s.id) || this.active.get(s.id) !== s ||
+          s.connecting || s.closing || s.recovering || !s.desiredControl || s.mode !== "control")
+        throw new Failure("CONTROL_SESSION_REQUIRED");
+      const result = await s.native.request("sandbox_shell", {
+        command: p.command, workdir: p.workdir ?? "/work", timeoutSec,
+      }, (timeoutSec + 6) * 1000, signal);
+      if (!result.error) return result;
+      if (result.remote_error !== "SECURE_SESSION_REQUIRED" || Date.now() >= deadline)
+        throw new Failure(result.remote_error ?? result.error);
+      await delay(200, undefined, { signal });
+    }
+  }
   listPorts() { return { ports: this.adbPort ? [this.adbPort.describe()] : [] }; }
   private clearPort() {
     this.adbPort?.close();

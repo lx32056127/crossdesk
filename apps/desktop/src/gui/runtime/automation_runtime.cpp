@@ -1,5 +1,6 @@
 // Asio must include Winsock 2 before gui_runtime.h pulls in windows.h.
 #include "runtime/adb_inventory.h"
+#include "runtime/sandbox_shell.h"
 #include "runtime/gui_runtime.h"
 #include <stream_names.h>
 #include "screen_lock.h"
@@ -47,6 +48,7 @@ void GuiRuntime::HandleAutomation(const std::string& remote_id,
       json capabilities{{"input_ack", true}, {"clipboard", true}, {"files", true}};
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
       capabilities["lab_diagnostics"] = true;
+      capabilities["sandbox_shell"] = sandbox_shell::Available();
       capabilities["system"] = true;
       capabilities["desktop"] = true;
 #endif
@@ -84,6 +86,23 @@ void GuiRuntime::HandleAutomation(const std::string& remote_id,
         }
       });
 #endif
+    } else if (method == "sandbox_shell") {
+      const auto key = LabSessionKey(remote_id);
+      if (key.empty()) { reply(false, "SECURE_SESSION_REQUIRED"); return; }
+      if (unattended_host_) { reply(false, "USER_SESSION_REQUIRED"); return; }
+      const auto args = request.at("arguments");
+      const auto active = [this, remote_id, key] { return LabSessionKey(remote_id) == key; };
+      std::lock_guard lock(automation_mutex_);
+      if (automation_closing_ || automation_tasks_.size() >= 32) { reply(false, "BUSY"); return; }
+      const auto expires = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      automation_tasks_.push_back([this, active, reply, args, expires] {
+        if (!active()) return;
+        if (std::chrono::steady_clock::now() >= expires) { reply(false, "REQUEST_EXPIRED"); return; }
+        if (poll_lab_diagnostic_) { reply(false, "BUSY"); return; }
+        try { poll_lab_diagnostic_ = sandbox_shell::Start(args, active, reply); }
+        catch (const nlohmann::json::exception&) { reply(false, "INVALID_ARGUMENT"); }
+        catch (const std::exception& error) { reply(false, error.what()); }
+      });
     } else if (method == "lab_diagnostics") {
       const auto op = request.at("arguments").at("operation").get<std::string>();
       const auto key = LabSessionKey(remote_id);

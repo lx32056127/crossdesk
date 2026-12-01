@@ -98,6 +98,18 @@ def main():
             shutil.copy2(project / name, mcp / name)
         shutil.copytree(project / "dist", mcp / "dist")
         subprocess.run([npm, "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=mcp, check=True)
+        # Exercise the self-contained guest with the actual platform runtime and staged paths.
+        runner = mcp / "dist" / "sandbox-runner.mjs"
+        request = {"command": "n=6; echo $((n*7)) > answer; cat answer; echo checked >&2; exit 7",
+                   "workdir": "/work", "timeoutSec": 5}
+        result = subprocess.run([str(mcp / node.name), "--permission", "--no-addons",
+                                 "--no-experimental-fetch", "--wasm-max-mem-pages=1024",
+                                 "--max-old-space-size=64", str(runner)],
+                                input=json.dumps(request), capture_output=True, text=True,
+                                timeout=8, check=True, env={})
+        outcome = json.loads(result.stdout)
+        if (outcome["stdout"], outcome["stderr"], outcome["exitCode"]) != ("42\n", "checked\n", 7):
+            raise RuntimeError("Bundled sandbox shell failed its execution check")
         stage_adb(args.cache, platform, arch, files / "platform-tools")
         subprocess.run([str(files / launcher), "--version"], check=True)
         subprocess.run([str(files / cli.name), "doctor", "--json"], check=True)

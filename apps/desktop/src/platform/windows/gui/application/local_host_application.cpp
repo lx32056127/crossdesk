@@ -46,7 +46,8 @@ bool GuiRuntime::ForwardUserSessionData(const std::string& id,
   const auto type = action.is_object() ? action.value("type", Json{}) : Json{};
   const bool host_info = type == static_cast<int>(ControlType::host_infomation);
   const bool preview = type == "deskhub_preview";
-  const bool lab = type == "automation" && action.value("method", Json{}) == "lab_diagnostics";
+  const auto method = action.is_object() ? action.value("method", Json{}) : Json{};
+  const bool lab = type == "automation" && (method == "lab_diagnostics" || method == "sandbox_shell");
   if (lab && (!trusted || LabSessionKey(id).empty())) return true;
   const bool user_control = (lab && local_gui_ready_) || type == "file_browser" ||
       type == static_cast<int>(ControlType::privacy_command);

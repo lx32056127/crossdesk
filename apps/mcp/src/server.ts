@@ -446,21 +446,27 @@ export function createServer(
       async p => output(sessions.unpublishPort(p.name)));
     add("agent_status", z.object({}), "Read the selected CrossDesk lab device's host and OS through its active control session.",
       async (_p, ctx) => output(await sessions.lab("status", ctx.mcpReq.signal)), { readOnly: true });
-    add("terminal_exec", z.object({ command: z.string(), shell: z.string().optional(),
-      sessionId: z.string().optional(), tabName: z.string().optional(), terminalName: z.string().optional(),
-      preferExisting: z.boolean().optional(), createIfMissing: z.boolean().optional(),
-      workdir: z.string().optional(), timeoutSec: z.int().optional() }),
-      "Run a device diagnostic: hostname, adb version or adb devices -l. Uses the ADB selected on the remote device.",
-      async (p, ctx) => {
-        const op = new Map([["hostname", "hostname"], ["adb version", "adb_version"],
-          ["adb devices -l", "adb_devices"]]).get(p.command.trim());
-        if (!op || p.shell || p.sessionId || p.tabName || p.terminalName || p.workdir ||
-            p.createIfMissing || p.preferExisting) throw new Failure("UNSUPPORTED_DIAGNOSTIC");
-        const timeout = Math.max(1, Math.min(p.timeoutSec ?? 7, 7));
-        const result = await sessions.lab(op, AbortSignal.any([ctx.mcpReq.signal, AbortSignal.timeout(timeout * 1000)]));
-        return output(op === "hostname" ? { exitCode: 0, output: result.hostname } : result);
-      }, { readOnly: true });
   }
+  add("terminal_exec", z.strictObject({
+    command: z.string().min(1).refine(s => !s.includes("\0") && Buffer.byteLength(s) <= 8192),
+    session_id: id.optional(), shell: z.enum(["sandbox", "bash"]).optional(),
+    workdir: z.string().startsWith("/").max(512).optional(),
+    timeoutSec: z.int().min(1).max(30).optional(),
+    createIfMissing: z.literal(false).optional(), preferExisting: z.literal(false).optional(),
+  }), "Execute Bash in a fresh in-memory sandbox on the selected desktop. Supports scripts, pipes and virtual files. Returns stdout, stderr, exitCode and truncated. Supply session_id or configure --lab-device. With --lab-device and no shell or workdir, the three legacy host diagnostics remain available.",
+    async (p, ctx) => {
+      if (sessions.labDevice && !p.session_id && !p.shell && !p.workdir) {
+        const legacy = new Map([["hostname", "hostname"], ["adb version", "adb_version"],
+          ["adb devices -l", "adb_devices"]]).get(p.command.trim());
+        if (legacy) {
+          const timeout = AbortSignal.timeout(Math.min(p.timeoutSec ?? 7, 7) * 1000);
+          const result = await sessions.lab(legacy, AbortSignal.any([ctx.mcpReq.signal, timeout]));
+          return output(legacy === "hostname" ? { exitCode: 0, output: result.hostname } : result);
+        }
+      }
+      const result = await sessions.sandboxShell({ command: p.command, workdir: p.workdir, timeoutSec: p.timeoutSec, session_id: p.session_id }, ctx.mcpReq.signal);
+      return output({ ...result, output: result.stdout + result.stderr, shell: "sandbox" });
+    });
   add("crossdesk_system_status", z.strictObject({ session_id: id }),
     "Query the remote operating system's lock state and available secure-desktop service. unknown means the platform could not determine the state.",
     async (p, ctx) => output(await sessions.system({ ...p, command: "status" }, ctx.mcpReq.signal)),

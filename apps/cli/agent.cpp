@@ -725,7 +725,7 @@ private:
     return false;
   }
   void TrackRemote(const json &j, const json &id, uint64_t request, bool write,
-                   const std::string &operation = {}) {
+                   const std::string &operation = {}, Ms timeout = Ms(5000)) {
     if (!request) throw std::invalid_argument("NOT_READY");
     if (!operation.empty()) {
       auto arguments = j;
@@ -734,7 +734,7 @@ private:
       records_.push_back({operation, arguments.dump(),
           {{"status", "in_progress"}, {"operation_id", operation}}, Clock::now()});
     }
-    remote_jobs_.push_back({id, request, operation, write, Clock::now() + Ms(5000)});
+    remote_jobs_.push_back({id, request, operation, write, Clock::now() + timeout});
   }
   const Observation &InputObservation(const json &j) {
     if (!allowed_ || paused_ || !session_.ControlEnabled())
@@ -942,6 +942,17 @@ private:
       } else if (method == "device_totp") {
         Fields(j, {"id", "method", "code"});
         if (!session_.SubmitOtp(String(j, "code", 6))) throw std::invalid_argument("TOTP_NOT_ACCEPTED");
+      } else if (method == "sandbox_shell") {
+        Fields(j, {"id", "method", "command", "workdir", "timeoutSec"});
+        if (!allowed_ || paused_ || !session_.ControlEnabled()) throw std::invalid_argument("CONTROL_DENIED");
+        if (session_.Status()["capabilities"].value("sandbox_shell", false) != true)
+          throw std::invalid_argument("SANDBOX_UNAVAILABLE");
+        if (remote_jobs_.size() >= 16) throw std::invalid_argument("BUSY");
+        const int seconds = Number(j, "timeoutSec", 1, 30, 10);
+        json args{{"command", String(j, "command", 8192)}, {"timeoutSec", seconds}};
+        if (j.contains("workdir")) args["workdir"] = String(j, "workdir", 512);
+        TrackRemote(j, id, session_.RequestRemote("sandbox_shell", args), false, {}, Ms((seconds + 4) * 1000));
+        return false;
       } else if (method == "lab_diagnostics") {
         Fields(j, {"id", "method", "operation"});
         const auto op = String(j, "operation", 16);
