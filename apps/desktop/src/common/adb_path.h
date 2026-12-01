@@ -32,13 +32,16 @@ inline fs::path SettingFile() {
   return platform::GetConfigPath("CrossDesk") / "tools" / "adb-path";
 }
 
+inline std::string ConfiguredPath() {
+  const auto file = SettingFile();
+  if (fs::symlink_status(file).type() == fs::file_type::not_found) return {};
+  return private_file::Read(file);
+}
+
 inline fs::path Selected(const std::optional<fs::path>& override_path = {}) {
   if (override_path) return CheckedPath(*override_path);
-  const auto file = SettingFile();
-  if (fs::symlink_status(file).type() != fs::file_type::not_found) {
-    auto value = private_file::Read(file);
-    if (!value.empty()) return CheckedPath(PathFromUtf8(value));
-  }
+  const auto value = ConfiguredPath();
+  if (!value.empty()) return CheckedPath(PathFromUtf8(value));
   const auto directory = platform::GetExecutableDirectory();
 #ifdef _WIN32
   return CheckedPath(directory / "platform-tools" / "adb.exe");

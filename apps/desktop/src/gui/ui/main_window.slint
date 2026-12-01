@@ -826,6 +826,9 @@ export component MainWindow inherits Window {
     in property <bool> lock-on-disconnect-available: false;
     in-out property <bool> lock-on-disconnect-enabled: true;
     in-out property <bool> account-open: false;
+    in-out property <bool> account-security;
+    in property <string> account-adb-path;
+    in property <string> account-minutes;
     in property <string> default-host;
     in property <string> default-port;
     in property <string> active-endpoint;
@@ -956,7 +959,7 @@ export component MainWindow inherits Window {
     // Automatic prompts must not interrupt another dialog or menu.
     private property <bool> main-unobstructed: !root.gallery-mode
         && !root.controller-panel-open && !root.menu-open && !root.settings-open
-        && !root.self-host-settings-open && !root.about-open && !root.feedback-open
+        && !root.account-open && root.otp-target == "" && !root.self-host-settings-open && !root.about-open && !root.feedback-open
         && !root.update-dialog-visible && !root.messages-open
         && !root.confirm-registration && !root.update-confirm-open
         && !root.reset-password-open && !root.alias-open
@@ -1370,6 +1373,10 @@ export component MainWindow inherits Window {
                 }
                 if root.messages-open {
                     if event.text == Key.Escape { root.messages-open = false; }
+                    return accept;
+                }
+                if root.account-open {
+                    if event.text == Key.Escape { root.account-open = false; root.account-action("account_close","","",""); }
                     return accept;
                 }
                 if root.settings-open && !root.self-host-settings-open && !root.trusted-devices-open {
@@ -3345,7 +3352,7 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[120];
-                            rows: 6 + (root.privacy-black-screen-available ? 1 : 0)
+                            rows: 7 + (root.privacy-black-screen-available ? 1 : 0)
                                 + (root.mac-permission-settings-visible ? 1 : 0)
                                 + (root.portable-service-settings-visible ? 1 : 0);
                             SettingsToggleRow { label: UiStrings.privacy-on-connect; checked <=> root.privacy-on-connect-enabled; enabled: root.privacy-setting-available; }
@@ -3355,7 +3362,12 @@ export component MainWindow inherits Window {
                             SettingsRow {
                                 label: "账号与设备";
                                 SettingsButton { x: parent.width - self.width - 12px; y: 4px; width: 104px; height: 28px;
-                                    text: "我的设备"; clicked => { root.account-open = true; root.account-action("list", "", "", ""); } }
+                                    text: "我的设备"; clicked => { root.account-security = false; root.account-open = true; root.account-action("list", "", "", ""); } }
+                            }
+                            SettingsRow {
+                                label: "本机安全与 ADB";
+                                SettingsButton { x: parent.width - self.width - 12px; y: 4px; width: 104px; height: 28px;
+                                    text: "本机设置"; clicked => { root.account-security = true; root.account-open = true; root.account-action("local_settings","","",""); } }
                             }
                             SettingsToggleRow { label: TrustStrings.only; checked <=> root.trusted-devices-only; }
                             SettingsRow {
@@ -3520,13 +3532,20 @@ export component MainWindow inherits Window {
 
     if root.account-open: Rectangle {
         z: 52;
-        background: #0005;
+        background: #15223850;
         TouchArea {}
-        AccountDialog { width: min(parent.width, 530px); height: min(parent.height, 440px);
+        AccountDialog { width: min(parent.width - 12px, 540px); height: min(parent.height - 12px, root.account-security ? 440px : root.account-name != "" ? 410px : 354px);
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             secret: root.enrollment-secret; totp-enabled: root.totp-enabled;
             account: root.account-name; status: root.account-status; labels: root.account-labels; ids: root.account-ids;
-            action(op, a, b, c) => {root.account-action(op, a, b, c);}
+            security <=> root.account-security;
+            adb-path: root.account-adb-path; minutes: root.account-minutes;
+            endpoint: root.active-endpoint; can-configure: !root.settings-session-active;
+            request(op, a, b, c) => {root.account-action(op, a, b, c);}
+            configure => {
+                root.account-action("account_close","","",""); root.account-open = false;
+                root.settings-open = true; root.self-host-settings-open = true;
+            }
             close => {root.account-open = false; root.account-action("account_close","","","");}
         }
     }

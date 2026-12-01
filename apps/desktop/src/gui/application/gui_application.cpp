@@ -2832,8 +2832,11 @@ void GuiApplication::Tick() {
         auto window = ui_->Window(gallery);
         const auto name = account->value("account", "");
         window->set_account_name(UiText(name));
-        if (name.empty() && account->value("operation", "") == "bootstrap")
+        if (name.empty() && account->value("operation", "") == "bootstrap" &&
+            !window->get_settings_open() && !window->get_account_open()) {
+          window->set_account_security(false);
           window->set_account_open(true);
+        }
         window->set_account_ids(std::make_shared<slint::VectorModel<slint::SharedString>>(ids));
         window->set_account_labels(std::make_shared<slint::VectorModel<slint::SharedString>>(labels));
       }
@@ -4718,34 +4721,46 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
       if (auto props = FindRemoteSession(value)) CloseRemoteSession(props);
       return;
     }
-    if (op == "list" || op.rfind("otp_", 0) == 0 || op == "account_close") {
+    if (op == "list" || op == "local_settings") {
+      try { main->set_account_adb_path(UiText(adb::ConfiguredPath())); }
+      catch (const std::exception& e) { main->set_account_status(UiText(e.what())); }
+    }
+    if (op == "list" || op == "local_settings" || op.rfind("otp_", 0) == 0 || op == "account_close") {
       try {
         if (op == "otp_generate") {
           if (device_totp_->Enabled()) throw std::runtime_error("已启用 2FA");
           enrollment_secret_ = DeviceTotp::NewSecret();
-        } else if (op == "otp_enable") {
+        } else if (op == "otp_enable" || op == "otp_duration") {
           std::string minutes(second.data());
           if (minutes.size() > 6 || minutes.find_first_not_of("0123456789") != minutes.npos)
             throw std::invalid_argument("请输入有效的分钟数");
-          device_totp_->Enable(enrollment_secret_, value,
-              (minutes.empty() ? 0 : std::stoi(minutes)) * 60, std::time(nullptr));
-          enrollment_secret_.clear();
+          const int seconds = (minutes.empty() ? 0 : std::stoi(minutes)) * 60;
+          if (op == "otp_duration") {
+            if (!device_totp_->ChangeDuration(value, seconds, std::time(nullptr)))
+              throw std::runtime_error("验证码无效");
+          } else {
+            device_totp_->Enable(enrollment_secret_, value, seconds, std::time(nullptr));
+            enrollment_secret_.clear();
+          }
         } else if (op == "otp_disable") {
           if (!device_totp_->Disable(value, std::time(nullptr))) throw std::runtime_error("验证码无效");
         } else if (op == "otp_revoke") {
           device_totp_->Revoke();
         } else if (op == "account_close") enrollment_secret_.clear();
-        totp_enabled_ = device_totp_->Enabled();
+        const auto duration = device_totp_->Duration();
+        totp_enabled_ = duration.has_value();
         for (const auto& w : {ui_->main, ui_->wall}) {
           w->set_totp_enabled(totp_enabled_.load());
+          w->set_account_minutes(UiText(std::to_string(duration.value_or(0) / 60)));
           w->set_enrollment_secret(UiText(enrollment_secret_));
         }
-        if (op != "list") { main->set_account_status(op == "otp_revoke" ? "已撤销限时授权" : ""); return; }
+        if (op != "list") { main->set_account_status(op == "otp_revoke" ? "已撤销限时授权" : op == "otp_duration" ? "已保存授权时长" : ""); return; }
       } catch (const std::exception& e) { main->set_account_status(UiText(e.what())); if (op != "list") return; }
     }
     if (op == "adb_path") {
       try {
         adb::Save(value);
+        main->set_account_adb_path(UiText(value));
         main->set_account_status(value.empty() ? "已恢复内置 ADB" : "已保存 ADB 路径");
       } catch (const std::exception& e) { main->set_account_status(UiText(e.what())); }
       return;
