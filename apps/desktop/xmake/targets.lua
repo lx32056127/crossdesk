@@ -875,6 +875,9 @@ function setup_targets()
             add_files(crossdesk_windows_resource, {defines = windows_resource_defines})
         elseif is_os("linux") then
             add_files("apps/desktop/src/platform/linux/headless/headless_session.cpp")
+            -- AT-SPI also imports GLib. Keep its static dependencies after it
+            -- when Xmake merges the MiniRTC and desktop package link lists.
+            add_linkorders("gmodule-2.0", "glib-2.0", "ffi", "iconv", "pcre2-8")
         end
         add_rules("crossdesk.slint_runtime")
         after_build(copy_usbmmidd_package)
