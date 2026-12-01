@@ -1124,6 +1124,8 @@ struct GuiApplication::SlintUi {
   std::string gallery_focus, gallery_auth_id, gallery_requested_auth,
       gallery_control_id;
   std::chrono::steady_clock::time_point gallery_synced{};
+  std::chrono::steady_clock::time_point account_refreshed{};
+  std::string saved_account_binding;
   std::chrono::steady_clock::time_point gallery_network_synced{};
   std::shared_ptr<slint::VectorModel<ui::GalleryNetworkDevice>> gallery_network_model =
       std::make_shared<slint::VectorModel<ui::GalleryNetworkDevice>>();
@@ -2815,32 +2817,63 @@ void GuiApplication::Tick() {
     if (account->contains("devices") && account->at("devices").is_array()) {
       const bool account_only = account->value("account_only", false);
       account_only_endpoint_ = account_only ? AccountKey(params_.signal_server_ip, params_.signal_server_port) : "";
-      try {
-        SaveAccountEndpoint(params_.signal_server_ip, params_.signal_server_port,
-                            account->value("self", ""), account->at("devices"), account_only);
-      } catch (const std::exception& e) { LOG_WARN("Cannot save local account list: {}", e.what()); }
-      owned_account_devices_.clear();
-      std::vector<slint::SharedString> ids, labels;
+      const auto name = account->value("account", "");
+      const auto self = account->value("self", "");
+      std::vector<ui::AccountDevice> rows;
+      std::map<std::string, AccountMember> members;
       for (const auto& device : account->at("devices")) {
         const auto id = device.value("id", "");
-        owned_account_devices_.insert(id);
-        ids.push_back(UiText(id));
-        labels.push_back(UiText(device.value("name", "") + "  " + id +
-                                (device.value("online", false) ? "  在线" : "  离线")));
+        if (id.empty() || name.empty()) continue;
+        auto [it, added] = members.emplace(id, AccountMember{
+            device.value("name", ""), device.value("online", false)});
+        if (!added) continue;
+        ui::AccountDevice row{};
+        row.id = UiText(id);
+        row.name = UiText(it->second.name);
+        row.online = it->second.online;
+        row.local = id == self;
+        rows.push_back(std::move(row));
+      }
+      const bool changed = members != owned_account_devices_ ||
+                           ui_->main->get_account_name() != UiText(name);
+      auto ids = nlohmann::json::array();
+      for (const auto& [id, _] : members) ids.push_back(id);
+      const auto binding = nlohmann::json::array({params_.signal_server_ip, params_.signal_server_port,
+                                                  self, account_only, std::move(ids)}).dump();
+      if (ui_->saved_account_binding != binding) {
+        try {
+          SaveAccountEndpoint(params_.signal_server_ip, params_.signal_server_port,
+                              self, account->at("devices"), account_only);
+          ui_->saved_account_binding = binding;
+        } catch (const std::exception& e) {
+          ui_->saved_account_binding.clear();
+          LOG_WARN("Cannot save local account list: {}", e.what());
+        }
+      }
+      owned_account_devices_ = std::move(members);
+      if (changed) {
+        auto model = std::make_shared<slint::VectorModel<ui::AccountDevice>>(std::move(rows));
+        for (auto window : {ui_->main, ui_->wall}) {
+          window->set_account_devices(model);
+          window->set_account_name(UiText(name));
+        }
+        ui_->gallery_synced = {};
       }
       for (bool gallery : {false, true}) {
         auto window = ui_->Window(gallery);
-        const auto name = account->value("account", "");
-        window->set_account_name(UiText(name));
         if (name.empty() && account->value("operation", "") == "bootstrap" &&
             !window->get_settings_open() && !window->get_account_open()) {
           window->set_account_security(false);
           window->set_account_open(true);
         }
-        window->set_account_ids(std::make_shared<slint::VectorModel<slint::SharedString>>(ids));
-        window->set_account_labels(std::make_shared<slint::VectorModel<slint::SharedString>>(labels));
       }
     }
+  }
+  const auto now_account = std::chrono::steady_clock::now();
+  if (!ui_->main->get_account_name().empty() &&
+      (ui_->main->get_my_devices() || ui_->main->get_account_open()) &&
+      now_account - ui_->account_refreshed >= 15s && peer_) {
+    RequestAccountList();
   }
   PollDiagnosticExport();
 #ifdef _WIN32
@@ -4708,6 +4741,12 @@ void GuiApplication::ScheduleNextVideoFrame() {
                          [this] { ScheduleNextVideoFrame(); });
 }
 
+bool GuiApplication::RequestAccountList() {
+  ui_->account_refreshed = std::chrono::steady_clock::now();
+  constexpr char request[] = R"({"type":"account_request","operation":"list"})";
+  return peer_ && PeerSendSignalMessage(peer_, request, sizeof(request) - 1) == 0;
+}
+
 void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
   const auto main = ui_->Window(gallery_window);
   main->on_account_action([this, main](slint::SharedString operation, slint::SharedString first,
@@ -4756,6 +4795,10 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
         }
         if (op != "list") { main->set_account_status(op == "otp_revoke" ? "已撤销限时授权" : op == "otp_duration" ? "已保存授权时长" : ""); return; }
       } catch (const std::exception& e) { main->set_account_status(UiText(e.what())); if (op != "list") return; }
+    }
+    if (op == "list") {
+      main->set_account_status(RequestAccountList() ? "…" : "信令未连接");
+      return;
     }
     if (op == "adb_path") {
       try {
@@ -5591,6 +5634,18 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
     connection_dialog_target_.clear();
     show_connection_status_window_ = false;
     if (ui_) {
+      {
+        std::lock_guard lock(account_mutex_);
+        pending_account_result_.reset();
+      }
+      owned_account_devices_.clear();
+      account_only_endpoint_.clear();
+      ui_->saved_account_binding.clear();
+      for (auto window : {ui_->main, ui_->wall}) {
+        window->set_account_devices(std::make_shared<slint::VectorModel<ui::AccountDevice>>());
+        window->set_account_name("");
+        window->set_account_status("");
+      }
       ui_->recent_group_filter.reset();
       ui_->recent_preview_images.clear();
       ui_->recent_model_signature.clear();

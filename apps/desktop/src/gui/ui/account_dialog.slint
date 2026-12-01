@@ -10,6 +10,60 @@ component Action inherits SettingsButton { width: max(56px, self.label-width); h
 component Caption inherits Text { color: WorkbenchStyle.muted; font-size: 12px; wrap: word-wrap; }
 component Heading inherits Text { color: WorkbenchStyle.text; font-size: 14px; font-weight: 600; }
 
+export struct AccountDevice {
+    id: string, name: string, online: bool, local: bool,
+}
+
+export component AccountDevices inherits VerticalLayout {
+    in property <string> account;
+    in property <[AccountDevice]> devices;
+    in property <bool> manage;
+    private property <string> editing;
+    private property <string> confirming;
+    callback request(string, string, string, string);
+    callback open-account();
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 8px;
+        Heading { text: root.manage ? root.account : "我的设备"; vertical-alignment: center; horizontal-stretch: 1; }
+        if !root.manage && root.account != "": Caption { text: root.account; vertical-alignment: center; }
+        if root.account != "": Action { text: "刷新"; clicked => { root.request("list","","",""); } }
+        if !root.manage: Action { text: root.account == "" ? "登录账号" : "管理设备"; primary: root.account == ""; clicked => { root.open-account(); } }
+    }
+    if root.devices.length == 0: Caption { text: root.account == "" ? "登录后，可在这里查看并连接同账号的设备。" : "此账号还没有绑定设备"; }
+    for device in root.devices: FlatSurface {
+        background: WorkbenchStyle.surface; outline-color: UiSurface.edge; border-radius: UiRadius.control;
+        height: root.editing == device.id || root.confirming == device.id ? 96px : 54px;
+        VerticalLayout {
+            padding-left: 12px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1; alignment: center;
+                    Text { text: device.name == "" ? device.id : device.name; color: WorkbenchStyle.text; font-size: 14px; font-weight: 600; overflow: elide; }
+                    Text { text: (device.local ? "本机 · " : "") + device.id; color: WorkbenchStyle.muted; font-size: 11px; overflow: elide; }
+                }
+                Caption { text: device.online ? "在线" : "离线"; color: device.online ? WorkbenchStyle.success : WorkbenchStyle.muted; vertical-alignment: center; }
+                if !device.local: Action { text: "连接"; enabled: device.online; clicked => { root.request("connect", device.id, "", ""); } }
+                if root.manage: Action { text: "改名"; clicked => { root.editing = device.id; root.confirming = ""; } }
+                if root.manage: Action { text: "解绑"; quiet: true; destructive: true; clicked => { root.confirming = device.id; root.editing = ""; } }
+            }
+            if root.editing == device.id: HorizontalLayout {
+                spacing: 6px;
+                alias := Field { text: device.name; placeholder-text: "设备名称"; }
+                Action { text: "保存"; primary: true; enabled: alias.text != ""; clicked => { root.request("rename", device.id, alias.text, ""); root.editing = ""; } }
+                Action { text: "取消"; clicked => { root.editing = ""; } }
+            }
+            if root.confirming == device.id: HorizontalLayout {
+                spacing: 6px;
+                Caption { text: device.local ? "解绑本机后需重新登录。" : "解绑后将结束该设备的账号连接。"; horizontal-stretch: 1; vertical-alignment: center; }
+                Action { text: "确认解绑"; destructive: true; clicked => { root.request("unbind", device.id, "", ""); root.confirming = ""; } }
+                Action { text: "取消"; clicked => { root.confirming = ""; } }
+            }
+        }
+    }
+}
+
 export component AccountDialog inherits SettingsDialog {
     in property <string> account;
     in property <string> status;
@@ -18,8 +72,7 @@ export component AccountDialog inherits SettingsDialog {
     in property <string> minutes;
     in property <bool> totp-enabled;
     in-out property <bool> security;
-    in property <[string]> ids;
-    in property <[string]> labels;
+    in property <[AccountDevice]> devices;
     in property <string> endpoint;
     in property <bool> can-configure: true;
     private property <bool> registering;
@@ -57,29 +110,9 @@ export component AccountDialog inherits SettingsDialog {
                     Rectangle { horizontal-stretch: 1; }
                 }
             }
-            if !root.security && root.account != "": VerticalLayout {
-                spacing: 8px;
-                HorizontalLayout {
-                    Heading { text: root.account + " 的设备"; vertical-alignment: center; horizontal-stretch: 1; }
-                    Action { text: "刷新"; clicked => { root.request("list","","",""); } }
-                }
-                if root.ids.length == 0: Caption { text: "此账号还没有绑定设备"; }
-                for label[i] in root.labels: FlatSurface {
-                    background: white; outline-color: UiSurface.edge; border-radius: UiRadius.control;
-                    height: 44px;
-                    HorizontalLayout {
-                        padding: 7px; spacing: 6px;
-                        Text { text: label; color: WorkbenchStyle.text; font-size: 12px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                        Action { text: "连接"; clicked => { root.request("connect",root.ids[i],"",""); } }
-                        Action { text: "解绑"; destructive: true; clicked => { root.request("unbind",root.ids[i],"",""); } }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    id := Field { placeholder-text: "设备 ID"; }
-                    alias := Field { placeholder-text: "新设备名称"; }
-                    Action { text: "重命名"; enabled: id.text != "" && alias.text != ""; clicked => { root.request("rename",id.text,alias.text,""); } }
-                }
+            if !root.security && root.account != "": AccountDevices {
+                manage: true; account: root.account; devices: root.devices;
+                request(op, a, b, c) => { root.request(op, a, b, c); }
             }
             if root.security: VerticalLayout {
                 spacing: 8px;

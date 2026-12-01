@@ -1,4 +1,4 @@
-import { AccountDialog, OtpPrompt } from "account_dialog.slint";
+import { AccountDevice, AccountDevices, AccountDialog, OtpPrompt } from "account_dialog.slint";
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
@@ -837,8 +837,8 @@ export component MainWindow inherits Window {
     private property <string> port-before;
     in property <string> account-name;
     in property <string> account-status;
-    in property <[string]> account-ids;
-    in property <[string]> account-labels;
+    in property <[AccountDevice]> account-devices;
+    in-out property <bool> my-devices;
     in property <string> enrollment-secret;
     in property <bool> totp-enabled;
     in property <string> otp-target;
@@ -1407,49 +1407,29 @@ export component MainWindow inherits Window {
 
         // A compact application toolbar keeps global actions outside device cards.
         // Center the 28px buttons above the cards with 6px of space on each side.
-        connection-mode-switch := WorkbenchButton {
-            visible: !root.gallery-mode && root.ip-direct-enabled;
-            x: 20px; y: 6px;
-            width: 136px; height: 28px;
-            background: WorkbenchStyle.field-surface;
-            enabled: !root.connection-pending && !root.lan-connecting;
-            tooltip: root.lan-mode ? GalleryStrings.texts[63] : GalleryStrings.texts[64];
-            accessible-role: switch;
-            accessible-label: GalleryStrings.texts[65];
-            accessible-checked: root.lan-mode;
-            z: 8;
-            clicked => {
-                root.select-connection-mode(!root.lan-mode);
-                connection-mode-switch.focus();
-            }
-
-            Rectangle {
-                x: root.lan-mode ? parent.width / 2 + 1px : 2px;
-                y: 2px;
-                width: (parent.width - 6px) / 2;
-                height: parent.height - 4px;
-                border-radius: UiRadius.control;
-                background: WorkbenchStyle.accent;
-                animate x { duration: 180ms; easing: ease-in-out; }
-            }
-            for lan in [false, true]: Text {
-                x: lan ? parent.width / 2 + 1px : 2px;
-                y: 2px;
-                width: (parent.width - 6px) / 2;
-                height: parent.height - 4px;
-                text: lan ? GalleryStrings.texts[66] : GalleryStrings.texts[67];
-                font-size: 12px;
-                font-weight: 500;
-                color: root.lan-mode == lan ? white : WorkbenchStyle.muted;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                accessible-role: none;
-                animate color { duration: 180ms; }
+        connection-mode-switch := HorizontalLayout {
+            visible: !root.gallery-mode;
+            x: 20px; y: 6px; width: root.ip-direct-enabled ? 210px : 142px; height: 28px;
+            spacing: 2px; z: 8;
+            for mode in [0, 1, 2]: WorkbenchButton {
+                visible: mode != 1 || root.ip-direct-enabled;
+                width: 68px;
+                height: parent.height;
+                primary: root.my-devices ? mode == 2 : mode == (root.lan-mode ? 1 : 0);
+                text: mode == 2 ? "我的设备" : mode == 1 ? GalleryStrings.texts[66] : GalleryStrings.texts[67];
+                text-size: 12px;
+                enabled: !root.connection-pending && !root.lan-connecting;
+                clicked => {
+                    root.my-devices = mode == 2;
+                    root.recent-tooltip-visible = false;
+                    if mode == 2 { root.account-action("list", "", "", ""); }
+                    else { root.select-connection-mode(mode == 1); }
+                }
             }
         }
         open-gallery-button := WorkbenchButton {
             visible: !root.gallery-mode;
-            x: root.ip-direct-enabled ? connection-mode-switch.x + connection-mode-switch.width + 8px : 20px;
+            x: connection-mode-switch.x + connection-mode-switch.width + 8px;
             y: connection-mode-switch.y;
             width: 80px; height: 28px;
             normal-background: white;
@@ -1566,8 +1546,21 @@ export component MainWindow inherits Window {
             }
         }
 
+        if !root.gallery-mode && root.my-devices: WorkbenchCard {
+            x: 20px; y: 40px; width: parent.width - 40px; height: parent.height - self.y - 36px;
+            ScrollView {
+                x: 14px; y: 12px; width: parent.width - 28px; height: parent.height - 24px;
+                horizontal-scrollbar-policy: always-off; viewport-width: self.visible-width;
+                viewport-height: device-list.preferred-height;
+                device-list := AccountDevices {
+                    width: parent.width; account: root.account-name; devices: root.account-devices;
+                    request(op, a, b, c) => { root.account-action(op, a, b, c); }
+                    open-account => { root.account-security = false; root.account-open = true; root.account-action("list", "", "", ""); }
+                }
+            }
+        }
         Rectangle {
-            y: 0px; height: parent.height - 28px; visible: !root.gallery-mode;
+            y: 0px; height: parent.height - 28px; visible: !root.gallery-mode && !root.my-devices;
         // Two balanced cards keep identity and connection actions distinct.
         Rectangle {
             x: 20px; y: 40px; width: parent.width - 40px; height: 208px;
@@ -3534,10 +3527,10 @@ export component MainWindow inherits Window {
         z: 52;
         background: #15223850;
         TouchArea {}
-        AccountDialog { width: min(parent.width - 12px, 540px); height: min(parent.height - 12px, root.account-security ? 440px : root.account-name != "" ? 410px : 354px);
+        AccountDialog { width: min(parent.width - 12px, 540px); height: min(parent.height - 12px, root.account-security ? 440px : root.account-name != "" ? 470px : 354px);
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             secret: root.enrollment-secret; totp-enabled: root.totp-enabled;
-            account: root.account-name; status: root.account-status; labels: root.account-labels; ids: root.account-ids;
+            account: root.account-name; status: root.account-status; devices: root.account-devices;
             security <=> root.account-security;
             adb-path: root.account-adb-path; minutes: root.account-minutes;
             endpoint: root.active-endpoint; can-configure: !root.settings-session-active;

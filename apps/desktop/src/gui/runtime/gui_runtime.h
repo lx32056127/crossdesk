@@ -7,6 +7,7 @@
 #ifndef _GUI_RUNTIME_H_
 #define _GUI_RUNTIME_H_
 
+#include <map>
 #include <set>
 #include <atomic>
 #include <functional>
@@ -63,7 +64,12 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::mutex account_mutex_;
   std::optional<nlohmann::json> pending_account_result_;
   std::string account_only_endpoint_;  // UI thread
-  std::set<std::string> owned_account_devices_;  // UI thread
+  struct AccountMember {
+    std::string name;
+    bool online;
+    bool operator==(const AccountMember&) const = default;
+  };
+  std::map<std::string, AccountMember> owned_account_devices_;  // UI thread
   GuiRuntime();
   ~GuiRuntime();
 
