@@ -10,6 +10,7 @@
 #include <stream_names.h>
 #include <display_stream_id.h>
 #include <nlohmann/json.hpp>
+#include <sys/system_properties.h>
 #include <array>
 #include <atomic>
 #include <algorithm>
@@ -179,9 +180,11 @@ void Signal(MiniRtcSignalStatus status, const char*, size_t, void* user) {
       !ctx->owner->stopping && ctx->owner->identity) {
     // Report after every identity login, including reconnects. The server
     // ignores client_info sent through the temporary C- controller peer.
-    constexpr char info[] =
-        R"({"type":"client_info","version":"android-native","platform":"android"})";
-    MiniRtcSendSignalMessage(ctx->owner->identity, info, sizeof(info) - 1);
+    char model[PROP_VALUE_MAX]{};
+    __system_property_get("ro.product.model", model);
+    const auto info = nlohmann::json{{"type", "client_info"}, {"version", "android-native"},
+                                     {"platform", "android"}, {"device_name", model}}.dump();
+    MiniRtcSendSignalMessage(ctx->owner->identity, info.data(), info.size());
   }
   if (!ctx->controller && ctx->owner->signal_status.exchange(status) != status)
     ++ctx->owner->signal_generation;

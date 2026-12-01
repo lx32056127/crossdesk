@@ -75,7 +75,8 @@ void PeerEventHandler::SendClientInfo(MiniRtcPeerPtr* peer,
 
   const nlohmann::json message = {{"type", "client_info"},
                                   {"version", CROSSDESK_VERSION},
-                                  {"platform", HostPlatformName(kClientPlatform)}};
+                                  {"platform", HostPlatformName(kClientPlatform)},
+                                  {"device_name", GetHostName()}};
   const std::string payload = message.dump();
   if (PeerSendSignalMessage(peer, payload.data(), payload.size()) != 0) {
     LOG_WARN("Failed to report client information");
