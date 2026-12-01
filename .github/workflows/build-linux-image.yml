@@ -46,10 +46,6 @@ jobs:
             platform: linux/amd64
             runner: ubuntu-24.04
             base_image: nvidia/cuda:12.6.3-devel-ubuntu20.04
-          - arch: arm64
-            platform: linux/arm64
-            runner: ubuntu-24.04-arm
-            base_image: ubuntu:20.04
     steps:
       - name: Set candidate tag
         id: image
@@ -103,8 +99,6 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
     steps:
       - name: Set candidate tag
         run: |
@@ -126,7 +120,7 @@ jobs:
             verify-crossdesk-build-image
 
   publish:
-    name: Publish multi-arch image
+    name: Publish amd64 image
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -140,17 +134,15 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Promote verified candidates
+      - name: Promote verified candidate
         run: |
           AMD64_IMAGE="${IMAGE_NAME}:${STACK_TAG}-${GITHUB_SHA}-amd64"
-          ARM64_IMAGE="${IMAGE_NAME}:${STACK_TAG}-${GITHUB_SHA}-arm64"
 
           docker buildx imagetools create \
             --tag "${IMAGE_NAME}:${STACK_TAG}" \
             --tag "${IMAGE_NAME}:sha-${GITHUB_SHA}" \
             --tag "${IMAGE_NAME}:latest" \
-            "${AMD64_IMAGE}" \
-            "${ARM64_IMAGE}"
+            "${AMD64_IMAGE}"
 
       - name: Inspect published manifest
         run: |

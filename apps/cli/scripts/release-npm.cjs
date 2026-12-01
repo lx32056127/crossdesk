@@ -93,7 +93,7 @@ function inspect(file, name, version) {
 function collectPackages(directory, version) {
   const targets = Object.keys(platforms);
   assert.deepEqual(fs.readdirSync(directory).sort(), targets.map((target) => `npm-${target}`).sort(),
-    'Expected exactly five npm platform artifact directories from the same workflow run.');
+    'Expected all configured npm platform artifact directories from the same workflow run.');
   const natives = [];
   const launchers = [];
   const dependencies = Object.fromEntries(Object.values(platforms).map(({ packageName }) => [packageName, version]));

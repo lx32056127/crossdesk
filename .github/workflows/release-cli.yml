@@ -64,14 +64,14 @@ jobs:
           package-manager-cache: false
       - name: Install npm with Trusted Publishing support
         run: npm install --global npm@12.2.1 --ignore-scripts --no-audit --no-fund
-      # Keep each platform in its own directory: all five artifacts contain an
+      # Keep each platform in its own directory: all platform artifacts contain an
       # entry tarball, and Windows checkouts may have different line endings.
       - uses: actions/download-artifact@v7
         with:
           pattern: npm-*
           path: ${{ runner.temp }}/cli-release
           merge-multiple: false
-      - name: Validate and publish six packages
+      - name: Validate and publish packages
         env:
           RELEASE_ARTIFACTS: ${{ runner.temp }}/cli-release
         run: node apps/cli/scripts/release-npm.cjs publish "$RELEASE_ARTIFACTS"

@@ -150,10 +150,14 @@ try {
   // Keep desktop build definitions for Xmake's initial option discovery;
   // desktop application sources and resources are intentionally not bundled.
   for (const entry of ['apps/cli', 'apps/desktop/xmake',
+                       'apps/desktop/src/gui/runtime/account_endpoints.h', 'apps/desktop/src/gui/runtime/device_identity_store.cpp',
+                       'apps/desktop/src/gui/runtime/device_identity_store.h', 'apps/desktop/src/common/adb_path.h', 'apps/desktop/src/common/private_file.h',
+                       'apps/desktop/src/common/private_file.cpp', 'apps/desktop/src/platform/path_backend.h',
+                       ...['windows', 'macos', 'linux'].map(os => 'apps/desktop/src/platform/' + os + '/path_backend.cpp'),
                        'libs/controller/include',
                        'libs/controller/src', 'libs/terminal', 'libs/wire/include',
                        'libs/wire/src', 'deps/submodules/minirtc',
-                       'deps/submodules/xmake.lua', 'deps/thirdparty', 'xmake.lua',
+                       'deps/patches', 'deps/submodules/xmake.lua', 'deps/thirdparty', 'xmake.lua',
                        'LICENSE', '.gitmodules'])
     copy(entry, path.join(native, 'source', entry));
   json(path.join(native, 'build-info.json'), { version, ...info });

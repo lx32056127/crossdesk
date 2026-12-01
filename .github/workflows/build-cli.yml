@@ -30,10 +30,6 @@ jobs:
             target: linux-x64
             plat: linux
             arch: x86_64
-          - runner: ubuntu-22.04-arm
-            target: linux-arm64
-            plat: linux
-            arch: arm64
           - runner: windows-2022
             target: win32-x64
             plat: windows

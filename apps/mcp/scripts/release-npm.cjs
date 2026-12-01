@@ -83,7 +83,7 @@ function collectPackage(directory, { version, nativeVersion }) {
   assert.equal(packed.integrity, integrity, 'Tarball integrity mismatch.');
   const files = new Map(packed.files.map((entry) => [entry.path, entry]));
   for (const member of ['dist/main.js', 'dist/native.js', 'dist/harness.js', 'dist/harness-client.js',
-    'dist/viewer-browser.html', 'dist/viewer-apps.html', 'cordis.patch.yml', 'README.md', 'DEVELOPMENT.md', 'LICENSE'])
+    'dist/default-endpoint.json', 'dist/viewer-browser.html', 'dist/viewer-apps.html', 'cordis.patch.yml', 'README.md', 'DEVELOPMENT.md', 'LICENSE'])
     assert(files.get(member)?.size > 0, `Missing or empty release file: ${member}`);
   assert(!packed.files.some((entry) => entry.path.startsWith('native/')), 'Universal package must not embed one platform binary.');
   assert(files.get('dist/main.js').mode & 0o111, 'MCP command is not executable.');

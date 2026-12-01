@@ -43,7 +43,6 @@ export async function nativeBinary(override?: string): Promise<string> {
       ![
         "darwin-arm64",
         "darwin-x64",
-        "linux-arm64",
         "linux-x64",
         "windows-x64",
       ].includes(target)
