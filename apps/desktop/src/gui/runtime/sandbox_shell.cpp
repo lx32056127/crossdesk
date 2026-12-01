@@ -42,6 +42,14 @@ std::shared_ptr<SDL_Process> Spawn() {
   const auto props = SDL_CreateProperties();
   auto env = SDL_CreateEnvironment(false);
   // In particular do not inherit NODE_OPTIONS, preload variables or credentials.
+#ifdef _WIN32
+  // Windows' cryptographic RNG needs the system directory when Node starts.
+  const char* system_root = SDL_getenv("SystemRoot");
+  if (env && (!system_root || !SDL_SetEnvironmentVariable(env, "SystemRoot", system_root, true))) {
+    SDL_DestroyEnvironment(env);
+    env = nullptr;
+  }
+#endif
   const bool configured = props && env &&
       SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env) &&
       SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv) &&

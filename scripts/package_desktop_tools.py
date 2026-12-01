@@ -106,7 +106,9 @@ def main():
                                  "--no-experimental-fetch", "--wasm-max-mem-pages=1024",
                                  "--max-old-space-size=64", str(runner)],
                                 input=json.dumps(request), capture_output=True, text=True,
-                                timeout=8, check=True, env={})
+                                timeout=8, env={"SystemRoot": os.environ["SystemRoot"]} if platform == "win32" else {})
+        if result.returncode:
+            raise RuntimeError(f"Bundled sandbox process exited {result.returncode}: {result.stderr[-1200:]}")
         outcome = json.loads(result.stdout)
         if (outcome["stdout"], outcome["stderr"], outcome["exitCode"]) != ("42\n", "checked\n", 7):
             raise RuntimeError("Bundled sandbox shell failed its execution check")
