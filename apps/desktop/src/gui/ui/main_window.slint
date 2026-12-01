@@ -838,6 +838,8 @@ export component MainWindow inherits Window {
     in property <string> account-name;
     in property <string> account-status;
     in property <[AccountDevice]> account-devices;
+    in property <string> enrollment-device;
+    in property <image> enrollment-qr;
     in-out property <bool> my-devices;
     in property <string> enrollment-secret;
     in property <bool> totp-enabled;
@@ -3527,10 +3529,11 @@ export component MainWindow inherits Window {
         z: 52;
         background: #15223850;
         TouchArea {}
-        AccountDialog { width: min(parent.width - 12px, 540px); height: min(parent.height - 12px, root.account-security ? 440px : root.account-name != "" ? 470px : 354px);
+        AccountDialog { width: min(parent.width - 12px, 540px); height: min(parent.height - 12px, root.account-security ? 570px : root.account-name != "" ? 470px : 354px);
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             secret: root.enrollment-secret; totp-enabled: root.totp-enabled;
             account: root.account-name; status: root.account-status; devices: root.account-devices;
+            enrollment-qr: root.enrollment-qr; device-name: root.enrollment-device;
             security <=> root.account-security;
             adb-path: root.account-adb-path; minutes: root.account-minutes;
             endpoint: root.active-endpoint; can-configure: !root.settings-session-active;

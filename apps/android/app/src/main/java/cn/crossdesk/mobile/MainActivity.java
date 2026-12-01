@@ -727,6 +727,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private AlertDialog accountDialog;
     private String accountOnlyEndpoint = "";
     private boolean accountBound;
+    private String accountDeviceName = "";
     private void accountRequest(String op, String target, String value, String invite) {
         if (signaling == null || signalState != 1) { toast("信令未连接"); return; }
         try {
@@ -760,7 +761,23 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         form.setPadding(dp(20), dp(12), dp(20), 0);
         if (!enabled) {
             TextView label = new TextView(this);
-            label.setText("在验证器中添加此密钥，再输入六位动态码。\n" + seed);
+            String device = accountDeviceName.isEmpty() ? android.os.Build.MODEL : accountDeviceName;
+            if (!localIdentity.isEmpty()) device += " (" + localIdentity + ")";
+            byte[] qr = NativeSession.nEnrollmentQr(device.getBytes(java.nio.charset.StandardCharsets.UTF_8), seed);
+            if (qr != null) {
+                int side = (int) Math.sqrt(qr.length);
+                int[] colors = new int[qr.length];
+                for (int i = 0; i < colors.length; ++i)
+                    colors[i] = qr[i] == 0 ? android.graphics.Color.BLACK : android.graphics.Color.WHITE;
+                android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(colors, side, side, android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.drawable.BitmapDrawable drawable = new android.graphics.drawable.BitmapDrawable(getResources(), bitmap);
+                drawable.setFilterBitmap(false);
+                android.widget.ImageView image = new android.widget.ImageView(this);
+                image.setImageDrawable(drawable);
+                image.setContentDescription("身份验证器二维码");
+                form.addView(image, new LinearLayout.LayoutParams(-1, dp(180)));
+            }
+            label.setText(device + "\n使用身份验证器扫码，或手动输入密钥\n" + seed);
             label.setTextIsSelectable(true);
             form.addView(label);
         }
@@ -770,7 +787,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         hours.setInputType(InputType.TYPE_CLASS_NUMBER);
         hours.setText("0");
         if (enabled) hours.setVisibility(View.GONE);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("本机双重认证").setView(form)
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(form);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("本机双重认证").setView(scroll)
             .setNegativeButton("取消", null).setPositiveButton(enabled ? "关闭 2FA" : "启用", null);
         if (enabled) builder.setNeutralButton("撤销限时授权", (d,w) ->
             toast("ok".equals(NativeSession.nHostFactor(path,"revoke","","",0)) ? "授权已撤销" : "撤销失败"));
@@ -814,6 +833,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String account = result.optString("account");
         accountOnlyEndpoint = result.optBoolean("account_only") ? serverKey() : "";
         accountBound = !account.isEmpty();
+        accountDeviceName = "";
+        JSONArray members = result.optJSONArray("devices");
+        for (int i = 0; members != null && i < members.length(); ++i) {
+            JSONObject member = members.optJSONObject(i);
+            if (member != null && member.optString("id").equals(result.optString("self")))
+                accountDeviceName = member.optString("name");
+        }
         if ("bootstrap".equals(result.optString("operation")) && accountBound) return;
         if (accountDialog != null) accountDialog.dismiss();
         AlertDialog.Builder dialog = new AlertDialog.Builder(this).setNegativeButton("关闭", null);
@@ -1027,7 +1053,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         mainHandler.removeCallbacks(presenceTick);recentPresence.setConnected(false,android.os.SystemClock.elapsedRealtime());
         announcementInbox.setConnected(false);
         if(signaling!=null)signaling.close();
-        signaling=null;signalingServer="";localIdentity="";signalState=-1;signalError="";renderSignaling();
+        accountDeviceName="";signaling=null;signalingServer="";localIdentity="";signalState=-1;signalError="";renderSignaling();
     }
     private void renderSignaling(){
         boolean consent=preferences.getBoolean("networkConsent",false);

@@ -1,6 +1,7 @@
 #include <ctime>
 #include "adb_path.h"
 #include "runtime/account_endpoints.h"
+#include "runtime/enrollment_qr.h"
 #include "application/gui_application.h"
 #include "application/login_launch_policy.h"
 
@@ -4752,6 +4753,15 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
   main->on_account_action([this, main](slint::SharedString operation, slint::SharedString first,
                                       slint::SharedString second, slint::SharedString invite) {
     const std::string op(operation.data()), value(first.data());
+    if (op == "account_close") {
+      enrollment_secret_.clear();
+      for (auto window : {ui_->main, ui_->wall}) {
+        window->set_enrollment_secret("");
+        window->set_enrollment_qr({});
+        window->set_account_status("");
+      }
+      return;
+    }
     if (op == "otp_submit") {
       SendControllerOtp(value, second.data(), invite.data());
       return;
@@ -4764,11 +4774,27 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
       try { main->set_account_adb_path(UiText(adb::ConfiguredPath())); }
       catch (const std::exception& e) { main->set_account_status(UiText(e.what())); }
     }
-    if (op == "list" || op == "local_settings" || op.rfind("otp_", 0) == 0 || op == "account_close") {
+    if (op == "list" || op == "local_settings" || op.rfind("otp_", 0) == 0) {
       try {
         if (op == "otp_generate") {
           if (device_totp_->Enabled()) throw std::runtime_error("已启用 2FA");
-          enrollment_secret_ = DeviceTotp::NewSecret();
+          auto member = owned_account_devices_.find(client_id_);
+          std::string device = member == owned_account_devices_.end() ? "" : member->second.name;
+          if (device.empty()) device = GetHostName();
+          if (client_id_[0]) device += " (" + std::string(client_id_) + ")";
+          auto secret = DeviceTotp::NewSecret();
+          const auto qr = MakeEnrollmentQr(device, secret);
+          slint::SharedPixelBuffer<slint::Rgb8Pixel> pixels(qr.width, qr.width);
+          for (size_t i = 0; i < qr.pixels.size(); ++i) {
+            const auto v = qr.pixels[i];
+            pixels.begin()[i] = {v, v, v};
+          }
+          const slint::Image image(std::move(pixels));
+          for (auto w : {ui_->main, ui_->wall}) {
+            w->set_enrollment_qr(image);
+            w->set_enrollment_device(UiText(device));
+          }
+          enrollment_secret_ = std::move(secret);
         } else if (op == "otp_enable" || op == "otp_duration") {
           std::string minutes(second.data());
           if (minutes.size() > 6 || minutes.find_first_not_of("0123456789") != minutes.npos)
@@ -4785,12 +4811,13 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
           if (!device_totp_->Disable(value, std::time(nullptr))) throw std::runtime_error("验证码无效");
         } else if (op == "otp_revoke") {
           device_totp_->Revoke();
-        } else if (op == "account_close") enrollment_secret_.clear();
+        }
         const auto duration = device_totp_->Duration();
         totp_enabled_ = duration.has_value();
         for (const auto& w : {ui_->main, ui_->wall}) {
           w->set_totp_enabled(totp_enabled_.load());
           w->set_account_minutes(UiText(std::to_string(duration.value_or(0) / 60)));
+          if (enrollment_secret_.empty()) w->set_enrollment_qr({});
           w->set_enrollment_secret(UiText(enrollment_secret_));
         }
         if (op != "list") { main->set_account_status(op == "otp_revoke" ? "已撤销限时授权" : op == "otp_duration" ? "已保存授权时长" : ""); return; }

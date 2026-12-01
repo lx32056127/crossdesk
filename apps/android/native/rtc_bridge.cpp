@@ -11,6 +11,7 @@
 #include <display_stream_id.h>
 #include <nlohmann/json.hpp>
 #include <sys/system_properties.h>
+#include "runtime/enrollment_qr.h"
 #include <array>
 #include <atomic>
 #include <algorithm>
@@ -651,6 +652,20 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPumpFiles)(JNIEnv*, jclass, jl
   if (!s || s->stopping) return false;
   s->files.Pump();
   return s->files.Sending();
+}
+extern "C" JNIEXPORT jbyteArray JNICALL JNI_METHOD(nEnrollmentQr)(
+    JNIEnv* env, jclass, jbyteArray label, jstring secret) {
+  try {
+    if (!label) return nullptr;
+    std::string name(env->GetArrayLength(label), '\0');
+    env->GetByteArrayRegion(label, 0, name.size(), reinterpret_cast<jbyte*>(name.data()));
+    if (env->ExceptionCheck()) return nullptr;
+    const auto qr = crossdesk::MakeEnrollmentQr(name, String(env, secret));
+    auto result = env->NewByteArray(qr.pixels.size());
+    if (result) env->SetByteArrayRegion(result, 0, qr.pixels.size(),
+                                        reinterpret_cast<const jbyte*>(qr.pixels.data()));
+    return result;
+  } catch (...) { return nullptr; }
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nHostFactor)(
     JNIEnv* env, jclass, jstring directory, jstring operation, jstring secret, jstring code, jint seconds) {

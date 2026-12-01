@@ -14,6 +14,8 @@ target("crossdesk_android")
     set_kind("shared")
     add_deps("minirtc")
     add_packages("nlohmann_json", "libyuv", "openssl3")
+    add_files("../../../deps/thirdparty/qrcodegen/qrcodegen.c")
+    add_includedirs("../../../deps/thirdparty/qrcodegen")
     local desktop = "../../../apps/desktop/src"
     add_includedirs(desktop .. "/common", desktop .. "/gui")
     add_files("screen_host.cpp", desktop .. "/common/private_file.cpp", desktop .. "/gui/runtime/device_identity_store.cpp",

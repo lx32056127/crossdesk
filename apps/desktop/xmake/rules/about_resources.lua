@@ -43,6 +43,10 @@ rule("crossdesk.about_resources")
             license = "GPL-3.0-only", sourceURL = source,
             documents = {{title = "GNU GPL v3", text = read("LICENSE")}}
         }, {
+            id = "qrcodegen", name = "QR Code generator", version = "1.8.0",
+            license = "MIT", sourceURL = "https://github.com/nayuki/QR-Code-generator/tree/v1.8.0",
+            documents = {{title = "MIT", text = read("deps/thirdparty/qrcodegen/LICENSE")}}
+        }, {
             id = "minirtc", name = "MiniRTC", version = mini_revision:sub(1, 12),
             license = "LGPL-3.0-only", sourceURL = mini_source,
             documents = {{title = "GNU LGPL v3", text = read("deps/submodules/minirtc/LICENSE")},

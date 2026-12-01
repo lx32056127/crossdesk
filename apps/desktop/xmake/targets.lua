@@ -704,6 +704,8 @@ function setup_targets()
         add_includedirs("libs/controller/include", {public = true})
 
     target("gui")
+        add_files("deps/thirdparty/qrcodegen/qrcodegen.c")
+        add_includedirs("deps/thirdparty/qrcodegen")
         set_kind("object")
         add_rules("crossdesk.about_resources")
         set_languages("c++20")

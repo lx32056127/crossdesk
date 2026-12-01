@@ -10,6 +10,7 @@ file(GLOB COMMON CONFIGURE_DEPENDS "${DESKTOP}/common/*.cpp" "${DESKTOP}/thumbna
 # Harmony does not advertise desktop automation and has no native backend for it.
 list(REMOVE_ITEM COMMON "${DESKTOP}/common/desktop_automation.cpp")
 target_sources(slint_desktop PRIVATE ${RUNTIME} ${FEATURES} ${COMMON} ${LAN}
+    "${CROSSDESK_ROOT}/deps/thirdparty/qrcodegen/qrcodegen.c"
     "${CROSSDESK_ROOT}/libs/controller/src/file_browser.cpp"
     "${DESKTOP}/gui/application/gui_application.cpp"
     "${DESKTOP}/gui/rendering/slint_video_presenter.cpp"
@@ -30,6 +31,7 @@ target_include_directories(slint_desktop PRIVATE "${CMAKE_CURRENT_LIST_DIR}/incl
     "${DESKTOP}/thumbnail" "${DESKTOP}/version_checker" "${DESKTOP}/privacy"
     "${DESKTOP}/device_controller" "${DESKTOP}/speaker_capturer" "${DESKTOP}/screen_capturer"
     "${DESKTOP}/platform/common/input" "${CROSSDESK_ROOT}/libs/wire/include"
+    "${CROSSDESK_ROOT}/deps/thirdparty/qrcodegen"
     "${CROSSDESK_ROOT}/libs/controller/include"
     "${CROSSDESK_ROOT}/deps/submodules/minirtc/src/api"
     "${CROSSDESK_ROOT}/deps/submodules/minirtc/src/common"

@@ -140,6 +140,11 @@ def main():
         for document in component['documents']:
             parts.extend([document['title'], document['text']])
     additional = json.loads((ANDROID / 'licenses/additional-notices.json').read_text())
+    additional.append({
+        'id': 'qrcodegen', 'name': 'QR Code generator', 'version': '1.8.0', 'license': 'MIT',
+        'sourceURL': 'https://github.com/nayuki/QR-Code-generator/tree/v1.8.0',
+        'documents': [{'title': 'MIT', 'text': (ROOT / 'deps/thirdparty/qrcodegen/LICENSE').read_text()}],
+    })
     for component in additional:
         parts.append(component['name']+' '+component['version'])
         for document in component['documents']:

@@ -507,6 +507,7 @@ final class NativeSession implements AutoCloseable {
     private static native void nControl(long handle, int type, int value);
     private static native boolean nDisplayResolution(long handle,int displayId,String displayKey,int width,int height,long requestId);
     private static native boolean nVideoSettings(long handle,int quality,int frameRate,int preference,long requestId);
+    static native byte[] nEnrollmentQr(byte[] label, String secret);
     static native String nHostFactor(String path, String operation, String secret, String code, int seconds);
     private static native boolean nHostStart(long handle, String directory);
     private static native void nHostStop(long handle, String identity);
