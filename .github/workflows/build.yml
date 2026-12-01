@@ -535,9 +535,21 @@ jobs:
           CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
           CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         run: |
-          xmake f --CROSSDESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true -y
-          xmake b -vy crossdesk
-          xmake b -vy crossdesk-cli
+          xmake f -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --USE_CUDA=true -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($target in 'crossdesk', 'crossdesk-cli') {
+            $log = Join-Path $env:RUNNER_TEMP "$target-build.log"
+            xmake b -vy $target 2>&1 | Tee-Object -FilePath $log
+            $code = $LASTEXITCODE
+            if ($code -ne 0) {
+              Select-String -Path $log -Pattern '\b(?:error|warning) (?:C|LNK|MSB|RC)\d{4}\b|\berror:' |
+                Select-Object -First 8 | ForEach-Object { Write-Host "::error::$($_.Line)" }
+              exit $code
+            }
+            if (!(Test-Path -LiteralPath "build/windows/x64/release/$target.exe" -PathType Leaf)) {
+              throw "Xmake completed without producing $target.exe in the Windows x64 release directory."
+            }
+          }
 
       - uses: actions/setup-node@v4
         with:
