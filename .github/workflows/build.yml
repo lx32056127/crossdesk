@@ -530,13 +530,40 @@ jobs:
           $nsisPluginDir = "C:\Program Files (x86)\NSIS\Plugins\x86-unicode"
           copy "${{ github.workspace }}\apps\desktop\scripts\windows\nsProcess.dll" $nsisPluginDir
 
+      - name: Prepare Windows dependency source archives
+        shell: pwsh
+        run: |
+          $sources = Join-Path $env:RUNNER_TEMP 'crossdesk-sources'
+          New-Item -ItemType Directory -Force -Path $sources | Out-Null
+          # Xmake verifies these archives against the selected package recipes.
+          foreach ($release in @(
+            @{ repo = 'PCRE2Project/pcre2'; tag = 'pcre2-10.47'; file = 'pcre2-10.47.tar.gz' }
+            @{ repo = 'nghttp2/nghttp2'; tag = 'v1.68.0'; file = 'nghttp2-1.68.0.tar.gz' }
+          )) {
+            gh release download $release.tag --repo $release.repo --pattern $release.file --dir $sources
+            if ($LASTEXITCODE -ne 0) {
+              $url = "https://github.com/$($release.repo)/releases/download/$($release.tag)/$($release.file)"
+              curl.exe --fail --location --retry 4 --retry-all-errors --output (Join-Path $sources $release.file) $url
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+          curl.exe --fail --location --retry 4 --retry-all-errors --output (Join-Path $sources 'libsrtp-v2.7.0.tar.gz') https://codeload.github.com/cisco/libsrtp/tar.gz/refs/tags/v2.7.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake g "--pkg_searchdirs=$sources"
+
       - name: Build CrossDesk
         env:
           CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
           CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         run: |
-          xmake f -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --USE_CUDA=true -y
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $configureLog = Join-Path $env:RUNNER_TEMP 'crossdesk-configure.log'
+          xmake f -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --USE_CUDA=true -y 2>&1 | Tee-Object -FilePath $configureLog
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Select-String -Path $configureLog -Pattern '\berror:|\.\. failed' |
+              Select-Object -Last 8 | ForEach-Object { Write-Host "::error::$($_.Line)" }
+            exit $code
+          }
           foreach ($target in 'crossdesk', 'crossdesk-cli') {
             $log = Join-Path $env:RUNNER_TEMP "$target-build.log"
             xmake b -vy $target 2>&1 | Tee-Object -FilePath $log
