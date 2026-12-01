@@ -23,7 +23,7 @@ option("CROSSDESK_BUILD_DESKTOP")
 option_end()
 
 option("CROSSDESK_BUILD_CLI")
-    set_default(false)
+    set_default(desktop_platform)
     set_showmenu(true)
     set_description("Build the terminal controller")
 option_end()

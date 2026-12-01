@@ -1,4 +1,5 @@
 #include <ctime>
+#include "adb_path.h"
 #include "runtime/account_endpoints.h"
 #include "application/gui_application.h"
 #include "application/login_launch_policy.h"
@@ -4745,6 +4746,13 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
         }
         if (op != "list") { main->set_account_status(op == "otp_revoke" ? "已撤销限时授权" : ""); return; }
       } catch (const std::exception& e) { main->set_account_status(UiText(e.what())); if (op != "list") return; }
+    }
+    if (op == "adb_path") {
+      try {
+        adb::Save(value);
+        main->set_account_status(value.empty() ? "已恢复内置 ADB" : "已保存 ADB 路径");
+      } catch (const std::exception& e) { main->set_account_status(UiText(e.what())); }
+      return;
     }
     if (op == "connect") {
       if (!owned_account_devices_.count(value) || value == client_id_) return;

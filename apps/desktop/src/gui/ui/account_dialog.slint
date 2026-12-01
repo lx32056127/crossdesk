@@ -58,6 +58,10 @@ export component AccountDialog inherits Rectangle {
                 Button {text: "验证并关闭"; clicked => {root.action("otp_disable",code.text,"",""); code.text = "";}}
             }
         }
+        if root.security: HorizontalBox {
+            adb := LineEdit {placeholder-text: "本机 ADB 绝对路径（留空恢复内置版本）";}
+            Button {text: "保存 ADB"; clicked => {root.action("adb_path", adb.text, "", "");}}
+        }
         Text {text: root.status; wrap: word-wrap;}
     }
 }

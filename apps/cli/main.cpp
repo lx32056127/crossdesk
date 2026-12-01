@@ -1,4 +1,5 @@
 #include "terminal_io.h"
+#include <filesystem>
 #include "agent.h"
 #include <algorithm>
 #include <cerrno>
@@ -9,6 +10,7 @@
 #include <stdexcept>
 #include <terminal_renderer.h>
 
+namespace crossdesk::cli { int RunBundledTool(int argc, char** argv, bool mcp, int skip); }
 using namespace crossdesk;
 using namespace crossdesk::terminal;
 using namespace crossdesk::cli;
@@ -1034,6 +1036,9 @@ const char *help = R"(crossdesk-cli <9-digit-device-id> [--renderer auto|ansi|ki
                [--quality low|balanced|high|ultra] [--ansi-detail quadrant|half] [--zoom 1..32|native]
                [--cell-aspect auto|0.2..2]
 crossdesk-cli view <9-digit-device-id> [options] (compatibility alias)
+crossdesk-cli adb [--adb-path <executable>] [adb arguments ...]
+crossdesk-cli adb --save-path <executable> (use an empty argument to restore bundled ADB)
+crossdesk-cli mcp serve --stdio
 crossdesk-cli doctor [--json]
 crossdesk-cli bridge --stdio [--password-fd 3] [--server host] [--port PORT]
 crossdesk-cli agent --stdio [--password-fd 3] [--video-ws] [--server host] [--port PORT]
@@ -1063,6 +1068,10 @@ No IP direct connection, audio playback, clipboard or file transfer support.
 int main(int argc, char **argv) {
   try {
     std::setlocale(LC_ALL, "");
+    if (std::filesystem::path(argv[0]).stem() == "crossdesk-mcp")
+      return RunBundledTool(argc, argv, true, 1);
+    if (argc > 1 && (std::string(argv[1]) == "adb" || std::string(argv[1]) == "mcp"))
+      return RunBundledTool(argc, argv, std::string(argv[1]) == "mcp", 2);
     InitializeIo();
     if (argc < 2 || std::string(argv[1]) == "--help") {
       std::cout << help;
