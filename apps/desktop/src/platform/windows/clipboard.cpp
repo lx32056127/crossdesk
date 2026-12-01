@@ -1,4 +1,5 @@
 #include "clipboard.h"
+#include "clipboard_file_drop.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -123,23 +124,8 @@ std::optional<std::vector<std::string>> Clipboard::GetFiles() {
 uint64_t Clipboard::ChangeCount() { return GetClipboardSequenceNumber(); }
 
 bool Clipboard::SetFiles(const std::vector<std::string>& paths) {
-  if (paths.empty()) return false;
-  std::wstring list;
-  for (const auto& path : paths) {
-    const auto native = PathFromUtf8(path);
-    if (!native.is_absolute()) return false;
-    list.append(native.native()); list.push_back(L'\0');
-  }
-  list.push_back(L'\0');
-  HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
-                               sizeof(DROPFILES) + list.size() * sizeof(wchar_t));
+  HGLOBAL memory = MakeFileDrop(paths);
   if (!memory) return false;
-  auto* drop = static_cast<DROPFILES*>(GlobalLock(memory));
-  if (!drop) { GlobalFree(memory); return false; }
-  drop->pFiles = sizeof(DROPFILES); drop->fWide = TRUE;
-  memcpy(reinterpret_cast<char*>(drop) + sizeof(DROPFILES), list.data(),
-         list.size() * sizeof(wchar_t));
-  GlobalUnlock(memory);
   // OpenClipboard(NULL) cannot own a clipboard after EmptyClipboard().
   static HWND owner = CreateWindowExW(0, L"STATIC", L"CrossDesk file clipboard",
       0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);

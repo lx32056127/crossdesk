@@ -35,7 +35,7 @@ class Clipboard {
   static std::optional<std::vector<std::string>> GetFiles();
   static bool SetFiles(const std::vector<std::string>& paths);
   static uint64_t ChangeCount();
-  // Publish metadata only. File contents are requested by an actual OS paste.
+  // Windows prefetches a local file drop. Other backends render files on demand.
   // Keep enumerators distinct from X11 macros, including None and Success.
   enum class FileOfferError { NoError, UnavailableRuntime, MountFailed, PublishFailed };
   static bool SetFileOffer(std::shared_ptr<ClipboardFilePromise> offer,
