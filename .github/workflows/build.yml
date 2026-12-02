@@ -49,24 +49,35 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Keep the two Xmake project roots separate. Xmake can discover the
+      # outer desktop project when the server is checked out underneath it.
       - uses: actions/checkout@v5
+        with:
+          path: client
       - uses: actions/checkout@v5
         with:
           repository: lx32056127/crossdesk-server
           ref: cli
           path: server
-      - uses: ./.github/actions/ensure-xmake
+      - uses: ./client/.github/actions/ensure-xmake
         with:
           minimum-version: ${{ env.XMAKE_MIN_VERSION }}
           cache-key: crossdesk-account-server
-      - working-directory: server
+      - name: Configure signaling server
+        working-directory: server
         run: |
           git rev-parse HEAD
           xmake f -m release -y
+      - name: Build signaling server and test fixture
+        working-directory: server
+        run: |
           xmake build crossdesk_server
           xmake build credential_server_fixture
+      - name: Test signaling server accounts
+        working-directory: server
+        run: |
           python3 -m venv "${RUNNER_TEMP}/account-test"
-          "${RUNNER_TEMP}/account-test/bin/pip" install requests cryptography websockets
+          "${RUNNER_TEMP}/account-test/bin/pip" install requests cryptography 'websockets>=15'
           "${RUNNER_TEMP}/account-test/bin/python" tests/account_integration.py build/linux/x86_64/release/credential_server_fixture
       - uses: actions/upload-artifact@v6
         with:
