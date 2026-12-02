@@ -42,7 +42,7 @@ inline fs::path Selected(const std::optional<fs::path>& override_path = {}) {
   if (override_path) return CheckedPath(*override_path);
   const auto value = ConfiguredPath();
   if (!value.empty()) return CheckedPath(PathFromUtf8(value));
-  const auto directory = platform::GetExecutableDirectory();
+  const auto directory = platform::GetBundledToolsDirectory();
 #ifdef _WIN32
   return CheckedPath(directory / "platform-tools" / "adb.exe");
 #else

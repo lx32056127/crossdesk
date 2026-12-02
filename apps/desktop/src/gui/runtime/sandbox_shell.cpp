@@ -13,7 +13,7 @@ namespace {
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 struct Runtime {
-  std::filesystem::path directory = platform::GetExecutableDirectory() / "mcp";
+  std::filesystem::path directory = platform::GetBundledToolsDirectory() / "mcp";
 #ifdef _WIN32
   std::filesystem::path node = directory / "node.exe";
 #else

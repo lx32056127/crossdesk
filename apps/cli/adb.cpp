@@ -40,7 +40,7 @@ int RunBundledTool(int argc, char** argv, bool mcp, int skip) {
   std::filesystem::path binary;
   size_t first = 0;
   if (mcp) {
-    const auto directory = platform::GetExecutableDirectory();
+    const auto directory = platform::GetBundledToolsDirectory();
 #ifdef _WIN32
     binary = directory / "mcp" / "node.exe";
 #else
