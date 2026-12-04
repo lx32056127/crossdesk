@@ -914,6 +914,16 @@ export component MainWindow inherits Window {
     callback wake-delete(int);
     callback wake-grant(bool);
     callback wake-send();
+    in-out property <bool> tool-access-open;
+    in-out property <int> tool-access-selected: -1;
+    in property <bool> tool-access-hosting;
+    in property <string> tool-access-summary;
+    in property <string> tool-access-status;
+    in property <bool> tool-access-limited;
+    in-out property <int> tool-access-duration;
+    callback tool-access-revoke();
+    callback tool-access-limit(int);
+    callback tool-access-clear();
     in-out property <bool> mic-open;
     in-out property <int> mic-selected;
     in-out property <int> mic-device;
@@ -1535,6 +1545,10 @@ export component MainWindow inherits Window {
                 }
                 if root.wake-open {
                     if event.text == Key.Escape { root.wake-open = false; }
+                    return accept;
+                }
+                if root.tool-access-open {
+                    if event.text == Key.Escape { root.tool-access-open = false; }
                     return accept;
                 }
                 if root.tcp-open {
@@ -3613,6 +3627,7 @@ export component MainWindow inherits Window {
                 open-gamepad => { root.gamepad-open = true; }
                 open-terminal => { root.open-terminal(); }
                 open-wake => { root.wake-open = true; }
+                open-tool-access => { root.tool-access-open = true; }
                 if root.settings-tab == 3: SettingsGroup {
                     title: GalleryStrings.texts[120];
                     rows: 5 + (root.privacy-black-screen-available ? 1 : 0)
@@ -3863,6 +3878,57 @@ export component MainWindow inherits Window {
                         text: "被控端需安装 VB-CABLE，并在目标应用中选择 CABLE Output 作为麦克风。断线自动停止，关闭此窗口不会停止已开启的麦克风。";
                         font-size: 11px; color: WorkbenchStyle.muted; wrap: word-wrap;
                     }
+                }
+            }
+        }
+    }
+    if root.tool-access-open: Rectangle {
+        z: 55; background: #15223850;
+        TouchArea {}
+        tool-access-focus := FocusScope {
+            width: parent.width; height: parent.height;
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.tool-access-open = false; return accept; }
+                reject
+            }
+            Timer { interval: 1ms; running: true; triggered => { self.running = false; tool-access-focus.focus(); } }
+            SettingsDialog {
+                x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+                width: min(550px, parent.width - 16px); height: min(500px, parent.height - 16px);
+                title: "敏感工具权限"; close-label: "关闭"; close => { root.tool-access-open = false; }
+                tool-access-scroll := ScrollView {
+                    x: 22px; y: parent.content-top; width: parent.width - 44px;
+                    height: parent.height - self.y - 16px;
+                    viewport-width: self.width; horizontal-scrollbar-policy: always-off;
+                  VerticalLayout {
+                    padding-right: 10px; spacing: 10px; alignment: start;
+                    if root.power-peers.length > 0: GroupFilter {
+                        height: 32px; model: root.power-peers; system-count: 0; current-index <=> root.tool-access-selected;
+                    }
+                    Text { text: root.tool-access-hosting ? root.tool-access-summary : "选择正在控制本机的连接，查看或撤销它的敏感工具权限。"; font-size: 12px; wrap: word-wrap; vertical-stretch: 0; color: WorkbenchStyle.text; }
+                    Text { text: root.tool-access-status; font-size: 12px; wrap: word-wrap; vertical-stretch: 0; color: WorkbenchStyle.muted; }
+                    HorizontalLayout {
+                        spacing: 8px; height: 32px;
+                        ComboBox { model: ["15 分钟", "30 分钟", "60 分钟"]; current-index <=> root.tool-access-duration; enabled: root.tool-access-hosting; }
+                        SettingsButton { width: 145px; text: "设置到期撤权"; enabled: root.tool-access-hosting; clicked => { root.tool-access-limit(root.tool-access-duration); } }
+                    }
+                    SettingsButton {
+                        width: tool-access-scroll.width - 10px; text: "立即撤销并暂停上述权限"; destructive: true;
+                        enabled: root.tool-access-hosting; clicked => { root.tool-access-revoke(); }
+                    }
+                    SettingsButton {
+                        width: tool-access-scroll.width - 10px; text: "取消期限 / 解除暂停";
+                        enabled: root.tool-access-hosting && root.tool-access-limited; clicked => { root.tool-access-clear(); }
+                    }
+                    Text {
+                        text: "撤权会关闭相关终端和端口转发、释放麦克风与手柄、取消定时电源任务。解除暂停或设置新期限不会自动授权。";
+                        wrap: word-wrap; vertical-stretch: 0; font-size: 11px; color: WorkbenchStyle.muted;
+                    }
+                    Text {
+                        text: "本页管理上述六项工具。键鼠、画面、文件和剪贴板仍由各自的连接与同步设置管理。期限仅在当前连接有效。";
+                        wrap: word-wrap; vertical-stretch: 0; font-size: 11px; color: WorkbenchStyle.muted;
+                    }
+                  }
                 }
             }
         }

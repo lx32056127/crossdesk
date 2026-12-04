@@ -1906,6 +1906,36 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
   main->on_open_terminal([this] { ShowTerminalWindow(); });
+  const auto tool_access_link = [this, main]() -> std::optional<DesktopTcpForward::Link> {
+    const int index = main->get_tool_access_selected();
+    if (index < 0 || size_t(index) >= ui_->tcp_peers.size()) return {};
+    const auto link = ui_->tcp_peers[index];
+    if (!link.host || TcpLink(link.peer, true) != link) return {};
+    return link;
+  };
+  main->on_tool_access_revoke([this, tool_access_link] {
+    if (const auto link = tool_access_link()) {
+      tool_access_deadlines_.Block(*link);
+      RevokeSensitiveTools(*link);
+      TickTcpForward();
+    }
+  });
+  main->on_tool_access_limit([this, tool_access_link](int choice) {
+    constexpr unsigned minutes[] = {15, 30, 60};
+    if (choice < 0 || choice >= 3) return;
+    if (const auto link = tool_access_link()) {
+      if (!tool_access_deadlines_.CanGrant(*link)) RevokeSensitiveTools(*link);
+      tool_access_deadlines_.Arm(*link, minutes[choice]);
+      TickTcpForward();
+    }
+  });
+  main->on_tool_access_clear([this, tool_access_link] {
+    if (const auto link = tool_access_link()) {
+      if (!tool_access_deadlines_.CanGrant(*link)) RevokeSensitiveTools(*link);
+      tool_access_deadlines_.Clear(*link);
+      TickTcpForward();
+    }
+  });
   main->on_gamepad_refresh([this, main] {
     ui_->gamepad_inputs = gamepad_.Inputs();
     std::vector<slint::SharedString> devices;
@@ -6869,6 +6899,9 @@ void GuiApplication::TickTcpForward() {
   std::sort(links.begin(), links.end(), [](const auto& a, const auto& b) {
     return std::tie(a.host,a.peer) < std::tie(b.host,b.peer);
   });
+  // Revoke before any backend processes queued commands, including scheduled
+  // power actions. An event-loop stall never extends the permission deadline.
+  for (const auto& link : tool_access_deadlines_.Expire(links)) RevokeSensitiveTools(link);
   tcp_forward_.Tick(links, [this](const auto& link, auto data) { return SendTcpFrame(link,data); });
   power_control_.Tick(links, [this](const auto& link, auto data) { return SendTcpFrame(link,data); });
   wake_on_lan_.Tick(links, [this](const auto& link, auto data) { return SendTcpFrame(link,data); });
@@ -6907,6 +6940,31 @@ void GuiApplication::TickTcpForward() {
       window->set_gamepad_selected(0);
     }
     ui_->tcp_peers = links;
+  }
+  for (auto window : {ui_->main, ui_->wall}) {
+    const int access_selected = window->get_tool_access_selected();
+    const bool access_valid = access_selected >= 0 && size_t(access_selected) < links.size() && links[access_selected].host;
+    window->set_tool_access_hosting(access_valid);
+    window->set_tool_access_limited(false);
+    window->set_tool_access_summary(""); window->set_tool_access_status("");
+    if (access_valid) {
+      const auto& link = links[access_selected];
+      const auto permission = [](bool allowed) { return allowed ? "已允许" : "未允许"; };
+      int forwarding = 0;
+      for (const auto& rule : tcp_forward_.Rules()) if (rule.link == link) ++forwarding;
+      const std::string summary = std::string("管理员终端：") + permission(terminal_.Snapshot(link).allowed) +
+          "\n电源控制：" + permission(power_control_.Snapshot(link).allowed) +
+          "\n唤醒代发：" + permission(wake_on_lan_.Snapshot(link).allowed) +
+          "\n麦克风输入：" + permission(microphone_.Snapshot(link).allowed) +
+          "\n游戏手柄：" + permission(gamepad_.Snapshot(link).allowed) +
+          "\n端口共享：" + std::to_string(forwarding) + " 条";
+      window->set_tool_access_summary(UiText(summary));
+      const auto remaining = tool_access_deadlines_.Remaining(link);
+      window->set_tool_access_limited(remaining.has_value());
+      window->set_tool_access_status(UiText(!remaining ? "未设置到期时间；终端断线后最多保留 60 秒供恢复" : *remaining == 0
+          ? "已暂停工具授权；解除暂停后仍需逐项重新授权"
+          : "将在 " + std::to_string((*remaining + 59) / 60) + " 分钟内撤销上述权限"));
+    }
     const int gamepad_selected = window->get_gamepad_selected();
     const bool gamepad_valid = gamepad_selected >= 0 && static_cast<size_t>(gamepad_selected) < links.size();
     const auto gamepad = gamepad_valid ? gamepad_.Snapshot(links[gamepad_selected]) : DesktopGamepad::Status{};

@@ -200,9 +200,13 @@ struct Session {
   std::unique_ptr<DesktopMicrophone> microphone;
   // Android is only a power controller. It never executes host power actions.
   DesktopPowerControl power{false, {}};
+  std::atomic<uint64_t> control_epoch{1};
   DesktopTcpForward tcp_forward;
   std::unique_ptr<DesktopGamepad> gamepad;
   DesktopTerminal terminal{std::make_unique<android_controller::NoTerminalProcesses>()};
+  DesktopTerminal::Link TerminalLink() const {
+    return {remote, "android-terminal-" + std::to_string(control_epoch.load()), false};
+  }
   DesktopTerminal::Send TerminalSend() {
     return [this](const auto& link, std::string_view bytes) {
       return link == TerminalLink() && ToolsReady() &&
@@ -213,6 +217,9 @@ struct Session {
     std::vector<DesktopTerminal::Link> links;
     if (ToolsReady()) links.push_back(TerminalLink());
     terminal.Tick(links, TerminalSend());
+  }
+  DesktopGamepad::Link GamepadLink() const {
+    return {remote, "android-gamepad-" + std::to_string(control_epoch.load()), false};
   }
   DesktopGamepad::Send GamepadControl() {
     return [this](const auto& link, std::string_view bytes) {
@@ -229,6 +236,9 @@ struct Session {
           MiniRtcSendDataFrame(controller, bytes.data(), bytes.size(), kGamepadStream) == 0;
     });
   }
+  DesktopTcpForward::Link TcpLink() const {
+    return {remote, "android-tcp-" + std::to_string(control_epoch.load()), false};
+  }
   bool ToolsReady() const {
     return controller && controller_ready && controller_connected && secure_control && !stopping;
   }
@@ -242,6 +252,9 @@ struct Session {
     std::vector<DesktopTcpForward::Link> links;
     if (ToolsReady()) links.push_back(TcpLink());
     tcp_forward.Tick(links, TcpSend());
+  }
+  DesktopPowerControl::Link PowerLink() const {
+    return {remote, "android-power-" + std::to_string(control_epoch.load()), false};
   }
   DesktopPowerControl::Send PowerControl() {
     return [this](const auto& link, std::string_view bytes) {
@@ -350,6 +363,31 @@ struct Session {
         state.status == file_transfer::Status::Cancelled ? "cancelled" : "failed";
     FileState(true, state.id, {{"name", sending_name}, {"total", state.total}, {"done", state.acknowledged},
         {"status", status}, {"paused", state.paused}, {"rate", state.bytes_per_second}});
+  }
+  bool PumpFiles() {
+    const auto epoch = control_epoch.load();
+    if (file_browser) file_browser->Connection(epoch, ToolsReady());
+    if (!ToolsReady()) return false;
+    ReportSendingFile();
+    if (file_browser) {
+      for (const auto& packet : file_browser->TakePackets(epoch)) {
+        if (control_epoch != epoch || !ToolsReady()) break;
+        const auto bytes = packet.dump();
+        MiniRtcSendReliableDataFrame(controller, bytes.data(), bytes.size(), kControlStream);
+      }
+      if (!files.Sending()) if (auto upload = file_browser->TakeUpload(epoch)) {
+        const auto name = std::filesystem::path(upload->path).filename().u8string();
+        sending_name.assign(name.begin(), name.end());
+        if (!files.Start(upload->path, sending_name, file_transfer::Session::Clock::now(), upload->id)) {
+          std::error_code ec; std::filesystem::remove(upload->path, ec);
+          Event(10, {{"name", sending_name}, {"progress", -1}, {"sending", true}, {"path", ""}});
+          FileState(true, upload->id, {{"name", sending_name}, {"status", "failed"}, {"total", 0}, {"done", 0}});
+        }
+      }
+    }
+    files.Pump();
+    ReportSendingFile();
+    return files.Sending();
   }
 
   void Event(int type, const char* data, size_t size) {
@@ -470,6 +508,11 @@ void SignalMessage(const char* data, size_t size, void* user) {
 }
 void Connection(MiniRtcConnectionStatus status, const char* wire, size_t length, void* user) {
   auto* ctx = static_cast<CallbackContext*>(user);
+  if (ctx->controller) {
+    const bool connected = status == MiniRtcConnectionConnected;
+    if (ctx->owner->controller_connected.exchange(connected) != connected)
+      ++ctx->owner->control_epoch;
+  }
   if (!ctx->controller && wire && length <= 128) {
     try { ctx->owner->screen_host.Connection(std::string(wire, length), status); } catch (...) { }
     return;
@@ -527,6 +570,14 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
     return;
   }
   if (name == kControlStream) {
+    if (size && size <= 65536 && data[0] == '{') {
+      auto message = json::parse(data, data + size, nullptr, false);
+      if (message.is_object() && message.value("type", json{}) == "file_browser") {
+        if (ctx->owner->file_browser && ctx->owner->ToolsReady())
+          ctx->owner->file_browser->Receive(ctx->owner->control_epoch.load(), std::move(message));
+        return;
+      }
+    }
     if (DesktopGamepad::IsFrame(data, size)) {
       if (ctx->owner->gamepad && ctx->owner->controller_connected && ctx->owner->secure_control)
         ctx->owner->gamepad->Receive(ctx->owner->GamepadLink(), data, size);
@@ -836,11 +887,120 @@ jbyteArray TerminalBytes(JNIEnv* env, std::string_view text) {
   if (result) env->SetByteArrayRegion(result, 0, text.size(), reinterpret_cast<const jbyte*>(text.data()));
   return result;
 }
+extern "C" JNIEXPORT jbyteArray JNICALL JNI_METHOD(nTerminalTick)(JNIEnv* env, jclass,
+    jlong handle, jlong selected, jlong revision) {
+  auto* s = From(handle);
+  if (!s) return nullptr;
+  s->TickTerminal();
+  const auto epoch = s->control_epoch.load();
+  return TerminalBytes(env, android_controller::TerminalSnapshot(s->terminal,
+      {s->remote, "android-terminal-" + std::to_string(epoch), false}, epoch,
+      std::max(jlong(0), selected), std::max(jlong(0), revision)).dump(-1, ' ', false, json::error_handler_t::replace));
+}
+extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nTerminalOperation)(JNIEnv* env, jclass,
+    jlong handle, jlong epoch, jint operation, jlong tab, jint a, jint b, jbyteArray value) {
+  auto* s = From(handle);
+  if (!s || epoch <= 0 || tab < 0 || s->control_epoch.load() != static_cast<uint64_t>(epoch) || !s->ToolsReady()) return 0;
+  const auto size = value ? env->GetArrayLength(value) : 0;
+  if (size > 8000) return 0;
+  std::string text(size, '\0');
+  if (size) env->GetByteArrayRegion(value, 0, size, reinterpret_cast<jbyte*>(text.data()));
+  if (env->ExceptionCheck()) return 0;
+  return android_controller::TerminalOperation(s->terminal, s->TerminalLink(), operation, tab, a, b, text, s->TerminalSend());
+}
+extern "C" JNIEXPORT jbyteArray JNICALL JNI_METHOD(nTerminalHistory)(JNIEnv* env, jclass,
+    jlong handle, jlong epoch, jlong tab) {
+  auto* s = From(handle);
+  if (!s || epoch <= 0 || tab <= 0 || s->control_epoch.load() != static_cast<uint64_t>(epoch)) return nullptr;
+  auto* screen = s->terminal.Screen(tab);
+  if (!screen) return nullptr;
+  auto text = screen->Text(true);
+  if (text.size() > 1024 * 1024) {
+    size_t start = text.size() - 1024 * 1024;
+    while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xc0) == 0x80) ++start;
+    text.erase(0, start);
+  }
+  return TerminalBytes(env, text);
+}
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nGamepadTick)(JNIEnv* env, jclass, jlong handle) {
+  auto* s = From(handle);
+  if (!s || !s->gamepad) return env->NewStringUTF("{}");
+  s->TickGamepad();
+  const auto epoch = s->control_epoch.load();
+  const auto status = s->gamepad->Snapshot({s->remote, "android-gamepad-" + std::to_string(epoch), false});
+  const auto report = json{{"known", status.known}, {"available", status.available},
+      {"allowed", status.allowed}, {"waiting", status.waiting}, {"sending", status.sending},
+      {"starting", status.starting}, {"error", status.error}, {"epoch", epoch}}.dump();
+  return env->NewStringUTF(report.c_str());
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nGamepadStart)(JNIEnv*, jclass,
+    jlong handle, jint device, jlong epoch) {
+  auto* s = From(handle);
+  if (!s || !s->gamepad || device < 0 || epoch <= 0 || s->control_epoch.load() != static_cast<uint64_t>(epoch) || !s->ToolsReady()) return false;
+  return s->gamepad->Start({s->remote, "android-gamepad-" + std::to_string(epoch), false}, device, s->GamepadControl());
+}
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nGamepadStop)(JNIEnv*, jclass, jlong handle) {
   auto* s = From(handle);
   if (!s || !s->gamepad) return;
   const auto status = s->gamepad->Snapshot(s->GamepadLink());
   if (status.sending || status.starting) s->gamepad->Stop(s->GamepadLink(), s->GamepadControl());
+}
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nTcpTick)(JNIEnv* env, jclass, jlong handle) {
+  auto* s = From(handle);
+  if (!s) return env->NewStringUTF("{}");
+  s->TickTcp();
+  const auto epoch = s->control_epoch.load();
+  auto rules = json::array();
+  for (const auto& rule : s->tcp_forward.Rules())
+    rules.push_back({{"id", rule.id}, {"local", rule.local}, {"service", rule.service},
+                     {"streams", rule.streams}, {"status", rule.status}});
+  const auto report = json{{"ready", s->ToolsReady() && epoch == s->control_epoch.load()}, {"epoch", epoch},
+                            {"rules", rules}}.dump();
+  return env->NewStringUTF(report.c_str());
+}
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nTcpAdd)(JNIEnv* env, jclass,
+    jlong handle, jint local, jint service, jlong epoch) {
+  auto* s = From(handle);
+  if (!s || epoch <= 0 || s->control_epoch.load() != static_cast<uint64_t>(epoch) || !s->ToolsReady())
+    return env->NewStringUTF("unavailable");
+  if (local < 1 || local > 65535 || service < 1 || service > 65535)
+    return env->NewStringUTF("invalid_port");
+  s->TickTcp();
+  const DesktopTcpForward::Link link{s->remote, "android-tcp-" + std::to_string(epoch), false};
+  const auto error = s->tcp_forward.Add(link, static_cast<uint16_t>(local),
+                                        static_cast<uint16_t>(service));
+  return env->NewStringUTF(error.empty() ? "" : error == "端口已配置" ? "duplicate" :
+      error == "转发规则已满" ? "limit" : "listen_failed");
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nTcpRemove)(JNIEnv*, jclass,
+    jlong handle, jint id, jlong epoch) {
+  auto* s = From(handle);
+  if (!s || epoch <= 0 || s->control_epoch.load() != static_cast<uint64_t>(epoch)) return false;
+  // Removing a local listener must still work if encryption readiness was lost.
+  s->tcp_forward.Remove(id, s->TcpSend());
+  return true;
+}
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nPowerTick)(JNIEnv* env, jclass, jlong handle) {
+  auto* s = reinterpret_cast<Session*>(handle);
+  if (!s) return nullptr;
+  s->TickPower();
+  const auto epoch = s->control_epoch.load();
+  const DesktopPowerControl::Link link{s->remote, "android-power-" + std::to_string(epoch), false};
+  const auto status = s->power.Snapshot(link);
+  const auto value = json{{"known", status.known}, {"supported", status.supported},
+      {"allowed", status.allowed}, {"waiting", status.waiting}, {"state", status.state},
+      {"action", status.action}, {"remaining", status.remaining_seconds},
+      {"error", status.error}, {"epoch", epoch}}.dump();
+  return env->NewStringUTF(value.c_str());
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPowerRequest)(JNIEnv* env, jclass,
+    jlong handle, jstring action, jint delay, jlong epoch) {
+  auto* s = reinterpret_cast<Session*>(handle);
+  if (!s || !action || delay < 0 || delay > 86400 || epoch <= 0 ||
+      s->control_epoch.load() != static_cast<uint64_t>(epoch) || !s->controller ||
+      !s->controller_ready || !s->controller_connected || !s->secure_control || s->stopping) return false;
+  const DesktopPowerControl::Link link{s->remote, "android-power-" + std::to_string(epoch), false};
+  return s->power.Request(link, String(env, action), static_cast<unsigned>(delay), s->PowerControl());
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nMicrophoneTick)(JNIEnv* env, jclass, jlong handle) {
   auto* s = From(handle);
@@ -989,7 +1149,7 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nFileDirectory)(JNIEnv* env, jclass
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nSendFile)(JNIEnv* env, jclass, jlong handle, jstring path,
     jbyteArray name, jbyteArray destination, jlong epoch) {
   auto* s = From(handle);
-  if (!s || !s->controller || s->stopping || !name) return false;
+  if (!s || !s->ToolsReady() || s->control_epoch != uint64_t(epoch) || !name || s->files.Sending()) return false;
   const auto size = env->GetArrayLength(name);
   if (!size || size > UINT16_MAX) return false;
   std::string label(size, '\0');
@@ -1009,6 +1169,56 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPumpFiles)(JNIEnv*, jclass, jl
   if (!s || s->stopping) return false;
   return s->PumpFiles();
 }
+extern "C" JNIEXPORT jbyteArray JNICALL JNI_METHOD(nFileBrowserTick)(JNIEnv* env, jclass, jlong handle, jlong revision) {
+  auto* s = From(handle); if (!s || !s->file_browser || s->stopping) return nullptr;
+  const auto epoch = s->control_epoch.load();
+  s->file_browser->Connection(epoch, s->ToolsReady());
+  json value{{"epoch", epoch}, {"ready", s->ToolsReady()}, {"events", s->file_browser->TakeEvents(epoch)}};
+  value["flow_supported"] = s->file_browser->SupportsFlow();
+  {
+    std::lock_guard lock(s->file_state_mutex);
+    value["revision"] = s->file_revision;
+    if (uint64_t(revision) != s->file_revision) {
+      value["transfers"] = json::array();
+      for (const auto& [_, state] : s->file_states) value["transfers"].push_back(state);
+    }
+  }
+  const auto bytes = value.dump(-1, ' ', false, json::error_handler_t::replace);
+  auto result = env->NewByteArray(bytes.size());
+  if (result) env->SetByteArrayRegion(result, 0, bytes.size(), reinterpret_cast<const jbyte*>(bytes.data()));
+  return result;
+}
+extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nFileBrowserOperation)(JNIEnv* env, jclass, jlong handle,
+    jlong epoch, jbyteArray input) {
+  auto* s = From(handle);
+  if (!s || !s->ToolsReady() || s->control_epoch != uint64_t(epoch) || !s->file_browser || !input) return 0;
+  const auto count = env->GetArrayLength(input); if (!count || count > 16384) return 0;
+  std::string bytes(count, '\0'); env->GetByteArrayRegion(input, 0, count, reinterpret_cast<jbyte*>(bytes.data()));
+  if (env->ExceptionCheck()) return 0;
+  try {
+    const auto request = json::parse(bytes);
+    const auto op = request.at("op").get<std::string>();
+    if (op == "list") return s->file_browser->List(epoch, request.at("path").get<std::string>());
+    if (op == "mkdir" || op == "rename" || op == "trash")
+      return s->file_browser->Mutate(epoch, op, request.at("path").get<std::string>(), request.value("name", ""));
+    if (op == "download") return s->file_browser->Download(epoch, request.at("path").get<std::string>());
+    const auto id = request.at("id").get<uint64_t>(); if (!id || id > UINT32_MAX) return 0;
+    const bool sending = request.at("sending").get<bool>();
+    const auto state = s->files.Snapshot();
+    if (sending && (state.id != id || state.status != file_transfer::Status::Sending)) return 0;
+    if (op == "cancel") {
+      if (sending) return s->files.CancelSend();
+      s->files.CancelReceive(id); s->file_browser->CancelDownload(epoch, id); return 1;
+    }
+    if (op == "flow") {
+      const bool paused = request.at("paused").get<bool>();
+      const auto rate = request.at("rate").get<uint64_t>();
+      if (rate > file_transfer::kMaximumFileRate || (rate && rate < 16384)) return 0;
+      if (sending) return s->files.SetFlow(paused, rate);
+      s->file_browser->ControlDownload(epoch, id, paused, rate); return 1;
+    }
+  } catch (...) { }
+  return 0;
 }
 extern "C" JNIEXPORT jbyteArray JNICALL JNI_METHOD(nEnrollmentQr)(
     JNIEnv* env, jclass, jbyteArray label, jstring secret) {

@@ -373,6 +373,13 @@ function setup_targets()
         add_files("apps/desktop/tests/wake_on_lan_test.cpp",
             "apps/desktop/src/gui/runtime/desktop_wake_on_lan.cpp")
 
+    target("tool_access_deadlines_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/tool_access_deadlines_test.cpp")
+
     target("tcp_forward_target_test")
         set_kind("binary")
         set_default(false)

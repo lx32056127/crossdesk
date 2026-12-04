@@ -85,7 +85,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private String signalingServer="", localIdentity="", signalError="";
     private int signalState=-1;
-    private boolean foreground;
+    private boolean foreground, activityResumed;
     private boolean pictureInPictureUi;
     private boolean enteredPictureInPicture;
     private BackgroundSession backgroundSession;
@@ -621,6 +621,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void videoSettings(int field,int value){RemoteVideoSettings.Values old=MainActivity.this.videoSettings.selection;updateVideoSettings(field==2?loadVideoProfile(value):new RemoteVideoSettings.Values(field==0?value:old.quality,field==1?value:old.frameRate,old.preference,field==3?value:old.bitrateMbps));}
         });controls.setHostPlatform(hostPlatform);controls.setRelative(preferences.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.attachGamePad(session,video);
+        session.setMicrophoneForeground(activityResumed&&!isInPictureInPictureMode());
+        session.setGamepadForeground(activityResumed&&!isInPictureInPictureMode());
         session.setGamepadFocused(hasWindowFocus());
         session.setGamepadMenuOpen(false);
         microphoneChanged();
@@ -636,6 +638,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void confirmDisconnect(){disconnectDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("断开远程连接？")).setMessage(L10n.tr("断开后将返回首页")).setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("断开连接"),(d,w)->end("")).show();}
     private void end(String reason){
+        closeRemoteToolDialogs();
         dismissPrivacyUnlockDialog();
         remoteOrientation.end();
         if(backgroundSession!=null){BackgroundSession retained=backgroundSession;backgroundSession=null;retained.detach(this);retained.finish(reason);}
@@ -1026,15 +1029,70 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void powerChanged() {
         if (powerDialog != null) powerDialog.refresh();
     }
+    private void openPowerDialog() {
+        if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
+        closeRemoteToolDialogs();
+        powerDialog = new RemotePowerDialog(this, ui, session, connectedRemote);
+    }
+    private void closeRemoteToolDialogs() {
+        if (filesDialog != null) { filesDialog.close(); filesDialog = null; }
+        if (fileTransfersDialog != null) { fileTransfersDialog.close(); fileTransfersDialog = null; }
+        if (powerDialog != null) { powerDialog.close(); powerDialog = null; }
+        closeTcpForwardDialog();
+        if (gamepadDialog != null) { gamepadDialog.close(); gamepadDialog = null; }
+        if (terminalDialog != null) { terminalDialog.close(); terminalDialog = null; }
+    }
     @Override public void terminalChanged() { if (terminalDialog != null) terminalDialog.refresh(); }
+    @Override public void filesChanged() {
+        if (filesDialog != null) filesDialog.refresh();
+        if (fileTransfersDialog != null) fileTransfersDialog.refresh();
+        if (session != null && ready && activityResumed && !isInPictureInPictureMode() && documentSession == null &&
+            (filesDialog == null || !filesDialog.showing()) && (fileTransfersDialog == null || !fileTransfersDialog.showing()) &&
+            powerDialog == null && terminalDialog == null && tcpForwardDialog == null && gamepadDialog == null &&
+            session.files().shouldShowProgress() && !session.files().shouldAutoHide(android.os.SystemClock.elapsedRealtime())) openFileTransfers(true);
+    }
+    private void openFilesDialog() {
+        if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
+        closeRemoteToolDialogs();
+        filesDialog = new RemoteFilesDialog(this, ui, session, connectedRemote, this::chooseFile, () -> openFileTransfers(false));
+    }
+    private void openFileTransfers(boolean automatic) {
+        if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
+        closeRemoteToolDialogs();
+        fileTransfersDialog = new RemoteFileTransfersDialog(this, ui, session, this::saveReceivedFile, automatic);
+    }
+    private void openTerminalDialog() {
+        if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
+        closeRemoteToolDialogs();
+        terminalDialog = new RemoteTerminalDialog(this, ui, session, connectedRemote);
+    }
     @Override public void gamepadChanged() {
         if (gamepadDialog != null) gamepadDialog.refresh();
+    }
+    private void openGamepadDialog() {
+        if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
+        closeRemoteToolDialogs();
+        gamepadDialog = new RemoteGamepadDialog(this, ui, session, connectedRemote);
     }
     @Override public void tcpForwardChanged() {
         if (tcpForwardDialog != null) tcpForwardDialog.refresh();
     }
+    private void openTcpForwardDialog() {
+        if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
+        closeRemoteToolDialogs();
+        tcpForwardDialog = new RemoteTcpForwardDialog(this, ui, session, connectedRemote);
+    }
     private void closeTcpForwardDialog() {
         if (tcpForwardDialog != null) { tcpForwardDialog.close(); tcpForwardDialog = null; }
+    }
+    private void toggleMicrophone() {
+        if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
+        if (!session.microphone().active() && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 44);
+            return;
+        }
+        session.toggleMicrophone();
     }
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
@@ -1329,6 +1387,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void clipboard(String value){remoteClipboard=value;}
     @Override public void statistics(RemoteNetworkStatistics.Snapshot value){if(controls!=null)controls.statistics(value);if(value.fps>0)capturePreviewIfNeeded();}
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (ready && session != null && activityResumed && !pictureInPictureUi &&
+                privacyUnlockDialog == null && hasWindowFocus() && session.gamepadKey(event)) return true;
         // A disabled or unselected controller must not become remote arrow keys.
         if (GamepadInput.supported(event.getDevice())) return super.dispatchKeyEvent(event);
         int keyCode = event.getKeyCode();
@@ -1360,6 +1420,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         return true;
     }
 
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (ready && session != null && activityResumed && !pictureInPictureUi &&
+                privacyUnlockDialog == null && hasWindowFocus() && session.gamepadMotion(event)) return true;
+        return super.dispatchGenericMotionEvent(event);
+    }
     private void releaseKeys() {
         if (session != null) {
             for (int code : new HashSet<>(pressed.values())) session.key(code, false);
@@ -1478,7 +1543,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void setPictureInPictureUi(boolean value){
         if (value && session != null) { session.setMicrophoneForeground(false); session.setGamepadForeground(false); }
         pictureInPictureUi=value;
-        if(value){releaseKeys();hideKeyboard();pageHost.finish();if(disconnectDialog!=null)disconnectDialog.dismiss();if(remoteUpdateDialog!=null)remoteUpdateDialog.dismiss();}
+        if(value){closeRemoteToolDialogs();releaseKeys();hideKeyboard();pageHost.finish();if(disconnectDialog!=null)disconnectDialog.dismiss();if(remoteUpdateDialog!=null)remoteUpdateDialog.dismiss();}
         if(controls!=null)controls.setPictureInPicture(value);
         if(video!=null)video.setPictureInPicture(value);
         if(safeArea!=null)safeArea.requestApplyInsets();
@@ -1498,9 +1563,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         super.onPictureInPictureUiStateChanged(state);
         if(android.os.Build.VERSION.SDK_INT>=35&&state.isTransitioningToPip())setPictureInPictureUi(true);
     }
-    @Override protected void onResume(){super.onResume();verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
+    @Override protected void onResume(){super.onResume();activityResumed=true;verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());if(session!=null){session.setMicrophoneForeground(!isInPictureInPictureMode());session.setGamepadForeground(!isInPictureInPictureMode());}microphoneChanged();updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
     // onStart marks a new visit; focus/resume callbacks must not reopen a refused notice.
-    @Override protected void onPause(){releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
+    @Override protected void onPause(){activityResumed=false;closeRemoteToolDialogs();if(session!=null){session.setMicrophoneForeground(false);session.setGamepadForeground(false);}releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
     @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();appUpdates.setEnabled(preferences.getBoolean("networkConsent",false));if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);ensureSignaling();showConnectionMessage();}
     @Override protected void onStop(){dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         if(connectionDialog!=null)connectionDialog.dismiss();

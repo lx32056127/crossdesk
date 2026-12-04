@@ -548,6 +548,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         suspendPresenceMonitoring()
     }
 
+    func applicationWillResignActive() {
+        gamepadForegroundFocused = false
+        updateGamepadFocus()
     }
 
     func showPrivacyNotice() {

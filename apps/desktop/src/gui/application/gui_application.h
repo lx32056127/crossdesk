@@ -21,6 +21,7 @@
 #include "rendering/video_geometry.h"
 #include "runtime/cursor_state_provider.h"
 #include "runtime/gui_runtime.h"
+#include "runtime/tool_access_deadlines.h"
 
 namespace crossdesk {
 
@@ -78,6 +79,8 @@ private:
   void ExportDiagnosticLogs();
   void PollDiagnosticExport();
   void TickTcpForward();
+  void RevokeSensitiveTools(const DesktopTcpForward::Link& link);
+  ToolAccessDeadlines tool_access_deadlines_;
   void ShareLocalCursorState();
   bool RequestPasswordChange(const std::string &password);
   void HandlePasswordChangeResult();

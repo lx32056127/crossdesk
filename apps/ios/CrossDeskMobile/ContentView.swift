@@ -107,6 +107,8 @@ struct ContentView: View {
                 session.applicationDidBecomeActive()
             } else if phase == .background {
                 session.applicationDidEnterBackground()
+            } else if phase == .inactive {
+                session.applicationWillResignActive()
             }
         }
     }
