@@ -20,6 +20,7 @@ final class SessionControls extends FrameLayout {
         default void togglePrivacy() { }
         default void microphone() { }
         default void power() { }
+        default void tcpForward() { }
         default void gamepad() { }
         default void terminal() { }
         default void files() { }

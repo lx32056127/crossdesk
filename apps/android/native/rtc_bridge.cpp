@@ -15,6 +15,7 @@
 #include "runtime/enrollment_qr.h"
 #include "runtime/desktop_microphone.h"
 #include "runtime/desktop_power_control.h"
+#include "runtime/desktop_tcp_forward.h"
 #include "runtime/desktop_gamepad.h"
 #include "terminal_controller.h"
 #include <array>
@@ -199,6 +200,7 @@ struct Session {
   std::unique_ptr<DesktopMicrophone> microphone;
   // Android is only a power controller. It never executes host power actions.
   DesktopPowerControl power{false, {}};
+  DesktopTcpForward tcp_forward;
   std::unique_ptr<DesktopGamepad> gamepad;
   DesktopTerminal terminal{std::make_unique<android_controller::NoTerminalProcesses>()};
   DesktopTerminal::Send TerminalSend() {
@@ -229,6 +231,17 @@ struct Session {
   }
   bool ToolsReady() const {
     return controller && controller_ready && controller_connected && secure_control && !stopping;
+  }
+  DesktopTcpForward::Send TcpSend() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == TcpLink() && ToolsReady() &&
+          MiniRtcSendReliableDataFrame(controller, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
+  void TickTcp() {
+    std::vector<DesktopTcpForward::Link> links;
+    if (ToolsReady()) links.push_back(TcpLink());
+    tcp_forward.Tick(links, TcpSend());
   }
   DesktopPowerControl::Send PowerControl() {
     return [this](const auto& link, std::string_view bytes) {
@@ -517,6 +530,11 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
     if (DesktopGamepad::IsFrame(data, size)) {
       if (ctx->owner->gamepad && ctx->owner->controller_connected && ctx->owner->secure_control)
         ctx->owner->gamepad->Receive(ctx->owner->GamepadLink(), data, size);
+      return;
+    }
+    if (DesktopTcpForward::IsFrame(data, size)) {
+      if (ctx->owner->controller_connected && ctx->owner->secure_control)
+        ctx->owner->tcp_forward.Receive(ctx->owner->TcpLink(), data, size);
       return;
     }
     if (DesktopPowerControl::IsFrame(data, size)) {

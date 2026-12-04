@@ -128,6 +128,7 @@ typedef struct {
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceivePowerStatus:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveMicrophoneStatus:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveGamepadStatus:(NSData *)message;
+- (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveTcpForwardStatus:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveTerminalStatus:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveTerminalHistory:(NSData *)text
             tab:(uint64_t)tab epoch:(uint64_t)epoch;
@@ -203,6 +204,11 @@ typedef struct {
                      signalPort:(NSInteger)signalPort;
 - (void)requestPowerAction:(NSString *)action delaySeconds:(NSInteger)delay epoch:(uint64_t)epoch
     NS_SWIFT_NAME(requestPower(action:delaySeconds:epoch:));
+- (void)setToolsForegroundActive:(BOOL)active;
+- (void)startTcpForwardLocalPort:(NSInteger)local servicePort:(NSInteger)service epoch:(uint64_t)epoch
+    NS_SWIFT_NAME(startTcpForward(localPort:servicePort:epoch:));
+- (void)stopTcpForwardRule:(NSInteger)rule epoch:(uint64_t)epoch
+    NS_SWIFT_NAME(stopTcpForward(rule:epoch:));
 - (void)setTerminalVisible:(BOOL)visible selectedTab:(uint64_t)tab
     NS_SWIFT_NAME(setTerminal(visible:selectedTab:));
 - (void)terminalOperation:(NSInteger)operation tab:(uint64_t)tab a:(NSInteger)a b:(NSInteger)b

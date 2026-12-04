@@ -288,6 +288,7 @@ bool GuiRuntime::SendTerminalFrame(const DesktopTcpForward::Link& link, std::str
   const auto wire = remote->peer_events_->WireId(link.peer);
   return PeerSendReliableDataFrameToPeer(remote->peer_, data.data(), data.size(), kTerminalStream, wire.data(), wire.size()) == 0;
 }
+
 bool GuiRuntime::SendGamepadInput(const DesktopTcpForward::Link& link, std::string_view data) {
   if (link.host || TcpLink(link.peer, false) != link) return false;
   const auto remote = FindRemoteSession(link.peer);
@@ -299,6 +300,7 @@ bool GuiRuntime::SendGamepadInput(const DesktopTcpForward::Link& link, std::stri
   return MiniRtcSendDataFrameToPeer(remote->peer_, data.data(), data.size(), kGamepadStream,
       wire.data(), wire.size()) == 0;
 }
+
 bool GuiRuntime::SendMicrophoneAudio(const DesktopTcpForward::Link& link, std::string_view pcm) {
   if (link.host || pcm.size() != 960 || TcpLink(link.peer, false) != link) return false;
   const auto remote = FindRemoteSession(link.peer);

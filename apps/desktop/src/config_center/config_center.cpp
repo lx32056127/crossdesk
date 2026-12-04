@@ -280,6 +280,11 @@ int ConfigCenter::Load() {
     if (profiles.is_object()) for (const auto& [device, value] : profiles.items())
       if (!device.empty() && value.is_object()) video_profiles_.emplace(device, VideoProfiles::Read(value));
   }
+  {
+    std::lock_guard lock(tcp_presets_mutex_);
+    tcp_presets_ = ReadTcpForwardPresets(nlohmann::json::parse(
+        ini_->GetValue(section_, "tcp_forward_presets", "[]"), nullptr, false));
+  }
   portable_service_prompt_suppressed_ =
       ini_->GetBoolValue(section_, "portable_service_prompt_suppressed",
                         portable_service_prompt_suppressed_);
@@ -891,6 +896,11 @@ int ConfigCenter::RememberVideoBitrate(const std::string& device, int mode, int 
   return 0;
 }
 
+std::vector<TcpForwardPreset> ConfigCenter::GetTcpForwardPresets() const {
+  std::lock_guard lock(tcp_presets_mutex_);
+  return tcp_presets_;
+}
+
 std::vector<wake_on_lan::Target> ConfigCenter::GetWakeTargets() const {
   std::lock_guard lock(wake_targets_mutex_); return wake_targets_;
 }
@@ -907,6 +917,14 @@ int ConfigCenter::SetWakeTargets(const std::vector<wake_on_lan::Target>& targets
   if (StoreValues({{"wake_targets", value.dump()}}) != 0) return -1;
   wake_targets_ = std::move(normalized); return 0;
 }
+int ConfigCenter::SetTcpForwardPresets(const std::vector<TcpForwardPreset>& presets) {
+  if (presets.size() > 32 || !std::all_of(presets.begin(), presets.end(), ValidTcpForwardPreset)) return -1;
+  std::lock_guard lock(tcp_presets_mutex_);
+  if (StoreValues({{"tcp_forward_presets", TcpForwardPresetsJson(presets).dump()}}) != 0) return -1;
+  tcp_presets_ = presets;
+  return 0;
+}
+
 int ConfigCenter::SetPortableServicePromptSuppressed(bool suppressed) {
   portable_service_prompt_suppressed_ = suppressed;
   ini_->SetBoolValue(section_, "portable_service_prompt_suppressed",

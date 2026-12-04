@@ -97,6 +97,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private Dialog passwordDialog, progressDialog, privacyDialog;
     private AlertDialog disconnectDialog;
     private RemotePowerDialog powerDialog;
+    private RemoteTcpForwardDialog tcpForwardDialog;
     private RemoteGamepadDialog gamepadDialog;
     private RemoteTerminalDialog terminalDialog;
     private RemoteFilesDialog filesDialog;
@@ -605,6 +606,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
             public void microphone(){toggleMicrophone();}
             public void power(){openPowerDialog();}
+            public void tcpForward(){openTcpForwardDialog();}
             public void gamepad(){openGamepadDialog();}
             public void terminal(){openTerminalDialog();}
             public void files(){openFilesDialog();}
@@ -1027,6 +1029,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void terminalChanged() { if (terminalDialog != null) terminalDialog.refresh(); }
     @Override public void gamepadChanged() {
         if (gamepadDialog != null) gamepadDialog.refresh();
+    }
+    @Override public void tcpForwardChanged() {
+        if (tcpForwardDialog != null) tcpForwardDialog.refresh();
+    }
+    private void closeTcpForwardDialog() {
+        if (tcpForwardDialog != null) { tcpForwardDialog.close(); tcpForwardDialog = null; }
     }
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);

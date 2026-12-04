@@ -1152,6 +1152,7 @@ struct GuiApplication::SlintUi {
   bool terminal_history = false;
   std::vector<std::string> tcp_rows;
   std::vector<int> tcp_rule_ids;
+  std::vector<TcpForwardPreset> tcp_presets;
   std::vector<MicrophoneDevices::Device> mic_inputs, mic_outputs;
   std::vector<GamepadDevices::Device> gamepad_inputs;
   std::chrono::steady_clock::time_point gallery_network_synced{};
@@ -2058,7 +2059,66 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       main->set_power_error("操作未发送，请确认授权和连接状态后重试");
     TickTcpForward();
   });
-  main->on_tcp_add([this,main](int index, slint::SharedString local, slint::SharedString service) {
+  main->on_tcp_store([this, main] {
+    auto presets = config_center_->GetTcpForwardPresets();
+    const int editing = main->get_tcp_edit_preset(), selected = main->get_tcp_selected();
+    const bool existing = editing >= 0 && size_t(editing) < presets.size();
+    TcpForwardPreset preset;
+    if (selected >= 0 && size_t(selected) < ui_->tcp_peers.size()) {
+      preset.peer = ui_->tcp_peers[selected].peer; preset.host = ui_->tcp_peers[selected].host;
+    } else if (existing) { preset.peer = presets[editing].peer; preset.host = presets[editing].host; }
+    else { main->set_tcp_error("请选择设备，或载入已有规则后编辑"); return; }
+    const auto port = [](slint::SharedString value) -> uint16_t {
+      unsigned result = 0;
+      const auto parsed = std::from_chars(value.data(), value.data() + value.size(), result);
+      return parsed.ec == std::errc{} && parsed.ptr == value.data() + value.size() && result <= 65535 ? result : 0;
+    };
+    preset.local = preset.host ? 0 : port(main->get_tcp_local());
+    preset.service = port(main->get_tcp_service());
+    preset.target = preset.host ? std::string(main->get_tcp_target()) : "127.0.0.1";
+    if (!ValidTcpForwardPreset(preset) || !DesktopTcpForward::IsValidTarget(preset.target)) {
+      main->set_tcp_error("请输入有效端口及目标主机"); return;
+    }
+    int index = editing;
+    if (existing) presets[editing] = preset;
+    else {
+      const auto found = std::find(presets.begin(), presets.end(), preset);
+      if (found != presets.end()) index = int(found - presets.begin());
+      else { index = int(presets.size()); presets.push_back(preset); }
+    }
+    if (config_center_->SetTcpForwardPresets(presets) != 0) {
+      main->set_tcp_error("规则保存失败，请检查配置目录权限；最多保存 32 项"); return;
+    }
+    main->set_tcp_edit_preset(index); main->set_tcp_draft_host(preset.host); main->set_tcp_draft_peer(UiText(preset.peer));
+    main->set_tcp_error(""); TickTcpForward();
+  });
+  main->on_tcp_load([this, main](int index) {
+    const auto presets = config_center_->GetTcpForwardPresets();
+    if (index < 0 || size_t(index) >= presets.size()) return;
+    const auto& preset = presets[index];
+    int selected = -1;
+    for (size_t i = 0; i < ui_->tcp_peers.size(); ++i)
+      if (ui_->tcp_peers[i].peer == preset.peer && ui_->tcp_peers[i].host == preset.host) { selected = int(i); break; }
+    main->set_tcp_selected(selected); main->set_tcp_edit_preset(index);
+    main->set_tcp_draft_host(preset.host); main->set_tcp_draft_peer(UiText(preset.peer));
+    main->set_tcp_target(UiText(preset.target));
+    main->set_tcp_local(UiText(preset.local ? std::to_string(preset.local) : ""));
+    main->set_tcp_service(UiText(std::to_string(preset.service)));
+    main->set_tcp_error("");
+  });
+  main->on_tcp_delete([this, main](int index) {
+    auto presets = config_center_->GetTcpForwardPresets();
+    if (index < 0 || size_t(index) >= presets.size()) return;
+    presets.erase(presets.begin() + index);
+    if (config_center_->SetTcpForwardPresets(presets) != 0) { main->set_tcp_error("删除规则失败，请检查配置目录权限"); return; }
+    for (auto window : {ui_->main, ui_->wall}) {
+      const int editing = window->get_tcp_edit_preset();
+      if (editing == index) { window->set_tcp_edit_preset(-1); window->set_tcp_draft_peer(""); }
+      else if (editing > index) window->set_tcp_edit_preset(editing - 1);
+    }
+    main->set_tcp_error(""); TickTcpForward();
+  });
+  main->on_tcp_add([this,main](int index, slint::SharedString local, slint::SharedString service, slint::SharedString target) {
     const auto& peers = ui_->tcp_peers;
     if (index < 0 || static_cast<size_t>(index) >= peers.size() ||
         TcpLink(peers[index].peer, peers[index].host) != peers[index]) {
@@ -2071,7 +2131,9 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       const auto result = std::from_chars(text, end, port);
       return result.ec == std::errc{} && result.ptr == end && port <= 65535 ? port : 0;
     };
-    main->set_tcp_error(UiText(tcp_forward_.Add(peers[index], parse(local.data()), parse(service.data()))));
+    if (!tool_access_deadlines_.CanGrant(peers[index])) { main->set_tcp_error("此会话的工具授权已暂停，请在敏感工具权限中解除暂停"); return; }
+    main->set_tcp_error(UiText(tcp_forward_.Add(peers[index], parse(local.data()), parse(service.data()),
+        peers[index].host ? std::string(target) : "127.0.0.1")));
     TickTcpForward();
   });
   main->on_tcp_stop([this](int index) {
@@ -6781,8 +6843,19 @@ void GuiApplication::SyncTerminalWindow() {
   }
 }
 
+void GuiApplication::RevokeSensitiveTools(const DesktopTcpForward::Link& link) {
+  if (!link.host) return;
+  power_control_.Grant(link, false);
+  wake_on_lan_.Grant(link, false, {});
+  microphone_.Grant(link, false, 0);
+  gamepad_.Grant(link, false);
+  terminal_.Grant(link, false);
+  for (const auto& rule : tcp_forward_.Rules()) if (rule.link == link)
+    tcp_forward_.Remove(rule.id, [this](const auto& peer, auto bytes) { return SendTcpFrame(peer, bytes); });
+  LOG_INFO("Revoked sensitive tools for connection {}", link.peer);
+}
+
 void GuiApplication::TickTcpForward() {
-  if (!ui_->main->get_tcp_open() && tcp_forward_.Rules().empty()) return;
   std::vector<DesktopTcpForward::Link> links;
   std::vector<std::string> targets;
   {
@@ -6797,7 +6870,15 @@ void GuiApplication::TickTcpForward() {
     return std::tie(a.host,a.peer) < std::tie(b.host,b.peer);
   });
   tcp_forward_.Tick(links, [this](const auto& link, auto data) { return SendTcpFrame(link,data); });
-  auto window = ui_->main;
+  power_control_.Tick(links, [this](const auto& link, auto data) { return SendTcpFrame(link,data); });
+  wake_on_lan_.Tick(links, [this](const auto& link, auto data) { return SendTcpFrame(link,data); });
+  microphone_.Tick(links,
+      [this](const auto& link, auto data) { return SendTcpFrame(link, data); },
+      [this](const auto& link, auto data) { return SendMicrophoneAudio(link, data); });
+  gamepad_.Tick(links,
+      [this](const auto& link, auto data) { return SendTcpFrame(link, data); },
+      [this](const auto& link, auto data) { return SendGamepadInput(link, data); });
+  terminal_.Tick(links, [this](const auto& link, auto data) { return SendTerminalFrame(link, data); });
   if (ui_->tcp_peers != links) {
     std::vector<slint::SharedString> peers;
     std::vector<slint::SharedString> power_peers;
@@ -6807,9 +6888,24 @@ void GuiApplication::TickTcpForward() {
       hosting.push_back(link.host);
       power_peers.push_back(UiText(link.peer + (link.host ? " · 控制端" : " · 被控端")));
     }
-    window->set_tcp_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(peers));
-    window->set_tcp_hosting(std::make_shared<slint::VectorModel<bool>>(hosting));
-    window->set_tcp_selected(0);
+    for (auto window : {ui_->main, ui_->wall}) {
+      const int old = window->get_tcp_selected();
+      const auto previous = old >= 0 && size_t(old) < ui_->tcp_peers.size()
+          ? std::optional(ui_->tcp_peers[old]) : std::nullopt;
+      int selected = window->get_tcp_edit_preset() >= 0 ? -1 : 0;
+      if (previous) for (size_t i = 0; i < links.size(); ++i)
+        if (links[i].peer == previous->peer && links[i].host == previous->host) { selected = int(i); break; }
+      window->set_tcp_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(peers));
+      window->set_tcp_hosting(std::make_shared<slint::VectorModel<bool>>(hosting));
+      window->set_tcp_selected(selected);
+      window->set_power_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(power_peers));
+      window->set_power_selected(0);
+      window->set_power_confirm("");
+      window->set_wake_selected(-1);
+      window->set_tool_access_selected(-1);
+      window->set_mic_selected(0);
+      window->set_gamepad_selected(0);
+    }
     ui_->tcp_peers = links;
     const int gamepad_selected = window->get_gamepad_selected();
     const bool gamepad_valid = gamepad_selected >= 0 && static_cast<size_t>(gamepad_selected) < links.size();
@@ -6916,9 +7012,20 @@ void GuiApplication::TickTcpForward() {
   if (rows != ui_->tcp_rows || ids != ui_->tcp_rule_ids) {
     std::vector<slint::SharedString> labels;
     for (const auto& row : rows) labels.push_back(UiText(row));
-    window->set_tcp_rules(std::make_shared<slint::VectorModel<slint::SharedString>>(labels));
+    for (auto window : {ui_->main, ui_->wall})
+      window->set_tcp_rules(std::make_shared<slint::VectorModel<slint::SharedString>>(labels));
     ui_->tcp_rows = std::move(rows);
     ui_->tcp_rule_ids = std::move(ids);
+  }
+  const auto presets = config_center_->GetTcpForwardPresets();
+  if (presets != ui_->tcp_presets) {
+    std::vector<slint::SharedString> descriptions;
+    for (const auto& preset : presets) descriptions.push_back(UiText(preset.peer + " · " +
+        (preset.host ? "共享 " + preset.target + ":" + std::to_string(preset.service) :
+         "127.0.0.1:" + std::to_string(preset.local) + " → " + std::to_string(preset.service))));
+    for (auto window : {ui_->main, ui_->wall})
+      window->set_tcp_presets(std::make_shared<slint::VectorModel<slint::SharedString>>(descriptions));
+    ui_->tcp_presets = presets;
   }
   SyncTerminalWindow();
 }

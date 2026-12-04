@@ -34,6 +34,7 @@ final class NativeSession implements AutoCloseable {
         default void privacyChanged() { }
         default void microphoneChanged() { }
         default void powerChanged() { }
+        default void tcpForwardChanged() { }
         default void gamepadChanged() { }
         default void terminalChanged() { }
         default void filesChanged() { }
@@ -224,6 +225,57 @@ final class NativeSession implements AutoCloseable {
     @SuppressWarnings("unused") private void onGamepadRumble(int large, int small) {
         gamepadInput.rumble(!closed && gamepadForeground ? large : 0, !closed && gamepadForeground ? small : 0);
     }
+    private volatile RemoteTcpForward tcpForward = new RemoteTcpForward();
+    private volatile boolean tcpForwardBusy;
+    private String tcpForwardReport = "";
+    RemoteTcpForward tcpForward() { return tcpForward; }
+    boolean tcpForwardBusy() { return tcpForwardBusy; }
+    java.util.List<RemoteTcpForward.Preset> tcpPresets() {
+        return RemoteTcpForward.readPresets(context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getString("tcp_forward:" + scope + ":" + remote, "[]"));
+    }
+    boolean saveTcpPresets(java.util.List<RemoteTcpForward.Preset> values) {
+        return context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+                .putString("tcp_forward:" + scope + ":" + remote, RemoteTcpForward.writePresets(values)).commit();
+    }
+    void addTcpForward(int local, int service, long epoch) { changeTcpForward(0, local, service, epoch); }
+    void removeTcpForward(int id, long epoch) { changeTcpForward(id, 0, 0, epoch); }
+    private void changeTcpForward(int id, int local, int service, long epoch) {
+        if (tcpForwardBusy || closed) return;
+        tcpForwardBusy = true;
+        final long requestedAt = android.os.SystemClock.elapsedRealtime();
+        execute(() -> {
+            String error = "unavailable";
+            if (connected && handle != 0 && !closed && tcpForward.epoch == epoch &&
+                    android.os.SystemClock.elapsedRealtime() - requestedAt <= 5000) {
+                if (id > 0) error = nTcpRemove(handle, id, epoch) ? "" : "unavailable";
+                else error = nTcpAdd(handle, local, service, epoch);
+            }
+            refreshTcpForward();
+            tcpForwardBusy = false;
+            final String result = error;
+            ui(() -> {
+                listener.tcpForwardChanged();
+                if (result == null || !result.isEmpty()) listener.controlFeedback(RemoteTcpForward.errorMessage(result == null ? "unavailable" : result));
+            });
+        });
+    }
+    private void refreshTcpForward() {
+        if (handle == 0) return;
+        String report = nTcpTick(handle);
+        if (report == null || report.equals(tcpForwardReport)) return;
+        try {
+            tcpForward = new RemoteTcpForward(new JSONObject(report));
+            tcpForwardReport = report;
+            ui(() -> listener.tcpForwardChanged());
+        } catch (org.json.JSONException ignored) { }
+    }
+    private final Runnable tcpForwardTick = new Runnable() { public void run() {
+        execute(() -> {
+            if (handle != 0) refreshTcpForward();
+            if (!closed) main.postDelayed(this, tcpForward.rules.isEmpty() ? 250 : 10);
+        });
+    }};
     RemotePower power() { return power; }
     void requestPower(String action, int delaySeconds, long epoch) {
         final long requestedAt = android.os.SystemClock.elapsedRealtime();
@@ -848,6 +900,9 @@ final class NativeSession implements AutoCloseable {
     private static native byte[] nTerminalHistory(long handle, long epoch, long tab);
     private static native boolean nGamepadStart(long handle, int device, long epoch);
     private static native void nGamepadStop(long handle);
+    private static native String nTcpTick(long handle);
+    private static native String nTcpAdd(long handle, int local, int service, long epoch);
+    private static native boolean nTcpRemove(long handle, int id, long epoch);
     private static native boolean nPowerRequest(long handle, String action, int delaySeconds, long epoch);
     private static native boolean nMicrophoneStart(long handle);
     private static native void nMicrophoneStop(long handle);

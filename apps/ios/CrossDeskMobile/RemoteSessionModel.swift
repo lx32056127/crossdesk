@@ -391,6 +391,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     let gamepadInput = RemoteGamepadInput()
     private var controlMenuVisible = false
     private var gamepadForegroundFocused = false
+    @Published private(set) var remoteTcpForward = RemoteTcpForwardState()
+    @Published private(set) var tcpPresets: [RemoteTcpPreset] = []
     @Published private(set) var remoteTerminal = RemoteTerminalState()
     @Published private(set) var terminalHistory = ""
     private var terminalVisible = false
@@ -1358,6 +1360,46 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     var powerTargetName: String { activeDisplayName.isEmpty ? activeRemoteID : activeDisplayName }
+
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveTcpForwardStatus message: Data) {
+        guard hasNetworkConsent, isConnected, appIsActive,
+              let status = RemoteTcpForwardState.read(message) else { return }
+        remoteTcpForward = status
+    }
+
+    func startTcpForward(_ preset: RemoteTcpPreset) {
+        guard hasNetworkConsent, isConnected, appIsActive, !privacyScreen.unlockNotice,
+              preset.valid, remoteTcpForward.canStart else { return }
+        bridge.startTcpForward(localPort: preset.local, servicePort: preset.service, epoch: remoteTcpForward.epoch)
+    }
+
+    func stopTcpForward(_ id: Int) {
+        guard hasNetworkConsent, isConnected, remoteTcpForward.epoch > 0 else { return }
+        bridge.stopTcpForward(rule: id, epoch: remoteTcpForward.epoch)
+    }
+
+    private var tcpPresetKey: String? {
+        guard !activeRemoteID.isEmpty, let activeHistory else { return nil }
+        return "crossdesk.mobile.tcp-presets.v1." + activeHistory.account(for: activeRemoteID)
+    }
+
+    func loadTcpPresets() {
+        tcpPresets = RemoteTcpPreset.read(tcpPresetKey.flatMap { UserDefaults.standard.data(forKey: $0) })
+    }
+
+    func saveTcpPreset(_ preset: RemoteTcpPreset) {
+        guard let key = tcpPresetKey, preset.valid else { return }
+        loadTcpPresets()
+        guard tcpPresets.count < 32, !tcpPresets.contains(preset) else { return }
+        tcpPresets.append(preset)
+        UserDefaults.standard.set(RemoteTcpPreset.write(tcpPresets), forKey: key)
+    }
+
+    func deleteTcpPreset(_ preset: RemoteTcpPreset) {
+        guard let key = tcpPresetKey else { return }
+        tcpPresets.removeAll { $0 == preset }
+        UserDefaults.standard.set(RemoteTcpPreset.write(tcpPresets), forKey: key)
+    }
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveTerminalStatus message: Data) {
         guard hasNetworkConsent, isConnected, appIsActive, terminalVisible,

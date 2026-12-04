@@ -866,8 +866,20 @@ export component MainWindow inherits Window {
     in property <[string]> tcp-peers;
     in property <[bool]> tcp-hosting;
     in property <[string]> tcp-rules;
+    in property <[string]> tcp-presets;
+    in-out property <int> tcp-edit-preset: -1;
+    in-out property <string> tcp-local;
+    in-out property <string> tcp-service;
+    in-out property <bool> tcp-draft-host;
+    in-out property <string> tcp-draft-peer;
+    private property <bool> tcp-valid-peer: root.tcp-selected >= 0 && root.tcp-selected < root.tcp-peers.length;
+    private property <bool> tcp-is-host: root.tcp-valid-peer ? root.tcp-hosting[root.tcp-selected] : root.tcp-draft-host;
+    callback tcp-store;
+    callback tcp-load(int);
+    callback tcp-delete(int);
     in-out property <string> tcp-error;
-    callback tcp-add(int, string, string);
+    callback tcp-add(int, string, string, string);
+    in-out property <string> tcp-target: "127.0.0.1";
     callback tcp-stop(int);
     in-out property <bool> power-open;
     in-out property <int> power-selected;
@@ -1590,8 +1602,26 @@ export component MainWindow inherits Window {
         forwarding-button := WorkbenchButton {
             visible: !root.gallery-mode;
             x: open-gallery-button.x + open-gallery-button.width + 6px; y: open-gallery-button.y;
-            width: 82px; height: 28px; text: "TCP 转发"; z: 8;
-            clicked => { root.tcp-error = ""; root.tcp-open = true; }
+            width: 146px; height: 28px; text: root.mic-transmitting ? "工具 · 麦克风开" : root.gamepad-transmitting ? "工具 · 手柄开" : "远程工具"; z: 8;
+            clicked => { tools-popup.show(); }
+            tools-popup := PopupWindow {
+                x: 0px; y: 32px; width: 190px; height: 260px;
+                close-policy: close-on-click-outside;
+                FlatSurface {
+                    width: parent.width; height: parent.height;
+                    background: WorkbenchStyle.surface; border-radius: UiRadius.menu; outline-color: UiSurface.edge;
+                    VerticalLayout {
+                        padding: 6px; spacing: 4px;
+                        WorkbenchButton { width: parent.width; height: 32px; text: "TCP 端口转发"; clicked => { tools-popup.close(); root.tcp-error = ""; root.tcp-open = true; } }
+                        WorkbenchButton { width: parent.width; height: 32px; text: "电源管理"; clicked => { tools-popup.close(); root.power-open = true; } }
+                        WorkbenchButton { width: parent.width; height: 32px; text: root.mic-transmitting ? "麦克风（正在发送）" : "远程麦克风"; clicked => { tools-popup.close(); root.mic-open = true; } }
+                        WorkbenchButton { width: parent.width; height: 32px; text: root.gamepad-transmitting ? "手柄（正在发送）" : "游戏手柄"; clicked => { tools-popup.close(); root.gamepad-open = true; } }
+                        WorkbenchButton { width: parent.width; height: 32px; text: "远程管理员终端"; clicked => { tools-popup.close(); root.open-terminal(); } }
+                        WorkbenchButton { width: parent.width; height: 32px; text: "远程唤醒（WoL）"; clicked => { tools-popup.close(); root.wake-open = true; } }
+                        WorkbenchButton { width: parent.width; height: 32px; text: "敏感工具权限"; clicked => { tools-popup.close(); root.tool-access-open = true; } }
+                    }
+                }
+            }
         }
         controlled-button := WorkbenchButton {
             visible: !root.gallery-mode && root.controllers.length > 0;
@@ -4017,14 +4047,28 @@ export component MainWindow inherits Window {
                 if root.tcp-peers.length > 0: GroupFilter {
                     height: 32px; model: root.tcp-peers; system-count: 0; current-index <=> root.tcp-selected;
                 }
-                if root.tcp-peers.length > 0: HorizontalLayout {
+                if !root.tcp-valid-peer && root.tcp-draft-peer != "": Text {
+                    text: "正在编辑：" + root.tcp-draft-peer; color: WorkbenchStyle.muted; overflow: elide;
+                }
+                if root.tcp-is-host: RoundedLineEdit {
+                    height: 32px; text <=> root.tcp-target; placeholder-text: "目标主机 IP 或域名";
+                }
+                HorizontalLayout {
                     spacing: 8px;
-                    local := RoundedLineEdit { visible: !root.tcp-hosting[root.tcp-selected]; placeholder-text: "本机监听端口"; input-type: number; }
-                    service := RoundedLineEdit { placeholder-text: root.tcp-hosting[root.tcp-selected] ? "本机服务端口" : "对端已共享的端口"; input-type: number; }
+                    RoundedLineEdit { visible: !root.tcp-is-host; text <=> root.tcp-local; placeholder-text: "本机监听端口"; input-type: number; }
+                    RoundedLineEdit { text <=> root.tcp-service; placeholder-text: root.tcp-is-host ? "目标服务端口" : "对端已共享的端口"; input-type: number; }
                     SettingsButton {
-                        primary: true; text: root.tcp-hosting[root.tcp-selected] ? "共享" : "开始转发";
-                        clicked => { root.tcp-add(root.tcp-selected,local.text,service.text); }
+                        primary: true; text: root.tcp-is-host ? "共享" : "开始转发"; enabled: root.tcp-valid-peer;
+                        clicked => { root.tcp-add(root.tcp-selected,root.tcp-local,root.tcp-service,root.tcp-target); }
                     }
+                    SettingsButton { text: root.tcp-edit-preset >= 0 ? "保存修改" : "保存规则"; clicked => { root.tcp-store(); } }
+                }
+                HorizontalLayout {
+                    Text { text: "保存或载入不启用转发，连接后请手动开启。"; color: WorkbenchStyle.muted; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                    SettingsButton { text: "新规则"; clicked => {
+                        root.tcp-edit-preset = -1; root.tcp-draft-peer = ""; root.tcp-local = "";
+                        root.tcp-service = ""; root.tcp-target = "127.0.0.1"; root.tcp-error = "";
+                    } }
                 }
                 if root.tcp-error != "": Text { text: root.tcp-error; color: #b42318; wrap: word-wrap; }
                 ScrollView {
@@ -4032,10 +4076,18 @@ export component MainWindow inherits Window {
                     viewport-width: self.visible-width; viewport-height: rules.preferred-height;
                     rules := VerticalLayout {
                         width: parent.width; spacing: 6px;
+                        if root.tcp-rules.length > 0: Text { text: "正在运行"; color: WorkbenchStyle.muted; font-size: 12px; }
                         for rule[i] in root.tcp-rules: HorizontalLayout {
                             spacing: 6px;
                             Text { text: rule; color: WorkbenchStyle.text; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
                             SettingsButton { text: "停止"; width: 52px; clicked => { root.tcp-stop(i); } }
+                        }
+                        if root.tcp-presets.length > 0: Text { text: "已保存规则"; color: WorkbenchStyle.muted; font-size: 12px; }
+                        for preset[i] in root.tcp-presets: HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: preset; color: WorkbenchStyle.text; font-size: 12px; horizontal-stretch: 1; wrap: word-wrap; }
+                            SettingsButton { text: "载入"; width: 52px; clicked => { root.tcp-load(i); } }
+                            SettingsButton { text: "删除"; width: 52px; clicked => { root.tcp-delete(i); } }
                         }
                     }
                 }

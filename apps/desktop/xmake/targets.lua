@@ -373,6 +373,17 @@ function setup_targets()
         add_files("apps/desktop/tests/wake_on_lan_test.cpp",
             "apps/desktop/src/gui/runtime/desktop_wake_on_lan.cpp")
 
+    target("tcp_forward_target_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_packages("asio", "openssl3", "nlohmann_json")
+        add_includedirs("apps/desktop/src/gui", "libs/wire/include")
+        add_files("apps/desktop/tests/tcp_forward_target_test.cpp",
+            "apps/desktop/src/gui/runtime/desktop_tcp_forward.cpp")
+        if is_os("linux") then add_syslinks("pthread") end
+        if is_os("windows") then add_syslinks("ws2_32", "mswsock") end
+
     target("file_browser_mutation_test")
         set_kind("binary")
         set_default(false)

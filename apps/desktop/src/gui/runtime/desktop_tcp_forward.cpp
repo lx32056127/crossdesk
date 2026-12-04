@@ -10,6 +10,8 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <optional>
+#include <cctype>
 
 namespace crossdesk {
 namespace {
@@ -30,16 +32,40 @@ std::string Packet(Kind kind, uint64_t id, uint16_t port = 0) {
 bool Again(const asio::error_code& ec) {
   return ec == asio::error::would_block || ec == asio::error::try_again;
 }
+std::optional<std::string> TargetHost(std::string host) {
+  if (host.empty() || host.size() > 253) return {};
+  if (host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
+  if (host.empty()) return {};
+  asio::error_code error;
+  const auto address = asio::ip::make_address(host, error);
+  if (!error) return address.to_string();
+  size_t start = 0;
+  while (start < host.size()) {
+    const auto end = host.find('.', start);
+    const auto count = (end == std::string::npos ? host.size() : end) - start;
+    if (!count || count > 63 || host[start] == '-' || host[start + count - 1] == '-') return {};
+    for (size_t i = start; i < start + count; ++i) {
+      const auto c = static_cast<unsigned char>(host[i]);
+      if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '-') return {};
+    }
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+  std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) { return std::tolower(c); });
+  return host;
+}
 }
 struct DesktopTcpForward::State {
   struct Binding { Rule rule; std::unique_ptr<Tcp::acceptor> listener; };
   struct Stream {
     int rule;
-    Tcp::socket socket;
+    std::shared_ptr<Tcp::socket> socket;
     bool ready = false, awaiting_ack = false, sent_fin = false, received_fin = false;
     std::string writing;
     size_t offset = 0;
     Clock::time_point progress = Clock::now();
+    std::shared_ptr<Tcp::resolver> resolver;
+    bool connect_failed = false;
   };
   struct Incoming { Link link; std::string packet; };
   asio::io_context io;
@@ -60,6 +86,9 @@ struct DesktopTcpForward::State {
     const auto stream = streams.find(id);
     if (stream == streams.end()) return;
     auto& rule = rules.at(stream->second.rule).rule;
+    asio::error_code ignored;
+    if (stream->second.resolver) stream->second.resolver->cancel();
+    stream->second.socket->close(ignored);
     streams.erase(stream);
     --rule.streams;
     if (notify) send(rule.link, Packet(Close, id));
@@ -80,16 +109,26 @@ struct DesktopTcpForward::State {
       if (rule == rules.end() || streams.size() >= 32) {
         send(in.link, Packet(Close, id)); return;
       }
-      // Only the port explicitly shared on this desktop can be dialed.
-      auto [it, inserted] = streams.emplace(id, Stream{rule->first, Tcp::socket(io)});
+      // The destination comes only from the local user's sharing rule. The
+      // peer still sends a shared service port and cannot choose a target.
+      const auto socket = std::make_shared<Tcp::socket>(io);
+      const auto resolver = std::make_shared<Tcp::resolver>(io);
+      auto [it, inserted] = streams.emplace(id, Stream{rule->first, socket});
+      it->second.resolver = resolver;
       ++rule->second.rule.streams;
-      it->second.socket.async_connect({asio::ip::address_v4::loopback(), port},
-          [this, id](asio::error_code ec) {
-            auto s = streams.find(id);
-            if (s == streams.end() || ec == asio::error::operation_aborted) return;
-            if (!ec) s->second.socket.non_blocking(true, ec);
-            if (ec) { s->second.socket.close(ec); return; }
-            s->second.ready = true;
+      resolver->async_resolve(rule->second.rule.target, std::to_string(port),
+          [this, id, socket, resolver](asio::error_code ec, Tcp::resolver::results_type endpoints) {
+            auto found = streams.find(id);
+            if (found == streams.end() || found->second.socket != socket) return;
+            if (ec) { found->second.connect_failed = true; return; }
+            asio::async_connect(*socket, endpoints,
+                [this, id, socket](asio::error_code connected, const Tcp::endpoint&) {
+                  auto current = streams.find(id);
+                  if (current == streams.end() || current->second.socket != socket) return;
+                  if (!connected) socket->non_blocking(true, connected);
+                  current->second.connect_failed = bool(connected);
+                  current->second.ready = !connected;
+                });
           });
       return;
     }
@@ -115,6 +154,7 @@ struct DesktopTcpForward::State {
 };
 DesktopTcpForward::DesktopTcpForward() : state_(std::make_unique<State>()) {}
 DesktopTcpForward::~DesktopTcpForward() = default;
+bool DesktopTcpForward::IsValidTarget(const std::string& host) { return TargetHost(host).has_value(); }
 bool DesktopTcpForward::IsFrame(const char* data, size_t size) {
   return data && size >= header && size <= header + chunk && std::string_view(data, magic.size()) == magic;
 }
@@ -127,14 +167,16 @@ void DesktopTcpForward::Receive(const Link& link, const char* data, size_t size)
   else if (std::find(s.overflow.begin(), s.overflow.end(), link) == s.overflow.end())
     s.overflow.push_back(link);
 }
-std::string DesktopTcpForward::Add(const Link& link, uint16_t local, uint16_t service) {
+std::string DesktopTcpForward::Add(const Link& link, uint16_t local, uint16_t service, std::string target) {
   auto& s = *state_;
   if (!service || (!link.host && !local) || link.session.empty()) return "请选择连接并输入有效端口";
+  const auto host = TargetHost(std::move(target));
+  if (!host) return "请输入有效的目标 IP 或域名";
   if (s.rules.size() >= 32) return "转发规则已满";
   for (const auto& [_, b] : s.rules)
     if ((link.host && b.rule.link == link && b.rule.service == service) ||
         (!link.host && !b.rule.link.host && b.rule.local == local)) return "端口已配置";
-  State::Binding binding{{++s.next, link, local, service, 0, link.host ? "已共享" : "监听中"}, {}};
+  State::Binding binding{{++s.next, link, local, service, 0, link.host ? "已共享" : "监听中", *host}, {}};
   if (!link.host) {
     asio::error_code ec;
     auto listener = std::make_unique<Tcp::acceptor>(s.io);
@@ -188,7 +230,7 @@ void DesktopTcpForward::Tick(const std::vector<Link>& active, const Send& send) 
   s.io.poll();
   for (auto id : connecting) {
     auto& v = s.streams.at(id);
-    if (!v.socket.is_open() || (v.ready && !send(s.rules.at(v.rule).rule.link, Packet(Ready,id))))
+    if (v.connect_failed || (v.ready && !send(s.rules.at(v.rule).rule.link, Packet(Ready,id))))
       s.Drop(id,send,true);
   }
   for (auto& [rule_id, b] : s.rules) {
@@ -201,7 +243,7 @@ void DesktopTcpForward::Tick(const std::vector<Link>& active, const Send& send) 
     uint64_t id = 0;
     if (ec || RAND_bytes(reinterpret_cast<unsigned char*>(&id),sizeof(id)) != 1 ||
         !id || s.streams.count(id) || !send(b.rule.link, Packet(Open,id,b.rule.service))) continue;
-    s.streams.emplace(id, State::Stream{rule_id,std::move(sock)});
+    s.streams.emplace(id, State::Stream{rule_id,std::make_shared<Tcp::socket>(std::move(sock))});
     ++b.rule.streams;
   }
   const auto now = Clock::now();
@@ -214,7 +256,7 @@ void DesktopTcpForward::Tick(const std::vector<Link>& active, const Send& send) 
     if (!v.ready) continue;
     asio::error_code ec;
     if (!v.writing.empty()) {
-      auto n = v.socket.write_some(asio::buffer(v.writing.data()+v.offset,v.writing.size()-v.offset),ec);
+      auto n = v.socket->write_some(asio::buffer(v.writing.data()+v.offset,v.writing.size()-v.offset),ec);
       if (!ec) {
         v.offset += n; v.progress = now;
         if (v.offset == v.writing.size()) {
@@ -225,7 +267,7 @@ void DesktopTcpForward::Tick(const std::vector<Link>& active, const Send& send) 
     }
     if (!v.awaiting_ack && !v.sent_fin) {
       std::array<char,chunk> bytes;
-      const auto n = v.socket.read_some(asio::buffer(bytes),ec);
+      const auto n = v.socket->read_some(asio::buffer(bytes),ec);
       if (!ec && n) {
         auto p = Packet(Data,id); p.append(bytes.data(),n);
         if (!send(rule.link,p)) { close.push_back(id); continue; }

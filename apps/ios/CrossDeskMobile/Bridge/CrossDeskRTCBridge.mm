@@ -123,6 +123,7 @@ class IosGamepad final : public crossdesk::GamepadDevices {
 struct RTCState {
   // Controller only. No local power executor is linked into the iOS app.
   crossdesk::DesktopPowerControl power{false, {}};
+  crossdesk::DesktopTcpForward tcp_forward;
   std::unique_ptr<crossdesk::DesktopMicrophone> microphone;
   std::atomic<uint64_t> microphone_request_epoch{1};
   std::string last_microphone_status;
@@ -139,6 +140,7 @@ struct RTCState {
   std::atomic<bool> tools_foreground{false};
   std::atomic<uint64_t> tools_foreground_epoch{1};
   std::string last_power_status;
+  std::string last_tcp_status, tcp_error;
   int tools_timer_ms = 200;
   crossdesk::DesktopPowerControl::Link PowerLink() const {
     return {pending_remote_id, "ios-power-" + std::to_string(tools_epoch.load()), false};
@@ -148,6 +150,15 @@ struct RTCState {
     return [this](const auto& link, std::string_view bytes) {
       return link == PowerLink() && ToolsReady() &&
           MiniRtcSendReliableDataFrame(controller_peer, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
+  crossdesk::DesktopTcpForward::Link TcpLink() const {
+    return {pending_remote_id, "ios-tcp-" + std::to_string(tools_epoch.load()), false};
+  }
+  crossdesk::DesktopTcpForward::Send TcpSend() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == TcpLink() && ToolsReady() &&
+          MiniRtcSendReliableDataFrame(controller_peer, bytes.data(), bytes.size(), crossdesk::kTcpForwardStream) == 0;
     };
   }
   crossdesk::DesktopTerminal::Link TerminalLink() const {
@@ -1518,6 +1529,11 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   std::vector<crossdesk::DesktopTerminal::Link> terminal_links;
   if (active) terminal_links.push_back(_state->TerminalLink());
   _state->terminal.Tick(terminal_links, _state->TerminalSend());
+  std::vector<crossdesk::DesktopTcpForward::Link> tcp_links;
+  const bool tcp_ready = active && _state->tools_foreground.load();
+  if (tcp_ready) tcp_links.push_back(_state->TcpLink());
+  _state->tcp_forward.Tick(tcp_links, _state->TcpSend());
+  const auto rules = _state->tcp_forward.Rules();
   const auto mic = _state->microphone->Snapshot(_state->MicrophoneLink());
   const auto pad = _state->gamepad->Snapshot(_state->GamepadLink());
   const int interval = !rules.empty() || mic.sending || mic.starting || pad.sending || pad.starting ||
@@ -1585,7 +1601,28 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       });
     }
   }
+  nlohmann::json tcp_rules = nlohmann::json::array();
+  for (const auto& rule : rules) {
+    tcp_rules.push_back({{"id", rule.id}, {"local", rule.local}, {"service", rule.service},
+                         {"streams", rule.streams}, {"status", rule.status}});
+  }
+  const std::string tcp_packet = nlohmann::json({{"ready", tcp_ready}, {"epoch", active ? epoch : 0},
+      {"rules", tcp_rules}, {"error", _state->tcp_error}}).dump();
+  if (tcp_packet != _state->last_tcp_status) {
+    _state->last_tcp_status = tcp_packet;
+    NSData *tcp_message = [NSData dataWithBytes:tcp_packet.data() length:tcp_packet.size()];
+    DispatchMain(^{
+      if (![self isControllerGenerationActive:generation] || self->_state->tools_epoch.load() != epoch) return;
+      id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
+      if ([delegate respondsToSelector:@selector(rtcBridge:didReceiveTcpForwardStatus:)])
+        [delegate rtcBridge:self didReceiveTcpForwardStatus:tcp_message];
+    });
+  }
   const auto status = _state->power.Snapshot(_state->PowerLink());
+  const std::string packet = nlohmann::json({{"known", status.known}, {"supported", status.supported},
+      {"allowed", status.allowed}, {"waiting", status.waiting}, {"state", status.state},
+      {"action", status.action}, {"error", status.error}, {"remaining", status.remaining_seconds},
+      {"epoch", active ? epoch : 0}}).dump();
   if (packet == _state->last_power_status) return;
   _state->last_power_status = packet;
   NSData *message = [NSData dataWithBytes:packet.data() length:packet.size()];
@@ -1769,6 +1806,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     [self tickRemoteTools];
   });
 }
+
 - (void)stopTcpForwardRule:(NSInteger)rule epoch:(uint64_t)epoch {
   if (rule <= 0 || rule > std::numeric_limits<int>::max()) return;
   const uint64_t generation = _activeControllerGeneration.load();
@@ -1779,6 +1817,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     [self tickRemoteTools];
   });
 }
+
 - (void)createControllerPeer {
   _state->clipboard_policy.ResetRemote();
   const bool direct = _state->pending_remote_id.find(':') != std::string::npos;
@@ -1810,6 +1849,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   MiniRtcAddDataStream(_state->controller_peer, kMouseStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kKeyboardStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kControlStream, true);
+  MiniRtcAddDataStream(_state->controller_peer, crossdesk::kTcpForwardStream, true);
   MiniRtcAddDataStream(_state->controller_peer, crossdesk::kTerminalStream, true);
   MiniRtcAddDataStream(_state->controller_peer, crossdesk::kGamepadStream, false);
   MiniRtcAddDataStream(_state->controller_peer, kFileStream, true);
@@ -1886,10 +1926,14 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   _state->tools_connected = _state->tools_secure = false;
   ++_state->tools_epoch;
   _state->power.Tick({}, _state->PowerSend());
+  _state->tcp_forward.Tick({}, _state->TcpSend());
   _state->last_power_status.clear();
+  _state->last_tcp_status.clear();
+  _state->tcp_error.clear();
   _state->GameEvent(crossdesk::mobile_controller::GameControl::reset);
   _state->game_pointer = {};
   _activeControllerGeneration.store(0);
+  if (_state->files) { _state->files->Cancel(); _state->files.reset(); }
   [self releaseFileAccess]; _fileSessionGeneration = 0;
   if (_state->controller_peer) {
     _state->direct.Stop();
