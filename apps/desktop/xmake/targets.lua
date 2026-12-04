@@ -278,6 +278,63 @@ function setup_targets()
         add_includedirs("apps/desktop/src/platform/windows/service")
         add_files("apps/desktop/tests/windows_sas_guard_test.cpp")
 
+
+    target("video_profiles_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("crossdesk_wire")
+        add_includedirs("deps/submodules/minirtc/src/common", "deps/submodules/minirtc/src/api")
+        add_files("apps/desktop/tests/video_profiles_test.cpp")
+
+    target("keyboard_wakeup_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_includedirs("apps/desktop/src/gui", "apps/desktop/src/platform/common/input")
+        add_files("apps/desktop/tests/keyboard_wakeup_test.cpp")
+        if is_os("linux") then add_syslinks("pthread") end
+
+    target("video_latency_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/video_latency_test.cpp")
+
+    target("nvenc_rate_control_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_includedirs("deps/submodules/minirtc/src/common", "deps/submodules/minirtc/src/api",
+            "deps/submodules/minirtc/thirdparty/nvcodec/interface")
+        add_files("apps/desktop/tests/nvenc_rate_control_test.cpp")
+
+    if is_os("windows") then
+        target("windows_nvenc_latency_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_includedirs("deps/submodules/minirtc/src/common", "deps/submodules/minirtc/src/api",
+                "deps/submodules/minirtc/thirdparty/nvcodec/interface")
+            add_files("apps/desktop/tests/windows_nvenc_latency_test.cpp")
+            add_syslinks("d3d11", "dxgi")
+            if is_config("USE_CUDA", true) then
+                add_defines("CROSSDESK_TEST_NVDEC")
+                add_deps("log")
+                add_includedirs("deps/submodules/minirtc/src/media/nvcodec", "deps/submodules/minirtc/src/log")
+                on_load(function(target)
+                    import("core.project.config")
+                    local cuda_dir = config.get("CUDA_DIR")
+                    if not cuda_dir or cuda_dir == "" then
+                        cuda_dir = os.getenv("CUDA_PATH") or os.getenv("CUDA_HOME")
+                    end
+                    assert(cuda_dir and cuda_dir ~= "", "CUDA_DIR is required for the NVDEC hardware check")
+                    target:add("includedirs", path.join(cuda_dir, "include"))
+                end)
+                add_files("deps/submodules/minirtc/src/media/nvcodec/NvDecoder.cpp",
+                    "deps/submodules/minirtc/src/media/nvcodec/nvcodec_api.cpp")
+            end
     target("crossdesk_ui")
         set_kind("static")
         set_languages("c++20")

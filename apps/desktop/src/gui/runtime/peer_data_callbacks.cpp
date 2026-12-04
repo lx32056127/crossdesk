@@ -346,6 +346,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
       if (remote_action.vs.accepted) {
         props->video_settings_ = remote_action.vs;
         props->applied_video_settings_ = remote_action.vs;
+        props->video_profile_to_save_ = remote_action.vs;
       } else {
         const auto request_id = props->video_settings_.request_id;
         props->video_settings_ = props->applied_video_settings_;
@@ -364,8 +365,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
     const auto& settings = remote_action.vs;
     remote_action.vs.accepted =
         (settings.frame_rate <= 60 || ScreenCapturer::kSupportsHighFrameRate) &&
-        MiniRtcUpdateVideoSettings(
-            bound_peer, wire_id.data(), wire_id.size(),
+        MiniRtcUpdateVideoAdvancedSettings(bound_peer, wire_id.data(), wire_id.size(),
             static_cast<MiniRtcVideoQuality>(settings.quality), settings.frame_rate,
             static_cast<MiniRtcVideoDegradationPreference>(settings.preference)) == 0;
     if (remote_action.vs.accepted)

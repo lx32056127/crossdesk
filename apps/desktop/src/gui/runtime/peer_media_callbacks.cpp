@@ -48,11 +48,20 @@ void PeerEventHandler::OnReceiveVideoBuffer(
   auto props = runtime->FindRemoteSession(remote_id);
   if (!props) return;
 
-  if (props->connection_established_) {
+  const auto connection = props;
+  // Selection and delivery admission form one transaction with UI changes.
+  // Keep independent displays concurrent during conversion and rendering.
+  std::unique_lock route_lock(connection->display_frames_mutex_);
+  props = gui_detail::RemoteSession::FrameForStream(connection,
+      src_id ? std::string_view(src_id, src_id_size) : std::string_view{});
+  if (!props) return;
+  std::unique_lock delivery_lock(props->video_delivery_mutex_);
+  route_lock.unlock();
+  if (connection->connection_established_) {
     const auto timing_now = VideoLatencyFrame::Clock::now();
     // Pair the clocks before preview conversion so its cost is included.
     const auto local_now_us = MiniRtcGetSystemTimeMicros(
-        handler->IsDirect() ? handler->DirectPeer() : props->peer_);
+        handler->IsDirect() ? handler->DirectPeer() : connection->peer_);
     const auto* received_native = GetNativeVideoFrame(video_frame);
     props->received_video_stats_.Record(
         received_native ? received_native->width : video_frame->width,

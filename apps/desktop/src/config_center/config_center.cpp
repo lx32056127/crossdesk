@@ -263,6 +263,14 @@ int ConfigCenter::Load() {
   auto sizes = nlohmann::json::parse(
       ini_->GetValue(section_, "device_stream_window_sizes", "{}"), nullptr, false);
   ini_->stream_window_sizes = sizes.is_object() ? std::move(sizes) : nlohmann::json::object();
+  {
+    std::lock_guard lock(video_profiles_mutex_);
+    video_profiles_.clear();
+    const auto profiles = nlohmann::json::parse(
+        ini_->GetValue(section_, "device_video_profiles", "{}"), nullptr, false);
+    if (profiles.is_object()) for (const auto& [device, value] : profiles.items())
+      if (!device.empty() && value.is_object()) video_profiles_.emplace(device, VideoProfiles::Read(value));
+  }
   portable_service_prompt_suppressed_ =
       ini_->GetBoolValue(section_, "portable_service_prompt_suppressed",
                         portable_service_prompt_suppressed_);
@@ -811,6 +819,36 @@ int ConfigCenter::SetStreamWindowSize(const std::string& device, StreamWindowSiz
   sizes[device] = {size.width, size.height};
   if (StoreValues({{"device_stream_window_sizes", sizes.dump()}}) != 0) return -1;
   ini_->stream_window_sizes = std::move(sizes);
+  return 0;
+}
+
+VideoProfiles ConfigCenter::GetVideoProfiles(const std::string& device) const {
+  std::lock_guard lock(video_profiles_mutex_);
+  const auto found = video_profiles_.find(device);
+  return found == video_profiles_.end() ? VideoProfiles{} : found->second;
+}
+
+int ConfigCenter::RememberVideoProfile(const std::string& device, VideoSettings settings) {
+  if (device.empty() || !ValidVideoSettings(settings)) return -1;
+  std::lock_guard lock(video_profiles_mutex_);
+  auto profiles = video_profiles_;
+  profiles[device].Remember(settings);
+  auto value = nlohmann::json::object();
+  for (const auto& [id, entry] : profiles) value[id] = entry.Json();
+  if (StoreValues({{"device_video_profiles", value.dump()}}) != 0) return -1;
+  video_profiles_ = std::move(profiles);
+  return 0;
+}
+
+int ConfigCenter::RememberVideoBitrate(const std::string& device, int mode, int mbps) {
+  if (device.empty() || mode < 0 || mode > 2 || mbps < 0 || mbps > 100) return -1;
+  std::lock_guard lock(video_profiles_mutex_);
+  auto profiles = video_profiles_;
+  profiles[device].bitrate_mbps[mode] = mbps;
+  auto value = nlohmann::json::object();
+  for (const auto& [id, entry] : profiles) value[id] = entry.Json();
+  if (StoreValues({{"device_video_profiles", value.dump()}}) != 0) return -1;
+  video_profiles_ = std::move(profiles);
   return 0;
 }
 

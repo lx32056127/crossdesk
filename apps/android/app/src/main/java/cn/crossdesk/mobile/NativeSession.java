@@ -311,9 +311,18 @@ final class NativeSession implements AutoCloseable {
     @SuppressWarnings("unused") private void onNativeVideoFrame(long id,double latency,int width,int height){
         if(!closed)networkStatistics.frame(id,latency,width,height,RemoteNetworkStatistics.now());
     }
-    void videoSettings(RemoteVideoSettings.Values settings,long requestId){
+    void videoSettings(RemoteVideoSettings.Values settings,long requestId,boolean subscription,boolean audioEnabled){
         if(!settings.valid()||requestId<0||requestId>0xffffffffL)return;
-        execute(()->{if(connected&&!nVideoSettings(handle,settings.quality,settings.frameRate,settings.preference,requestId))ui(()->listener.data(settings.status(requestId,false)));});
+        execute(()->{
+            boolean sent=connected&&(subscription
+                ?nVideoSubscription(handle,settings.quality,settings.frameRate,settings.preference,settings.bitrateMbps,audioEnabled,requestId)
+                :nVideoSettings(handle,settings.quality,settings.frameRate,settings.preference,requestId));
+            if(!sent)ui(()->{
+                if(!subscription){listener.data(settings.status(requestId,false));return;}
+                try{listener.data(new JSONObject().put("type","deskhub_preview_status").put("version",1).put("request_id",requestId).put("accepted",false));}
+                catch(org.json.JSONException impossible){throw new IllegalStateException(impossible);}
+            });
+        });
     }
     void displayResolution(RemoteDisplayResolutions.Request request){
         execute(()->{if(!connected||!nDisplayResolution(handle,request.displayId,request.displayKey,request.mode.width,request.mode.height,request.id))ui(()->listener.displayResolutionFailed(request.id));});
@@ -507,6 +516,7 @@ final class NativeSession implements AutoCloseable {
     private static native void nControl(long handle, int type, int value);
     private static native boolean nDisplayResolution(long handle,int displayId,String displayKey,int width,int height,long requestId);
     private static native boolean nVideoSettings(long handle,int quality,int frameRate,int preference,long requestId);
+    private static native boolean nVideoSubscription(long handle,int quality,int frameRate,int preference,int bitrateMbps,boolean audioEnabled,long requestId);
     static native byte[] nEnrollmentQr(byte[] label, String secret);
     static native String nHostFactor(String path, String operation, String secret, String code, int seconds);
     private static native boolean nHostStart(long handle, String directory);

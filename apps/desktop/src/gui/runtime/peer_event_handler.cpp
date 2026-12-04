@@ -435,6 +435,10 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         props->traversal_mode_ = MiniRtcTraversalMode::MiniRtcTraversalUnknown;
         props->enable_mouse_control_ = false;
         props->preview_subscription_supported_ = false;
+        {
+          std::lock_guard lock(props->display_frames_mutex_);
+          for (const auto& [_, frame] : props->display_frames_) frame->stream_window_open_ = false;
+        }
         props->preview_resolution_supported_ = false;
         props->preview_fps15_supported_ = false;
         props->high_frame_rate_supported_ = false;

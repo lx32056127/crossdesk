@@ -120,6 +120,7 @@ private:
   // multiple wakeups into one event-loop task so a busy UI cannot queue work
   // faster than it drains it.
   void RequestVideoPresent();
+  void RequestKeyboardDrain();
   void UpdateVideoFrameScheduler();
   void SyncStreamKeyboardFocus();
   void SetStreamKeyboardFocus(StreamView& view, bool focused);
@@ -177,6 +178,7 @@ private:
   std::chrono::steady_clock::time_point next_video_frame_time_{};
   std::chrono::steady_clock::time_point last_video_frame_gap_log_time_{};
   std::atomic<bool> video_present_queued_{false};
+  std::atomic<bool> keyboard_drain_queued_{false};
   std::atomic<bool> video_present_enabled_{false};
   SignalConnectionIndicator signal_connection_indicator_;
 #if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)

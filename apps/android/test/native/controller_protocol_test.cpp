@@ -5,6 +5,23 @@
 
 int main() {
   using namespace crossdesk;
+  for (int bitrate : {-1, 0, 1, 20, 100, 101}) {
+    const auto message = mobile_controller::VideoSubscriptionMessage(2, 144, 0, bitrate, false, UINT32_MAX);
+    const bool valid = bitrate >= 0 && bitrate <= 100;
+    assert(message.empty() != valid);
+    if (!valid) continue;
+    const auto subscription = PreviewSubscription::Parse(nlohmann::json::parse(message));
+    assert(subscription && subscription->fps == 60 && subscription->frame_rate == 144);
+    assert(!subscription->audio && subscription->max_bitrate_bps == bitrate * 1'000'000);
+    assert(subscription->quality == 2 && subscription->preference == 0 && subscription->request_id == UINT32_MAX);
+  }
+  assert(mobile_controller::VideoSubscriptionMessage(2, 60, 0, 20, true, 0).empty());
+  auto status = nlohmann::json{{"type", "deskhub_preview_status"}, {"version", 1}, {"request_id", 1}, {"accepted", true}};
+  assert(mobile_controller::IsVideoSubscriptionStatus(status));
+  for (auto id : {nlohmann::json(0), nlohmann::json(-1), nlohmann::json(1.0), nlohmann::json(uint64_t(UINT32_MAX) + 1)}) {
+    auto bad = status; bad["request_id"] = id; assert(!mobile_controller::IsVideoSubscriptionStatus(bad));
+  }
+  status["accepted"] = "true"; assert(!mobile_controller::IsVideoSubscriptionStatus(status));
   for (int quality = -1; quality <= 3; ++quality)
     for (int rate : {0, 24, 30, 60, 120})
       for (int preference = -1; preference <= 3; ++preference) {

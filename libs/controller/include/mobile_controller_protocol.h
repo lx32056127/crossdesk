@@ -10,6 +10,7 @@
 #include <minirtc.h>
 #include <nlohmann/json.hpp>
 #include <remote_action.h>
+#include <preview_subscription.h>
 #include <cstring>
 #include <cmath>
 
@@ -48,6 +49,28 @@ inline std::string VideoSettingsMessage(int quality, int frame_rate, int prefere
   action.type = video_settings;
   action.vs = {quality, frame_rate, preference, request_id, false};
   return action.to_json();
+}
+
+// Interactive video plus a negotiated per-peer ceiling. Use the same request
+// protocol as desktop so changing the ceiling does not affect other viewers.
+inline std::string VideoSubscriptionMessage(int quality, int frame_rate, int preference,
+                                            int bitrate_mbps, bool audio, uint32_t request_id) {
+  if (!request_id || quality < 0 || quality > 2 || !IsVideoFrameRate(frame_rate) ||
+      preference < 0 || preference > 2 || bitrate_mbps < 0 || bitrate_mbps > 100) return {};
+  auto subscription = PreviewSubscription::Interactive(quality, frame_rate, preference, audio);
+  subscription.request_id = request_id;
+  subscription.max_bitrate_bps = bitrate_mbps * 1'000'000;
+  return subscription.ToJson().dump();
+}
+
+inline bool IsVideoSubscriptionStatus(const nlohmann::json& message) {
+  try {
+    if (!message.is_object() || message.at("type") != "deskhub_preview_status" ||
+        !message.at("version").is_number_integer() || message.at("version") != 1 ||
+        !message.at("request_id").is_number_integer() || !message.at("accepted").is_boolean()) return false;
+    const auto id = message.at("request_id").get<int64_t>();
+    return id > 0 && id <= UINT32_MAX;
+  } catch (...) { return false; }
 }
 
 inline std::string DisplayResolutionMessage(int display_id, const std::string& display_key,

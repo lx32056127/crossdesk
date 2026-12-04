@@ -285,6 +285,13 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
         return;
       }
     }
+    if (size <= 1024) {
+      const auto message = json::parse(data, data + size, nullptr, false);
+      if (mobile_controller::IsVideoSubscriptionStatus(message)) {
+        ctx->owner->Event(4, message);
+        return;
+      }
+    }
     RemoteAction action{};
     if (action.from_json(std::string(data, size))) {
       const auto message = action.to_json();
@@ -610,6 +617,15 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nVideoSettings)(
   const auto data = android_controller::VideoSettingsMessage(quality, rate, preference, static_cast<uint32_t>(request_id));
   if (data.empty()) return false;
   return MiniRtcSendReliableDataFrame(s->controller, data.data(), data.size(), kControlStream) == 0;
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nVideoSubscription)(
+    JNIEnv*, jclass, jlong handle, jint quality, jint rate, jint preference,
+    jint bitrate_mbps, jboolean audio, jlong request_id) {
+  auto* s = From(handle);
+  if (!s || !s->controller || s->stopping || request_id <= 0 || request_id > UINT32_MAX) return false;
+  const auto data = mobile_controller::VideoSubscriptionMessage(
+      quality, rate, preference, bitrate_mbps, audio, static_cast<uint32_t>(request_id));
+  return !data.empty() && MiniRtcSendReliableDataFrame(s->controller, data.data(), data.size(), kControlStream) == 0;
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nDisplayResolution)(
     JNIEnv* env, jclass, jlong handle, jint display_id, jstring display_key,

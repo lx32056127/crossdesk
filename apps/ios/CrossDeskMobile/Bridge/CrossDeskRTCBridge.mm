@@ -818,6 +818,35 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   });
 }
 
+- (void)sendVideoSubscriptionWithQuality:(NSInteger)quality
+                              frameRate:(NSInteger)frameRate
+                             preference:(NSInteger)preference
+                            bitrateMbps:(NSInteger)bitrateMbps
+                           audioEnabled:(BOOL)audioEnabled
+                              requestID:(uint32_t)requestID {
+  if (quality < 0 || quality > 2 || !crossdesk::IsVideoFrameRate(frameRate) ||
+      preference < 0 || preference > 2 || bitrateMbps < 0 || bitrateMbps > 100 || !requestID) return;
+  const uint64_t generation = _activeControllerGeneration.load();
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation] || !self->_state->controller_peer) return;
+    const auto message = crossdesk::mobile_controller::VideoSubscriptionMessage(
+        static_cast<int>(quality), static_cast<int>(frameRate), static_cast<int>(preference),
+        static_cast<int>(bitrateMbps), audioEnabled, requestID);
+    if (MiniRtcSendReliableDataFrame(self->_state->controller_peer, message.data(),
+                                    message.size(), kControlStream) != 0) {
+      const auto failed = nlohmann::json{{"type", "deskhub_preview_status"}, {"version", 1},
+                                        {"request_id", requestID}, {"accepted", false}}.dump();
+      NSData *status = [NSData dataWithBytes:failed.data() length:failed.size()];
+      DispatchMain(^{
+        if (![self isControllerGenerationActive:generation]) return;
+        id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
+        if ([delegate respondsToSelector:@selector(rtcBridge:didReceiveVideoSubscription:)])
+          [delegate rtcBridge:self didReceiveVideoSubscription:status];
+      });
+    }
+  });
+}
+
 - (void)sendDisplayResolution:(NSInteger)displayID
                   displayKey:(NSString *)displayKey
                        width:(NSInteger)width
@@ -1983,6 +2012,17 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
             self->_state->identity_base, "CrossDesk iOS");
         if (proof && !proof->empty())
           MiniRtcSendReliableDataFrame(self->_state->controller_peer, proof->data(), proof->size(), kControlStream);
+      });
+      return;
+    }
+    if (size <= 1024 && crossdesk::mobile_controller::IsVideoSubscriptionStatus(
+            nlohmann::json::parse(data, data + size, nullptr, false))) {
+      NSData *status = [NSData dataWithBytes:data length:size];
+      DispatchMain(^{
+        if (![self isControllerGenerationActive:generation]) return;
+        id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
+        if ([delegate respondsToSelector:@selector(rtcBridge:didReceiveVideoSubscription:)])
+          [delegate rtcBridge:self didReceiveVideoSubscription:status];
       });
       return;
     }

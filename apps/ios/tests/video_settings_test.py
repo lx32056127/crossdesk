@@ -1,13 +1,13 @@
-"""Exercise the production live-video settings state with the Apple Swift runtime."""
+"""Exercise the production live-video settings state with the Swift Foundation runtime."""
 
 from pathlib import Path
 import subprocess
-import sys
+import shutil
 import tempfile
 import unittest
 
 
-@unittest.skipUnless(sys.platform == "darwin", "requires the Apple Swift runtime")
+@unittest.skipUnless(shutil.which("swiftc"), "requires Swift Foundation toolchain")
 class VideoSettingsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -16,6 +16,7 @@ class VideoSettingsTest(unittest.TestCase):
         root = Path(cls.temp.name)
         harness = root / "VideoSettingsTests.swift"
         harness.write_text(r'''
+import Foundation
 func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
     if !condition() { fatalError(message) }
 }
@@ -45,6 +46,49 @@ enum VideoSettingsTests {
                     }
                 }
             }
+            return
+        }
+
+        if test == "bitrate" {
+            state.setSupported(true, highFrameRate: true)
+            state.setBitrateSupported(true)
+            let game = RemoteVideoSettings(quality: 1, frameRate: 144, preference: 0, bitrateMbps: 20)
+            let office = RemoteVideoSettings(quality: 2, frameRate: 60, preference: 1, bitrateMbps: 40)
+            let gameID = state.begin(game)!, officeID = state.begin(office)!
+            func reply(_ id: UInt32, _ accepted: Bool) -> Data {
+                return try! JSONSerialization.data(withJSONObject: ["type": "deskhub_preview_status",
+                    "version": 1, "request_id": id, "accepted": accepted])
+            }
+            state.receive(game, requestID: officeID, accepted: true)
+            expect(state.pending && state.applied == initial, "Wrong protocol cannot acknowledge a subscription")
+            state.receiveSubscription(reply(officeID + 1, true))
+            expect(state.pending, "Unknown reply is ignored")
+            state.receiveSubscription(reply(gameID, true))
+            expect(state.selection == office && state.applied == game, "Old success establishes rollback only")
+            state.receiveSubscription(reply(officeID, false))
+            expect(state.selection == game && state.failed, "Rejection restores bitrate and video together")
+            let retry = state.begin(office)!
+            state.expire(requestID: retry)
+            state.receiveSubscription(reply(retry, true))
+            expect(state.selection == office && !state.failed, "Late confirmation preserves bitrate")
+            expect(state.begin(RemoteVideoSettings(bitrateMbps: 101)) == nil, "Ceiling is bounded")
+            state.setSupported(false)
+            state.receiveSubscription(reply(retry, true))
+            expect(!state.pending && !state.supportsBitrate, "Capability loss disables bitrate")
+            return
+        }
+        if test == "profiles" {
+            let defaults = UserDefaults(suiteName: "CrossDeskVideoSettingsTests")!
+            defer { defaults.removePersistentDomain(forName: "CrossDeskVideoSettingsTests") }
+            defaults.set(Data(#"{"quality":1,"frameRate":30,"preference":0}"#.utf8), forKey: "videoProfile:host:0")
+            let migrated = RemoteVideoProfileStore.load(mode: 0, key: "host", defaults: defaults)
+            expect(migrated.quality == 1 && migrated.frameRate == 30 && migrated.bitrateMbps == 0, "Old profiles migrate")
+            let game = RemoteVideoSettings(quality: 1, frameRate: 144, preference: 0, bitrateMbps: 20)
+            let office = RemoteVideoSettings(quality: 2, frameRate: 60, preference: 1, bitrateMbps: 40)
+            RemoteVideoProfileStore.remember(game, key: "host", defaults: defaults)
+            RemoteVideoProfileStore.remember(office, key: "host", defaults: defaults)
+            expect(RemoteVideoProfileStore.load(mode: 0, key: "host", defaults: defaults) == game, "Game profile isolated")
+            expect(RemoteVideoProfileStore.selected(key: "host", fallback: 0, defaults: defaults) == office, "Office profile restored")
             return
         }
 
@@ -107,8 +151,14 @@ enum VideoSettingsTests {
 ''')
         source = Path(__file__).resolve().parents[1] / "CrossDeskMobile/RemoteVideoSettings.swift"
         cls.binary = root / "video-settings-tests"
-        subprocess.run(["xcrun", "swiftc", str(source), str(harness),
+        subprocess.run([shutil.which("swiftc"), str(source), str(harness),
                         "-o", str(cls.binary)], check=True, capture_output=True, text=True)
+
+    def test_bitrate_replies(self):
+        self.run_case("bitrate")
+
+    def test_profile_migration_and_modes(self):
+        self.run_case("profiles")
 
     def test_protocol_values(self):
         self.run_case("invalid")

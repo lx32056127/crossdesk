@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <remote_action.h>
+#include <minirtc.h>
 
 #include "device_controller.h"
 #include "display_info.h"

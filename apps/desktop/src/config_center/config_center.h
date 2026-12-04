@@ -8,6 +8,7 @@
 #define _CONFIG_CENTER_H_
 
 #include <minirtc.h>
+#include <video_profiles.h>
 
 #include <atomic>
 #include <initializer_list>
@@ -84,6 +85,9 @@ class ConfigCenter {
   int SetPauseVideoWhenMinimized(bool enabled);
   int SetInputSensitivity(const std::string& device, int mouse_percent, int wheel_percent);
   int SetStreamWindowSize(const std::string& device, StreamWindowSize size);
+  VideoProfiles GetVideoProfiles(const std::string& device) const;
+  int RememberVideoProfile(const std::string& device, VideoSettings settings);
+  int RememberVideoBitrate(const std::string& device, int mode, int mbps);
   int SetPortableServicePromptSuppressed(bool suppressed);
   int SetLastPresentedRelease(const std::string& version);
   int SetFileTransferSavePath(const std::string& path);
@@ -172,6 +176,8 @@ class ConfigCenter {
   std::atomic<int> mouse_sensitivity_percent_{100};
   int legacy_wheel_sensitivity_percent_ = 100;
   std::map<std::string, int> device_wheel_sensitivity_;
+  mutable std::mutex video_profiles_mutex_;
+  std::map<std::string, VideoProfiles> video_profiles_;
   bool portable_service_prompt_suppressed_ = false;
   std::string last_presented_release_;
   std::string file_transfer_save_path_ = "";

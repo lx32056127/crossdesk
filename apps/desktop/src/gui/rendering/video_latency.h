@@ -69,6 +69,9 @@ class VideoLatencyStats
     double average_ms;
     size_t samples;
     bool estimated;
+    double p50_ms = 0, p95_ms = 0, p99_ms = 0;
+    double capture_to_receive_ms = 0, receive_to_endpoint_ms = 0;
+    size_t split_samples = 0;
   };
 
   // Intervals between observed distinct render endpoints, not an assertion
@@ -273,6 +276,10 @@ class VideoLatencyStats
       }
     }
     if (!frame.capture_valid || ms < 0 || ms > 5000) return;
+    const double receive_ms = std::chrono::duration<double, std::milli>(
+        frame.received_time - frame.capture_time).count();
+    const double endpoint_ms = std::chrono::duration<double, std::milli>(
+        now - frame.received_time).count();
     if (frame.id <= last_id_) {
       // A presentation callback can arrive after GPU completion, including
       // callbacks for later frames. Upgrade its estimate without adding a
@@ -283,10 +290,10 @@ class VideoLatencyStats
           samples_.begin(), samples_.end(),
           [&](const Sample& value) { return value.id == frame.id; });
       if (sample == samples_.end() || !sample->estimated) return;
-      *sample = {frame.id, now, ms, false};
+      *sample = {frame.id, now, ms, false, receive_ms, endpoint_ms};
     } else {
       last_id_ = frame.id;
-      samples_.push_back({frame.id, now, ms, estimated});
+      samples_.push_back({frame.id, now, ms, estimated, receive_ms, endpoint_ms});
     }
     Prune(now);
   }
@@ -309,9 +316,28 @@ class VideoLatencyStats
     // Prefer actual presentations in the rolling window. Do not mix GPU and
     // screen endpoints, or let the newest not-yet-presented frame force an
     // otherwise precise measurement to be labelled approximate.
-    if (presented_count != 0)
-      return Snapshot{presented_sum / presented_count, presented_count, false};
-    return Snapshot{estimated_sum / samples_.size(), samples_.size(), true};
+    Snapshot result = presented_count
+        ? Snapshot{presented_sum / presented_count, presented_count, false}
+        : Snapshot{estimated_sum / samples_.size(), samples_.size(), true};
+    std::array<double, 240> sorted{};
+    size_t count = 0;
+    for (const auto& sample : samples_) {
+      if (sample.estimated != result.estimated) continue;
+      sorted[count++] = sample.ms;
+      if (sample.capture_to_receive_ms >= 0 && sample.receive_to_endpoint_ms >= 0) {
+        result.capture_to_receive_ms += sample.capture_to_receive_ms;
+        result.receive_to_endpoint_ms += sample.receive_to_endpoint_ms;
+        ++result.split_samples;
+      }
+    }
+    std::sort(sorted.begin(), sorted.begin() + count);
+    const auto percentile = [&](size_t percent) { return sorted[(count * percent + 99) / 100 - 1]; };
+    result.p50_ms = percentile(50); result.p95_ms = percentile(95); result.p99_ms = percentile(99);
+    if (result.split_samples) {
+      result.capture_to_receive_ms /= result.split_samples;
+      result.receive_to_endpoint_ms /= result.split_samples;
+    }
+    return result;
   }
 
   std::optional<DiagnosticsSnapshot> Reset(Clock::time_point now = Clock::now()) {
@@ -430,6 +456,7 @@ class VideoLatencyStats
     Clock::time_point time;
     double ms;
     bool estimated;
+    double capture_to_receive_ms = -1, receive_to_endpoint_ms = -1;
   };
   struct FrameGapState {
     uint64_t last_id = 0;

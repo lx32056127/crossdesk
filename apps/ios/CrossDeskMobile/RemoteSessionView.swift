@@ -1301,7 +1301,8 @@ private struct FloatingSessionMenu: View {
     let virtualMouseVisible: Bool
     let toggleMouse: () -> Void
     let releaseMouse: () -> Void
-    private enum Page { case controls, videoSettings, networkStats }
+    private enum Page { case controls, videoSettings, networkStats, power, tcpForward, microphone, gamepad }
+    @State private var showTerminal = false
     @State private var page: Page = .controls
     @State private var endpointsExpanded = false
     @State private var displayedNetworkSnapshot: RemoteNetworkSnapshot
@@ -1401,7 +1402,11 @@ private struct FloatingSessionMenu: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(NSLocalizedString("返回控制栏", comment: ""))
-                Text(page == .videoSettings ? NSLocalizedString("画面设置", comment: "") : NSLocalizedString("网络状态", comment: ""))
+                Text(page == .videoSettings ? NSLocalizedString("画面设置", comment: "") :
+                     page == .gamepad ? NSLocalizedString("实体手柄", comment: "") :
+                     page == .microphone ? NSLocalizedString("麦克风", comment: "") :
+                     page == .tcpForward ? NSLocalizedString("端口映射", comment: "") :
+                     page == .power ? NSLocalizedString("电源管理", comment: "") : NSLocalizedString("网络状态", comment: ""))
                     .font(.subheadline.weight(.semibold))
             } else {
                 Circle()
@@ -1763,12 +1768,28 @@ private struct FloatingVideoSettings: View {
                         get: { session.videoSettings.selection.frameRate },
                         set: { session.updateVideoSettings(frameRate: $0) }
                        ))
-            settingRow(NSLocalizedString("画面偏好", comment: ""), options: VideoAdaptationPolicy.allCases.map(\.title),
+            settingRow(NSLocalizedString("画面偏好", comment: ""), options: [NSLocalizedString("游戏低延迟", comment: ""), NSLocalizedString("办公高画质", comment: ""), NSLocalizedString("平衡", comment: "")],
                        values: VideoAdaptationPolicy.allCases.map { $0.bridgeValue.rawValue },
                        selection: Binding(
                         get: { session.videoSettings.selection.preference },
-                        set: { session.updateVideoSettings(preference: $0) }
+                        set: { session.selectVideoMode($0) }
                        ))
+            if session.videoSettings.supportsBitrate {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(NSLocalizedString("视频码率上限（Mbps）", comment: ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Picker(NSLocalizedString("视频码率上限（Mbps）", comment: ""), selection: Binding(
+                        get: { session.videoSettings.selection.bitrateMbps },
+                        set: { session.updateVideoSettings(bitrateMbps: $0) }
+                    )) {
+                        Text(NSLocalizedString("自动", comment: "")).tag(0)
+                        ForEach(1...100, id: \.self) { value in Text("\(value) Mbps").tag(value) }
+                    }
+                    .pickerStyle(.menu).disabled(!session.canChangeVideoSettings)
+                    Text(NSLocalizedString("0 为自动，1–100 为视频码率上限；实际码率随网络调整。", comment: ""))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(.vertical, 2)
         .sheet(isPresented: $showingResolutions) {

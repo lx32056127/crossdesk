@@ -30,6 +30,15 @@ struct PreviewSubscription {
   // 0 restores normal congestion control; absent preserves legacy wire format.
   std::optional<int> max_bitrate_bps;
 
+  // Combine the user's per-session ceiling with an optional wall allocation.
+  // Zero means automatic/unlimited. A zero wall allocation pauses fps before
+  // this step; applying a user ceiling must never resume that subscription.
+  void LimitBitrate(int ceiling_bps) {
+    if (ceiling_bps <= 0 || ceiling_bps > 100'000'000) return;
+    if (!max_bitrate_bps || !*max_bitrate_bps || *max_bitrate_bps > ceiling_bps)
+      max_bitrate_bps = ceiling_bps;
+  }
+
   static bool ValidResolution(int width, int height) {
     return (width == 0 && height == 0) ||
            (width >= 2 && height >= 2 && width <= 16384 && height <= 16384);

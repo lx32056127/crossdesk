@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstddef>
+#include <chrono>
 #include <mutex>
 #include <vector>
 
@@ -18,13 +19,17 @@ namespace crossdesk {
 
 class CapturedKeyboardQueue {
  public:
+  using Clock = std::chrono::steady_clock;
   struct Batch {
     std::vector<KeyboardInput> events;
     bool resync = false;
     PressedKeys pressed;
+    Clock::time_point oldest_at{};
   };
 
-  void Push(const KeyboardInput& input) {
+  // True only on an empty -> pending transition. The hook may post a UI wake
+  // after releasing this mutex; it must never send network data itself.
+  bool Push(const KeyboardInput& input, Clock::time_point now = Clock::now()) {
     std::lock_guard lock(mutex_);
     if (input.is_down)
       pressed_[input.key_code] =
@@ -32,25 +37,30 @@ class CapturedKeyboardQueue {
     else
       pressed_.erase(input.key_code);
 
-    if (resync_) return;
+    if (resync_) return false;
+    const bool wake = count_ == 0;
+    if (wake) oldest_at_ = now;
     if (count_ == kCapacity) {
       // The event history is incomplete. Retain the authoritative state,
       // including releases, rather than dropping arbitrary key edges.
       count_ = 0;
       resync_ = true;
-      return;
+      return false;
     }
     events_[count_++] = input;
+    return wake;
   }
 
   Batch Drain() {
     std::lock_guard lock(mutex_);
     Batch batch;
+    batch.oldest_at = oldest_at_;
     batch.resync = resync_;
     if (resync_) batch.pressed = pressed_;
     else batch.events.assign(events_.begin(), events_.begin() + count_);
     count_ = 0;
     resync_ = false;
+    oldest_at_ = {};
     return batch;
   }
 
@@ -59,6 +69,7 @@ class CapturedKeyboardQueue {
     count_ = 0;
     resync_ = false;
     pressed_.clear();
+    oldest_at_ = {};
   }
 
  private:
@@ -67,6 +78,7 @@ class CapturedKeyboardQueue {
   std::array<KeyboardInput, kCapacity> events_{};
   size_t count_ = 0;
   bool resync_ = false;
+  Clock::time_point oldest_at_{};
   PressedKeys pressed_;
 };
 

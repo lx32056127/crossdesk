@@ -588,8 +588,9 @@ int SessionDeviceManager::StartKeyboardCapturer() {
           auto *devices = static_cast<SessionDeviceManager *>(user_ptr);
           // Native hooks only enqueue; forwarding and logging stay off the
           // hook thread so they cannot trigger LowLevelHooksTimeout.
-          devices->captured_keyboard_inputs_.Push(
-              {key_code, is_down, scan_code, extended});
+          if (devices->captured_keyboard_inputs_.Push(
+                  {key_code, is_down, scan_code, extended}))
+            devices->owner_.NotifyCapturedKeyboardReady();
         }
       },
       this);
@@ -905,6 +906,12 @@ void SessionDeviceManager::UpdateInteractions() {
 
 void SessionDeviceManager::DrainCapturedKeyboardInput() {
   const auto inputs = captured_keyboard_inputs_.Drain();
+  if (inputs.oldest_at != std::chrono::steady_clock::time_point{}) {
+    LOG_DEBUG("Native keyboard dispatch: queue_us={} events={} resync={}",
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - inputs.oldest_at).count(),
+        inputs.events.size(), inputs.resync);
+  }
   if (owner_.privacy_.Snapshot().input_blocked) return;
   if (inputs.resync) {
     LOG_WARN("Captured keyboard queue overflow; reconciling pressed keys");

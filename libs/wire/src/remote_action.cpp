@@ -568,6 +568,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
           return false;
         output.vs.request_id = request_id.get<uint32_t>();
         output.vs.accepted = settings.value("accepted", false);
+        if (!ValidVideoSettings(output.vs)) return false;
         break;
       }
       case ControlType::audio_capture:

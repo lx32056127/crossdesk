@@ -110,6 +110,7 @@ typedef struct {
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveDisplayResolutions:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
+    didReceiveVideoSubscription:(NSData *)message;
     didFailDisplayResolutionRequest:(uint32_t)requestID;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveAnnouncementMessage:(NSData *)message;
@@ -181,6 +182,13 @@ typedef struct {
                          preference:(NSInteger)preference
                           requestID:(uint32_t)requestID
     NS_SWIFT_NAME(sendVideoSettings(quality:frameRate:preference:requestID:));
+- (void)sendVideoSubscriptionWithQuality:(NSInteger)quality
+                              frameRate:(NSInteger)frameRate
+                             preference:(NSInteger)preference
+                            bitrateMbps:(NSInteger)bitrateMbps
+                           audioEnabled:(BOOL)audioEnabled
+                              requestID:(uint32_t)requestID
+    NS_SWIFT_NAME(sendVideoSubscription(quality:frameRate:preference:bitrateMbps:audioEnabled:requestID:));
 - (void)sendDisplayResolution:(NSInteger)displayID
                   displayKey:(NSString *)displayKey
                        width:(NSInteger)width

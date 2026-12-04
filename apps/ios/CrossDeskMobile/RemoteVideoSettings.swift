@@ -1,22 +1,55 @@
 import Foundation
 
 // Values match crossdesk::VideoSettings on the reliable control stream.
-struct RemoteVideoSettings: Equatable {
+struct RemoteVideoSettings: Equatable, Codable {
     var quality = 2
     var frameRate = 60
     var preference = 1
+    var bitrateMbps = 0
 
     static let frameRates = [30, 60, 120, 144]
 
     var isValid: Bool {
         (0...2).contains(quality) && Self.frameRates.contains(frameRate) &&
-            (0...2).contains(preference)
+            (0...2).contains(preference) && (0...100).contains(bitrateMbps)
+    }
+}
+
+extension RemoteVideoSettings {
+    // Profiles written before bitrate control retain their quality and cadence.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        quality = try values.decode(Int.self, forKey: .quality)
+        frameRate = try values.decode(Int.self, forKey: .frameRate)
+        preference = try values.decode(Int.self, forKey: .preference)
+        bitrateMbps = try values.decodeIfPresent(Int.self, forKey: .bitrateMbps) ?? 0
+    }
+}
+
+enum RemoteVideoProfileStore {
+    static func load(mode: Int, key: String, defaults: UserDefaults = .standard) -> RemoteVideoSettings {
+        let mode = (0...2).contains(mode) ? mode : 1
+        guard !key.isEmpty, let data = defaults.data(forKey: "videoProfile:\(key):\(mode)"),
+              data.count <= 1024,
+              let value = try? JSONDecoder().decode(RemoteVideoSettings.self, from: data),
+              value.isValid, value.preference == mode else { return RemoteVideoSettings(preference: mode) }
+        return value
+    }
+    static func selected(key: String, fallback: Int, defaults: UserDefaults = .standard) -> RemoteVideoSettings {
+        let mode = defaults.object(forKey: "videoProfile:\(key):selected") as? Int ?? fallback
+        return load(mode: mode, key: key, defaults: defaults)
+    }
+    static func remember(_ value: RemoteVideoSettings, key: String, defaults: UserDefaults = .standard) {
+        guard !key.isEmpty, value.isValid, let data = try? JSONEncoder().encode(value) else { return }
+        defaults.set(data, forKey: "videoProfile:\(key):\(value.preference)")
+        defaults.set(value.preference, forKey: "videoProfile:\(key):selected")
     }
 }
 
 struct RemoteVideoSettingsState {
     private(set) var supported = false
     private(set) var supportsHighFrameRate = false
+    private(set) var supportsBitrate = false
     var frameRates: [Int] { supportsHighFrameRate ? RemoteVideoSettings.frameRates : [30, 60] }
     private(set) var selection: RemoteVideoSettings
     private(set) var applied: RemoteVideoSettings
@@ -24,6 +57,10 @@ struct RemoteVideoSettingsState {
     private(set) var pending = false
     private(set) var failed = false
     private var appliedRequestID: UInt32 = 0
+    private var requests: [UInt32: (settings: RemoteVideoSettings, subscription: Bool)] = [:]
+    private var requestOrder: [UInt32] = []
+
+    mutating func setBitrateSupported(_ value: Bool) { supportsBitrate = value }
 
     init(preference: Int = 1) {
         let settings = RemoteVideoSettings(preference: preference)
@@ -31,10 +68,19 @@ struct RemoteVideoSettingsState {
         applied = settings
     }
 
+    init(settings: RemoteVideoSettings) {
+        selection = settings.isValid ? settings : RemoteVideoSettings()
+        // A restored preference is a request, not a confirmed encoder state.
+        applied = RemoteVideoSettings()
+    }
+
     mutating func setSupported(_ value: Bool, highFrameRate: Bool = false) {
         supported = value
         supportsHighFrameRate = value && highFrameRate
+        if value && !highFrameRate && selection.frameRate > 60 { selection.frameRate = 60 }
         if !value {
+            supportsBitrate = false
+            requests.removeAll(); requestOrder.removeAll()
             selection = applied
             pending = false
             failed = false
@@ -44,6 +90,10 @@ struct RemoteVideoSettingsState {
     mutating func begin(_ settings: RemoteVideoSettings) -> UInt32? {
         guard supported, settings.isValid, frameRates.contains(settings.frameRate) else { return nil }
         requestID &+= 1
+        if requestID == 0 { requestID = 1 }
+        requests[requestID] = (settings, supportsBitrate)
+        requestOrder.append(requestID)
+        if requestOrder.count > 64 { requests.removeValue(forKey: requestOrder.removeFirst()) }
         selection = settings
         pending = true
         failed = false
@@ -52,6 +102,23 @@ struct RemoteVideoSettingsState {
 
     mutating func receive(_ settings: RemoteVideoSettings,
                           requestID responseID: UInt32, accepted: Bool) {
+        guard requests[responseID]?.subscription != true else { return }
+        var value = settings
+        value.bitrateMbps = requests[responseID]?.settings.bitrateMbps ?? settings.bitrateMbps
+        confirm(value, requestID: responseID, accepted: accepted)
+    }
+
+    mutating func receiveSubscription(_ data: Data) {
+        struct Status: Decodable { let type: String; let version: Int; let request_id: UInt32; let accepted: Bool }
+        guard supportsBitrate, data.count <= 1024,
+              let reply = try? JSONDecoder().decode(Status.self, from: data),
+              reply.type == "deskhub_preview_status", reply.version == 1, reply.request_id != 0,
+              let sent = requests[reply.request_id], sent.subscription else { return }
+        confirm(sent.settings, requestID: reply.request_id, accepted: reply.accepted)
+    }
+
+    private mutating func confirm(_ settings: RemoteVideoSettings,
+                                  requestID responseID: UInt32, accepted: Bool) {
         guard supported, settings.isValid, frameRates.contains(settings.frameRate),
               Int32(bitPattern: requestID &- responseID) >= 0 else { return }
         // A superseded success still establishes the rollback value for a

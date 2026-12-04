@@ -684,6 +684,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         activeRemoteID = identifier
         resolutionPreferenceKey = RemoteDisplayResolutionStore.key(host: configuration.host,
             port: configuration.signalPort, remoteID: identifier)
+        videoSettings = RemoteVideoSettingsState(settings: RemoteVideoProfileStore.selected(
+            key: resolutionPreferenceKey, fallback: videoAdaptationPolicy.bridgeValue.rawValue))
+        let clipboardKey = "clipboard:" + resolutionPreferenceKey
         activeDisplayName = ""
         displaySizes = []
         connectionRecorded = false
@@ -1168,19 +1171,34 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         return ""
     }
 
+    func selectVideoMode(_ mode: Int) {
+        guard (0...2).contains(mode) else { return }
+        var settings = RemoteVideoProfileStore.load(mode: mode, key: resolutionPreferenceKey)
+        if !videoSettings.supportsHighFrameRate { settings.frameRate = min(settings.frameRate, 60) }
+        updateVideoSettings(quality: settings.quality, frameRate: settings.frameRate, preference: mode,
+                            bitrateMbps: settings.bitrateMbps)
+    }
+
     func updateVideoSettings(quality: Int? = nil, frameRate: Int? = nil,
-                             preference: Int? = nil) {
+                             preference: Int? = nil, bitrateMbps: Int? = nil) {
         guard hasNetworkConsent, canChangeVideoSettings else { return }
         var settings = videoSettings.selection
         if let quality { settings.quality = quality }
         if let frameRate { settings.frameRate = frameRate }
         if let preference { settings.preference = preference }
+        if let bitrateMbps { settings.bitrateMbps = bitrateMbps }
         guard let requestID = videoSettings.begin(settings) else { return }
         videoSettingsTimeoutTask?.cancel()
-        bridge.sendVideoSettings(quality: settings.quality,
+        if videoSettings.supportsBitrate {
+            bridge.sendVideoSubscription(quality: settings.quality, frameRate: settings.frameRate,
+                preference: settings.preference, bitrateMbps: settings.bitrateMbps,
+                audioEnabled: audioEnabled, requestID: requestID)
+        } else {
+            bridge.sendVideoSettings(quality: settings.quality,
                                  frameRate: settings.frameRate,
                                  preference: settings.preference,
                                  requestID: requestID)
+        }
         videoSettingsTimeoutTask = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(nanoseconds: 5_000_000_000)
@@ -1210,6 +1228,15 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         // Host information can arrive before the connection-state callback.
         // The bridge already rejects callbacks from previous sessions.
         guard hasNetworkConsent else { return }
+        struct Host: Decodable {
+            let supports_deskhub_preview: Bool?
+            let supports_deskhub_bandwidth: Bool?
+        }
+        struct Capabilities: Decodable { let type: Int; let host_info: Host? }
+        if let info = try? JSONDecoder().decode(Capabilities.self, from: message), info.type == 3,
+           let host = info.host_info {
+            videoSettings.setBitrateSupported(host.supports_deskhub_preview == true && host.supports_deskhub_bandwidth == true)
+        }
         if let confirmed = displayResolutions.receive(message) {
             RemoteDisplayResolutionStore.remember(confirmed, key: resolutionPreferenceKey)
         }
@@ -1243,10 +1270,25 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
                    frameRate: Int, preference: Int,
                    requestID: UInt32, accepted: Bool) {
         guard hasNetworkConsent, isConnected else { return }
+        let wasPending = videoSettings.pending
         videoSettings.receive(RemoteVideoSettings(quality: quality,
                                                   frameRate: frameRate,
                                                   preference: preference),
                               requestID: requestID, accepted: accepted)
+        finishVideoSettingsResponse(wasPending: wasPending)
+    }
+
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveVideoSubscription message: Data) {
+        guard hasNetworkConsent, isConnected else { return }
+        let wasPending = videoSettings.pending
+        videoSettings.receiveSubscription(message)
+        finishVideoSettingsResponse(wasPending: wasPending)
+    }
+
+    private func finishVideoSettingsResponse(wasPending: Bool) {
+        if wasPending && !videoSettings.pending && !videoSettings.failed {
+            RemoteVideoProfileStore.remember(videoSettings.applied, key: resolutionPreferenceKey)
+        }
         if !videoSettings.pending {
             videoSettingsTimeoutTask?.cancel()
             videoSettingsTimeoutTask = nil
@@ -1267,6 +1309,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         audioEnabled.toggle()
         audioPlayer.setEnabled(audioEnabled)
         bridge.setAudioEnabled(audioEnabled)
+        if videoSettings.supportsBitrate { updateVideoSettings() }
+    }
     }
 
     func sendClipboard() {

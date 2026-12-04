@@ -39,6 +39,8 @@ final class SessionControls extends FrameLayout {
         keyboardInsets(height,height>ui.dp(80),0);
     }
     private TextView videoFeedback,resolutionButton,resolutionFeedback;
+    private LinearLayout bitrateRow;
+    private TextView bitrateButton;
     private RemoteDisplayResolutions resolutions=new RemoteDisplayResolutions();
     private int resolutionDisplay;
     private android.app.AlertDialog resolutionDialog;
@@ -228,7 +230,8 @@ final class SessionControls extends FrameLayout {
         if(transferLabel!=null){transferLabel.setText(transferStatus);transferLabel.setVisibility(transferStatus.isEmpty()?GONE:VISIBLE);}
         if(saveFileButton!=null)saveFileButton.setVisibility(hasReceivedFile?VISIBLE:GONE);
     }
-    private void closeMenu(){if(resolutionDialog!=null){resolutionDialog.dismiss();resolutionDialog=null;}resolutionButton=resolutionFeedback=null;if(menu!=null){removeView(menu);menu=null;menuScroll=null;}if(shield!=null){removeView(shield);shield=null;}videoFeedback=transferLabel=saveFileButton=null;privacyFeedback=privacyCaption=null;privacyButton=null;privacyIcon=null;trafficCells=null;trafficRows=null;networkDetails=null;encryptionLock=encryptionOpen=null;settingRows.clear();orb.setContentDescription(L10n.tr("展开远程控制菜单"));updateOrbIdleTimer();}
+    private void closeMenu(){closeMenu(false);}
+    private void closeMenu(boolean openingAnother){if(resolutionDialog!=null){resolutionDialog.dismiss();resolutionDialog=null;}resolutionButton=resolutionFeedback=null;bitrateRow=null;bitrateButton=null;if(menu!=null){removeView(menu);menu=null;menuScroll=null;}if(shield!=null){removeView(shield);shield=null;}videoFeedback=transferLabel=saveFileButton=null;privacyFeedback=privacyCaption=null;privacyButton=null;privacyIcon=null;trafficCells=null;trafficRows=null;networkDetails=null;encryptionLock=encryptionOpen=null;settingRows.clear();orb.setContentDescription(L10n.tr("展开远程控制菜单"));updateOrbIdleTimer();actions.gamepadMenuChanged(openingAnother);}
     private void openMenu(String page){
         cancelMouseInput();
         closeMenu();menuPage=page;
@@ -291,7 +294,12 @@ final class SessionControls extends FrameLayout {
             resolutionFeedback=ui.text("",12,false);resolutionFeedback.setTextColor(SECONDARY);resolutionFeedback.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(resolutionFeedback);ui.gap(body,12);renderResolutions();
             settingRows.add(new SettingRow(body,0,L10n.tr("画面质量"),new String[]{L10n.tr("低"),L10n.tr("中"),L10n.tr("高")},new int[]{0,1,2}));ui.gap(body,12);
             settingRows.add(new SettingRow(body,1,L10n.tr("画面采集帧率"),new String[]{"30 fps","60 fps","120 fps","144 fps"},new int[]{30,60,120,144}));ui.gap(body,12);
-            settingRows.add(new SettingRow(body,2,L10n.tr("画面偏好"),RemoteVideoSettings.preferences(),new int[]{0,1,2}));renderVideoSettings();
+            settingRows.add(new SettingRow(body,2,L10n.tr("画面偏好"),RemoteVideoSettings.preferences(),new int[]{0,1,2}));
+            bitrateRow=ui.column();ui.gap(bitrateRow,12);
+            TextView bitrateTitle=ui.text(L10n.tr("视频码率上限（Mbps）"),12,false);bitrateTitle.setTextColor(SECONDARY);bitrateRow.addView(bitrateTitle);ui.gap(bitrateRow,5);
+            bitrateButton=ui.action("",INK,this::chooseBitrate);bitrateButton.setTextSize(13);bitrateButton.setBackground(ui.background(0xFFF0F0F2,7));bitrateRow.addView(bitrateButton,ui.size(-1,34));
+            TextView bitrateHelp=ui.text(L10n.tr("0 为自动，1–100 为视频码率上限；实际码率随网络调整。"),11,false);bitrateHelp.setTextColor(SECONDARY);bitrateRow.addView(bitrateHelp);body.addView(bitrateRow);
+            renderVideoSettings();
         }
         ui.gap(menu,9);TextView disconnect=ui.action(L10n.tr("断开连接"),Color.WHITE,()->{closeMenu();closeKeyboard();actions.disconnect();});disconnect.setMinHeight(ui.dp(34));disconnect.setTextSize(14);disconnect.setBackground(ui.background(RED,8));menu.addView(disconnect,ui.size(-1,34));
         addView(menu,new LayoutParams(panelWidth(getWidth()),panelHeight(getHeight())));orb.bringToFront();orb.setContentDescription(L10n.tr("收起远程控制菜单"));
@@ -362,7 +370,27 @@ final class SessionControls extends FrameLayout {
                 if(current!=null&&current.id==display.id&&current.key.equals(display.key))actions.displayResolution(display.modes.get(index));
             }).setNegativeButton(L10n.tr("取消"),null).show();
     }
+    private void chooseBitrate(){
+        if(!settings.bitrateSupported)return;
+        EditText input=new EditText(getContext());input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(3)});
+        input.setText(Integer.toString(settings.selection.bitrateMbps));input.selectAll();
+        input.setContentDescription(L10n.tr("视频码率上限（Mbps）"));
+        resolutionDialog=new android.app.AlertDialog.Builder(getContext())
+            .setTitle(L10n.tr("视频码率上限（Mbps）")).setMessage(L10n.tr("0 为自动，1–100 为视频码率上限；实际码率随网络调整。"))
+            .setView(input).setPositiveButton(L10n.tr("确定"),null).setNegativeButton(L10n.tr("取消"),null).create();
+        resolutionDialog.setOnShowListener(dialog->resolutionDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int value;try{value=Integer.parseInt(input.getText().toString());}catch(NumberFormatException ignored){value=-1;}
+            if(value<0||value>100){input.setError(L10n.tr("0 为自动，1–100 为视频码率上限；实际码率随网络调整。"));return;}
+            resolutionDialog.dismiss();resolutionDialog=null;
+            if(settings.bitrateSupported)actions.videoSettings(3,value);
+        }));resolutionDialog.show();
+    }
     private void renderVideoSettings(){
+        if(bitrateRow!=null){
+            bitrateRow.setVisibility(settings.bitrateSupported?VISIBLE:GONE);
+            bitrateButton.setText(settings.selection.bitrateMbps==0?L10n.tr("自动"):settings.selection.bitrateMbps+" Mbps");
+        }
         if(videoFeedback!=null){String feedback=settings.feedback();videoFeedback.setText(feedback);videoFeedback.setVisibility(feedback.isEmpty()?GONE:VISIBLE);}
         for(SettingRow row:settingRows)row.render();
     }

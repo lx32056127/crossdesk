@@ -209,6 +209,7 @@ struct RemoteSession {
   VideoSettings video_settings_{2, 60, 1};
   bool video_settings_supported_ = false;
   VideoSettings applied_video_settings_{2, 60, 1, 0, false};
+  std::optional<VideoSettings> video_profile_to_save_;  // Drained on the UI thread.
   bool video_settings_pending_ = false;
   bool video_settings_failed_ = false;
   uint64_t video_settings_request_tick_ = 0;

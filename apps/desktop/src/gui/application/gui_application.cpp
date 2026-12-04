@@ -1557,8 +1557,8 @@ void GuiApplication::InitializeUi() {
 #if defined(__APPLE__)
   ui_->video_scheduler.Start([this](double queued_ms) {
     for (auto& [_, view] : ui_->streams)
-      if (view.Visible() && view.session->frame_dirty_)
-        view.session->video_latency_->RecordFrameWake(queued_ms);
+      if (view.Visible() && view.video->frame_dirty_)
+        view.video->video_latency_->RecordFrameWake(queued_ms);
     PresentPendingVideoFrame();
   });
   std::atomic_store_explicit(&video_frame_wakeup_,
@@ -1571,6 +1571,9 @@ void GuiApplication::InitializeUi() {
       std::make_shared<const std::function<void()>>(
           [this] { RequestVideoPresent(); }), std::memory_order_release);
 #endif
+  std::atomic_store_explicit(&captured_keyboard_wakeup_,
+      std::make_shared<const std::function<void()>>(
+          [this] { RequestKeyboardDrain(); }), std::memory_order_release);
   // Keep the native Windows frame. On some OpenGL drivers winit's undecorated
   // window draws at the caption inset while mouse events use the client origin.
 #if defined(__linux__) && !defined(__OHOS__)
@@ -2694,6 +2697,60 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       props->video_settings_failed_ = false;
       props->video_settings_request_tick_ = SDL_GetTicks();
     }
+  };
+  stream->on_change_video_settings([change_video_settings](int quality, int fps, int preference) {
+    change_video_settings(quality, fps, preference);
+  });
+  stream->on_change_video_chroma([&view, change_video_settings](bool enabled) {
+    VideoSettings settings;
+    {
+      std::lock_guard lock(view.session->video_settings_mutex_);
+      if (!view.session->full_chroma_supported_) return;
+      settings = view.session->video_settings_;
+    }
+    const auto fps = std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(), settings.frame_rate)
+                     - kVideoFrameRates.begin();
+    change_video_settings(settings.quality, int(fps), settings.preference, enabled ? 1 : 0);
+  });
+  stream->on_change_video_hdr([&view, change_video_settings](bool enabled) {
+    VideoSettings settings{};
+    {
+      std::lock_guard lock(view.session->video_settings_mutex_);
+      if (!view.session->hdr_video_supported_) return;
+      settings = view.session->video_settings_;
+    }
+    const auto fps = std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(), settings.frame_rate)
+                     - kVideoFrameRates.begin();
+    change_video_settings(settings.quality, int(fps), settings.preference, enabled ? 0 : -1, enabled ? 1 : 0);
+  });
+  stream->on_change_video_bitrate([this, &view](slint::SharedString input) {
+    const std::string text(input);
+    int mbps = 0;
+    if (text.empty() || text.size() > 3 ||
+        !std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; }) ||
+        (mbps = std::stoi(text)) > 100) {
+      view.window->set_video_bitrate_feedback(UiText(localization::Literal(
+          "请输入 0–100 的整数", localization_language_index_)));
+      return;
+    }
+    const auto& props = view.session;
+    if (mbps < 0 || mbps > 100 || props->closing_ ||
+        !props->connection_established_ || !props->preview_subscription_supported_ ||
+        !props->preview_bandwidth_supported_) return;
+    int mode;
+    {
+      std::lock_guard lock(props->video_settings_mutex_);
+      if (props->video_settings_pending_) return;
+      mode = props->video_settings_.preference;
+    }
+    if (config_center_->RememberVideoBitrate(props->device_preference_key_, mode, mbps) != 0) {
+      view.window->set_video_bitrate_feedback(UiText(localization::Literal(
+          "保存失败，请重试", localization_language_index_)));
+      return;
+    }
+    view.window->set_video_bitrate_feedback("");
+    props->preview_needs_sync_ = true;
+  });
   });
   stream->on_change_remote_resolution([this, &view](int index) {
     const auto& props = view.session;
@@ -4494,11 +4551,22 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
         props->video_settings_failed_
             ? localization::video_settings_failed[localization_language_index_] : ""));
     view.confirmed_frame_rate = props->confirmed_frame_rate_.Get();
+    if (props->video_profile_to_save_) {
+      if (config_center_->RememberVideoProfile(props->device_preference_key_, *props->video_profile_to_save_) != 0)
+        LOG_WARN("Could not save device video profile");
+      props->video_profile_to_save_.reset();
+    }
+    stream->set_video_chroma_enabled(stream->get_video_settings_enabled() && !props->video_settings_pending_);
     stream->set_video_quality_index(props->video_settings_.quality);
     stream->set_high_frame_rate_supported(props->high_frame_rate_supported_);
     stream->set_frame_rate_index(int(std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(),
         props->video_settings_.frame_rate) - kVideoFrameRates.begin()));
     stream->set_adaptation_policy_index(props->video_settings_.preference);
+    const bool bitrate_supported = props->preview_subscription_supported_ && props->preview_bandwidth_supported_;
+    stream->set_video_bitrate_supported(bitrate_supported);
+    stream->set_video_bitrate_enabled(bitrate_supported && stream->get_video_settings_enabled() && !props->video_settings_pending_);
+    stream->set_video_bitrate_mbps(config_center_->GetVideoProfiles(
+        props->device_preference_key_).bitrate_mbps[props->video_settings_.preference]);
   }
   view.ObserveWindowState();
   stream->set_stats_visible(props->net_traffic_stats_button_pressed_);
@@ -4506,6 +4574,9 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   std::vector<slint::SharedString> displays;
   {
     std::lock_guard lock(props->remote_version_mutex_);
+    stream->set_display_available(!props->remote_host_info_received_ ||
+        (display >= 0 && size_t(display) < props->display_info_list_.size() &&
+         props->display_info_list_[display].width > 0 && props->display_info_list_[display].height > 0));
     displays.reserve(props->display_info_list_.size());
     for (size_t index = 0; index < props->display_info_list_.size(); ++index) {
       displays.emplace_back(UiText(localization::FormatDisplayLabel(
@@ -4595,7 +4666,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
 
   stream->set_stats_fps(UiText(std::to_string(props->fps_)));
   if (props->net_traffic_stats_button_pressed_) {
-    const auto decoded = props->received_video_stats_.Get();
+    const auto decoded = video->received_video_stats_.Get();
     stream->set_stats_decode_fps(UiText(decoded.fps ? std::to_string(*decoded.fps) : "—"));
     stream->set_stats_target_fps(UiText(view.confirmed_frame_rate ? std::to_string(*view.confirmed_frame_rate) : "—"));
   }
@@ -4603,16 +4674,16 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   const bool show_latency = props->net_traffic_stats_button_pressed_ &&
                             status == MiniRtcConnectionConnected;
   const bool refresh_latency = show_latency &&
-      (props->last_latency_refresh_ == std::chrono::steady_clock::time_point{} ||
-       now - props->last_latency_refresh_ >= 1s);
+      (video->last_latency_refresh_ == std::chrono::steady_clock::time_point{} ||
+       now - video->last_latency_refresh_ >= 1s);
   if (!show_latency) {
-    props->last_latency_refresh_ = {};
-    props->video_latency_snapshot_.reset();
+    video->last_latency_refresh_ = {};
+    video->video_latency_snapshot_.reset();
   } else if (refresh_latency) {
-    props->last_latency_refresh_ = now;
-    props->video_latency_snapshot_ = props->video_latency_->Get(now);
+    video->last_latency_refresh_ = now;
+    video->video_latency_snapshot_ = video->video_latency_->Get(now);
   }
-  const auto& latency = props->video_latency_snapshot_;
+  const auto& latency = video->video_latency_snapshot_;
   stream->set_stats_video_latency(UiText(
           latency ? std::to_string(
                         static_cast<int>(std::lround(latency->average_ms))) +
@@ -4651,14 +4722,30 @@ void GuiApplication::SyncSessionVideoStats() {
     props->UpdatePresentationFps(connected, now);
     const bool paused = props->preview_subscription_supported_ &&
                         props->preview_requested_.fps == 0;
-    const auto* view = FindStreamView(id);
+    const auto primary = ui_->streams.find(id);
+    const auto* view = primary == ui_->streams.end() ? nullptr : &primary->second;
     const bool active = connected && view && view->Visible() && !props->closing_ && !paused;
     LogVideoFrameDiagnostics(id,
         props->video_latency_->SetFrameGapTrackingEnabled(
             active, props->selected_display_, now));
     if (active && log) {
       LogVideoFrameDiagnostics(id, props->video_latency_->TakeDiagnostics(now));
+      if (const auto latency = props->video_latency_->Get(now)) {
+        const auto net = props->net_traffic_stats_.Load();
+        const auto codecs = props->net_traffic_stats_.LoadVideoCodecs();
+        LOG_INFO("Video latency baseline: remote={} display={} endpoint={} sample_window_ms=1000 "
+                 "samples={} avg_ms={} p50_ms={} p95_ms={} p99_ms={} "
+                 "capture_to_receive_avg_ms={} receive_to_endpoint_avg_ms={} split_samples={} "
+                 "rtt_ms={} mode={} encoder={} decoder={} present_fps={}",
+                 id, props->selected_display_.load(), latency->estimated ? "estimated" : "presented",
+                 latency->samples, latency->average_ms, latency->p50_ms, latency->p95_ms, latency->p99_ms,
+                 latency->capture_to_receive_ms, latency->receive_to_endpoint_ms, latency->split_samples,
+                 props->net_traffic_stats_.HasRecentReport(now) ? net.rtt_ms : -1,
+                 props->traversal_mode_.load() == MiniRtcTraversalP2P ? "direct" : "relay",
+                 codecs.remote_encoder, codecs.local_decoder, props->fps_);
+      }
     }
+  }
   }
 }
 
@@ -4692,6 +4779,23 @@ void GuiApplication::PresentPendingVideoFrame(std::optional<double> timer_latene
   }
 }
 
+void GuiApplication::RequestKeyboardDrain() {
+  if (keyboard_drain_queued_.exchange(true, std::memory_order_acq_rel)) return;
+  slint::invoke_from_event_loop([this] {
+    keyboard_drain_queued_.store(false, std::memory_order_release);
+    if (exit_ || !ui_ || ui_->releasing_input) return;
+    // The native foreground window or display subscription may have changed
+    // since the hook queued this event, before the periodic UI tick runs.
+    SyncStreamKeyboardFocus();
+    if (!focus_on_stream_window_ ||
+        !start_keyboard_capturer_ || !keyboard_capturer_is_started_) return;
+    // Focus transitions clear the capture queue synchronously. A wake queued
+    // for an older window can only drain current events, never replay old keys.
+    devices_.DrainCapturedKeyboardInput();
+    keyboard_.SendHeartbeat(false);
+  });
+}
+
 void GuiApplication::RequestVideoPresent() {
   if (!video_present_enabled_.load(std::memory_order_relaxed)) return;
   // A decoder thread can produce frames faster than the UI drains wakeups, and
@@ -4708,8 +4812,8 @@ void GuiApplication::RequestVideoPresent() {
     const double queued_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - queued_at).count();
     for (auto& [_, view] : ui_->streams) {
-      if (view.Visible() && view.session->frame_dirty_)
-        view.session->video_latency_->RecordFrameWake(queued_ms);
+      if (view.Visible() && view.video->frame_dirty_)
+        view.video->video_latency_->RecordFrameWake(queued_ms);
     }
     PresentPendingVideoFrame();
   });
@@ -4761,7 +4865,7 @@ void GuiApplication::ScheduleNextVideoFrame() {
         now - next_video_frame_time_).count();
     for (auto& [_, view] : ui_->streams) {
       if (!view.Visible()) continue;
-      view.session->video_latency_->RecordSchedulerTick(
+      view.video->video_latency_->RecordSchedulerTick(
           lateness_ms, (now - next_video_frame_time_) / frame_interval);
     }
     // Measure a long stall before resynchronizing, without replaying missed
@@ -7882,13 +7986,16 @@ void GuiApplication::SyncGallery() {
           demand.fps = 0;
         gallery::PreviewBandwidthDemand bandwidth;
         if (props->preview_bandwidth_supported_) {
-          demand.max_bitrate_bps = 0;
+          const auto profiles = config_center_->GetVideoProfiles(props->device_preference_key_);
+          demand.max_bitrate_bps = profiles.bitrate_mbps[demand.preference] * 1'000'000;
           if (props->wall_managed_ && demand.fps > 0) {
             bandwidth = {
                 gallery::PreviewBandwidthDemand::Estimate(
                     demand.width, demand.height,
                     demand.fps == 60 ? demand.frame_rate : demand.fps),
                 stream_visible || (visible && ui_->gallery_focus == gallery_id)};
+            if (*demand.max_bitrate_bps > 0)
+              bandwidth.desired_bps = std::min(bandwidth.desired_bps, *demand.max_bitrate_bps);
           }
         }
         bandwidth_demands.push_back(bandwidth);
@@ -7903,7 +8010,9 @@ void GuiApplication::SyncGallery() {
     auto& demand = pending_previews[i].demand;
     // Quantize down to avoid resending subscriptions for sub-kbit rounding.
     const int bitrate = allocations[i] / 1000 * 1000;
+    const int user_ceiling = demand.max_bitrate_bps.value_or(0);
     demand.max_bitrate_bps = bitrate;
+    demand.LimitBitrate(user_ceiling);
     if (!bitrate) demand.fps = 0;
   }
   for (auto& pending : pending_previews) {
@@ -7936,6 +8045,8 @@ void GuiApplication::Cleanup() {
   // This covers every platform: the wakeup may be invoked from a decoder thread
   // that outlives the window.
   video_present_enabled_.store(false, std::memory_order_relaxed);
+  std::atomic_store_explicit(&captured_keyboard_wakeup_,
+      std::shared_ptr<const std::function<void()>>{}, std::memory_order_release);
   std::atomic_store_explicit(&video_frame_wakeup_,
       std::shared_ptr<const std::function<void()>>{}, std::memory_order_release);
 #if defined(__APPLE__)

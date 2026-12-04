@@ -565,6 +565,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         resetVideoSettings();
         previewCapture=previews.begin(serverKey(),id);previewCopying=false;previewAttempts=0;
         connectedRemote=id;pendingPassword=rememberPassword?secret:"";ready=false;muted=false;selectedDisplay=0;hostPlatform="";remoteClipboard="";displays=new JSONArray();preferences.edit().putString("lastRemote",id).apply();
+        int savedMode=preferences.getInt(videoProfileKey()+":selected",videoSettings.selection.preference);
+        videoSettings.selection=loadVideoProfile(savedMode);
         if (!id.contains(":")) {
             ensureSignaling();
             if(signaling==null){pendingPassword="";toast(L10n.tr("请先完成联网授权"));return;}
@@ -592,10 +594,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void key(int code){tapKey(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){if(ready&&session!=null)session.chord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
-            public void mute(){muted=!muted;if(session!=null)session.control(2,muted?0:1);controls.setMuted(muted);}
+            public void mute(){muted=!muted;if(session!=null)session.control(2,muted?0:1);controls.setMuted(muted);if(videoSettings.bitrateSupported)updateVideoSettings(videoSettings.selection);}
             public void mouse(){boolean relative=!preferences.getBoolean("relativeMouse",true);preferences.edit().putBoolean("relativeMouse",relative).apply();video.setRelative(relative);controls.setRelative(relative);}
             public void displayResolution(RemoteDisplayResolutions.Mode mode){updateDisplayResolution(mode);}
-            public void videoSettings(int field,int value){RemoteVideoSettings.Values old=MainActivity.this.videoSettings.selection;updateVideoSettings(new RemoteVideoSettings.Values(field==0?value:old.quality,field==1?value:old.frameRate,field==2?value:old.preference));}
+            public void videoSettings(int field,int value){RemoteVideoSettings.Values old=MainActivity.this.videoSettings.selection;updateVideoSettings(field==2?loadVideoProfile(value):new RemoteVideoSettings.Values(field==0?value:old.quality,field==1?value:old.frameRate,old.preference,field==3?value:old.bitrateMbps));}
         });controls.setHostPlatform(hostPlatform);controls.setRelative(preferences.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.attachGamePad(session,video);
         video.videoBottomChanged = controls::videoBottomChanged;
@@ -1158,10 +1160,26 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
         videoSettings=new RemoteVideoSettings(preferences.getInt("videoPreference",1),Math.max(metrics.widthPixels,metrics.heightPixels));
     }
+    private String videoProfileKey(){return "videoProfiles:"+new JSONArray().put(serverKey()).put(connectedRemote).toString();}
+    private RemoteVideoSettings.Values loadVideoProfile(int mode){
+        if(mode<0||mode>2)mode=1;
+        String key=videoProfileKey()+":"+mode;
+        android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
+        int defaultQuality=Math.max(metrics.widthPixels,metrics.heightPixels)<=1280?0:1;
+        RemoteVideoSettings.Values value=new RemoteVideoSettings.Values(preferences.getInt(key+":quality",defaultQuality),preferences.getInt(key+":fps",30),mode,Math.max(0,Math.min(100,preferences.getInt(key+":bitrate",0))));
+        if(!value.valid())value=new RemoteVideoSettings.Values(defaultQuality,30,mode);
+        if(videoSettings.supported&&!videoSettings.highFrameRate&&value.frameRate>60)value=new RemoteVideoSettings.Values(value.quality,60,mode,value.bitrateMbps);
+        return value;
+    }
+    private void rememberVideoProfile(){
+        RemoteVideoSettings.Values value=videoSettings.applied;
+        String key=videoProfileKey()+":"+value.preference;
+        preferences.edit().putInt(videoProfileKey()+":selected",value.preference).putInt(key+":quality",value.quality).putInt(key+":fps",value.frameRate).putInt(key+":bitrate",value.bitrateMbps).apply();
+    }
     private void updateVideoSettings(RemoteVideoSettings.Values value){
         if(!ready||session==null||!preferences.getBoolean("networkConsent",false))return;
         long request=videoSettings.begin(value);if(request<0)return;
-        cancelVideoSettingsTimeout();if(controls!=null)controls.videoSettings(videoSettings);session.videoSettings(value,request);
+        cancelVideoSettingsTimeout();if(controls!=null)controls.videoSettings(videoSettings);session.videoSettings(value,request,videoSettings.bitrateSupported,!muted);
         videoSettingsTimeout=()->{videoSettings.expire(request);if(controls!=null)controls.videoSettings(videoSettings);};mainHandler.postDelayed(videoSettingsTimeout,5000);
     }
     @Override public void data(JSONObject message){
@@ -1174,14 +1192,23 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if(message.optInt("type",-1)==16)return;
         }
         if(message.optInt("type",-1)==5){JSONObject service=message.optJSONObject("service_status");remoteServiceAvailable=service!=null&&service.optBoolean("available",false);return;}
-        if(message.optInt("type",-1)==12){if(!ready)return;videoSettings.receive(message);if(!videoSettings.pending)cancelVideoSettingsTimeout();if(controls!=null)controls.videoSettings(videoSettings);return;}
+        if(message.optInt("type",-1)==12||"deskhub_preview_status".equals(message.optString("type"))){
+            if(!ready)return;
+            boolean wasPending=videoSettings.pending;
+            videoSettings.receive(message);
+            if(wasPending&&!videoSettings.pending&&!videoSettings.failed)rememberVideoProfile();
+            if(!videoSettings.pending)cancelVideoSettingsTimeout();
+            if(controls!=null)controls.videoSettings(videoSettings);
+            return;
+        }
         JSONObject info=message.optJSONObject("host_info");
         if(info!=null){
             hostPlatform=info.optString("platform","");JSONArray list=info.optJSONArray("displays");if(list!=null)displays=list;history.metadata(serverKey(),connectedRemote,info.optString("host_name"),hostPlatform);
             if(controls!=null)controls.setHostPlatform(hostPlatform);
             if(video!=null)video.refreshCursorVisibility();
             if(controls!=null)controls.refreshTouchCapability();
-            boolean wasSupported=videoSettings.supported;videoSettings.setSupported(info.optBoolean("supports_video_settings", false), info.optBoolean("supports_high_frame_rate", false));
+            boolean wasSupported=videoSettings.supported;videoSettings.setSupported(info.optBoolean("supports_video_settings", false), info.optBoolean("supports_high_frame_rate", false),info.optBoolean("supports_deskhub_preview",false)&&info.optBoolean("supports_deskhub_bandwidth",false));
+            if(!wasSupported&&videoSettings.supported&&!videoSettings.highFrameRate&&videoSettings.selection.frameRate>60){RemoteVideoSettings.Values old=videoSettings.selection;videoSettings.selection=new RemoteVideoSettings.Values(old.quality,60,old.preference,old.bitrateMbps);}
             if(!videoSettings.supported)cancelVideoSettingsTimeout();
             if(controls!=null)controls.videoSettings(videoSettings);
             if(videoSettings.supported&&!wasSupported)updateVideoSettings(videoSettings.selection);
