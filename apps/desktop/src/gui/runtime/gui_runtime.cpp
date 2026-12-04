@@ -117,6 +117,10 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
   auto message = wheel ? std::string{} : action.to_json();
   for (const auto& [id, props] : remote_sessions_) {
     if ((!group && id != target_id) || !available(props)) continue;
+    if (mouse) {
+      action.pointer_display = props->multiple_displays_supported_ ? props->input_display_.load() : -1;
+      if (!wheel) message = action.to_json();
+    }
     if (wheel) {
       const int steps = props->scroll_.Consume(action.m.flag == MouseFlag::wheel_vertical,
           wheel_delta, config_center_->GetWheelSensitivityPercent(props->device_preference_key_));
@@ -124,6 +128,7 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
       RemoteAction scaled{};
       scaled.type = ControlType::mouse;
       scaled.m = action.m;
+      scaled.pointer_display = action.pointer_display;
       scaled.m.s = steps;
 #ifdef _WIN32
       if (action.m.flag == MouseFlag::wheel_horizontal) {

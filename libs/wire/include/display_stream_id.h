@@ -9,8 +9,22 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 
 namespace crossdesk {
+
+// Strict inverse: malformed or out-of-range IDs must never select screen 0.
+inline int DisplayStreamIndex(std::string_view id) {
+  if (id.substr(0, 7) != "Display") return -1;
+  id.remove_prefix(7);
+  if (id.empty() || id.size() > 2 || id.front() == '0') return -1;
+  int number = 0;
+  for (char c : id) {
+    if (c < '0' || c > '9') return -1;
+    number = number * 10 + c - '0';
+  }
+  return number >= 1 && number <= 32 ? number - 1 : -1;
+}
 
 // MiniRTC stream identifiers are wire-facing logical identifiers. Keep
 // them independent from platform display handles and user-visible names, both

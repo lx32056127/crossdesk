@@ -435,6 +435,8 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         props->traversal_mode_ = MiniRtcTraversalMode::MiniRtcTraversalUnknown;
         props->enable_mouse_control_ = false;
         props->preview_subscription_supported_ = false;
+        props->multiple_displays_supported_ = false;
+        props->display_subscription_resync_ = true;
         {
           std::lock_guard lock(props->display_frames_mutex_);
           for (const auto& [_, frame] : props->display_frames_) frame->stream_window_open_ = false;
@@ -531,6 +533,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         const auto previous = runtime->connection_status_.find(remote_id);
         if (previous == runtime->connection_status_.end() || previous->second != status) {
           runtime->preview_subscriptions_.Remove(remote_id);
+          runtime->display_subscriptions_.Remove(remote_id);
           runtime->devices_.RemoveVideoColors(remote_id);
         }
         runtime->disconnect_lock_.Connected(remote_id);
@@ -691,6 +694,8 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.i.supports_deskhub_resolution = true;
   action.i.supports_deskhub_fps15 = true;
   action.i.supports_deskhub_bandwidth = true;
+#ifdef _WIN32
+  action.i.supports_multiple_displays = true;
   action.i.supports_full_chroma = MiniRtcSupportsFullChroma(true);
   action.i.supports_hdr_video = MiniRtcSupportsHdr(true);
   action.i.supports_file_browser = UserSessionFeaturesAvailable();

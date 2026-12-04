@@ -37,6 +37,7 @@
 #include "runtime/trusted_devices.h"
 #include "runtime/device_totp.h"
 #include "runtime/desktop_tcp_forward.h"
+#include "runtime/display_subscriptions.h"
 #ifdef __APPLE__
 #include "platform/macos/gui/runtime/mac_permission_migration.h"
 #endif
@@ -63,6 +64,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   };
 
   DesktopTcpForward tcp_forward_;
+  DisplaySubscriptions display_subscriptions_;
   std::optional<DesktopTcpForward::Link> TcpLink(const std::string& peer, bool host);
   bool SendTcpFrame(const DesktopTcpForward::Link& link, std::string_view data);
   std::mutex account_mutex_;

@@ -161,6 +161,121 @@ int SessionDeviceManager::EnsureCaptureReady() {
   return screen_capturer_ ? 0 : InitializeScreenCapturer();
 }
 
+void SessionDeviceManager::DeliverCapturedFrame(unsigned char* data, int size, int width, int height,
+    const char* display_name, const MiniRtcNativeVideoFrame* native_frame, bool supplementary) {
+#ifdef _WIN32
+  if (supplementary) {
+    const auto* windows = dynamic_cast<ScreenCapturerWin*>(screen_capturer_);
+    if (!windows || !windows->CanCaptureAdditionalDisplays()) return;
+  }
+#endif
+  if (size == ScreenCapturer::kBackendReset) {
+    capture_restart_pending_ = true;
+    return;
+  }
+  if (size < 0 || width <= 0 || height <= 0) return;
+  // Normal and secure desktop callbacks can overlap during handoff.
+  std::lock_guard delivery_lock(capture_delivery_mutex_);
+  const int fps = capture_frame_rate_.load(std::memory_order_relaxed);
+  const auto now_time = std::chrono::steady_clock::now();
+  bool from_secure_desktop = false;
+#ifdef _WIN32
+  owner_.host_capture_tick_ = SDL_GetTicks();
+  from_secure_desktop = !supplementary &&
+      ScreenCapturerWin::CurrentFrameIsFromSecureDesktop();
+#endif
+  if (!supplementary) secure_desktop_video_ = from_secure_desktop;
+  const uint64_t capture_generation =
+      RecordCaptureCadence(now_time, fps, from_secure_desktop);
+  const auto stream_count = registered_display_stream_count_.load();
+  const std::string stream_id = ResolveDisplayStreamId(
+      display_name, stream_count, -1, last_video_frame_stream_id_);
+  if (capture_restart_pending_.exchange(false)) capture_schedule_.Reset();
+  if (!supplementary && stream_id != last_video_frame_stream_id_)
+    capture_schedule_.Forget(stream_id);
+  const auto admission = capture_schedule_.Admit(stream_id, now_time, fps, from_secure_desktop);
+  if (!admission.send) {
+    std::lock_guard<std::mutex> lock(capture_metrics_mutex_);
+    if (capture_generation == capture_metrics_generation_)
+      ++capture_rate_drops_;
+    return;
+  }
+
+  const auto connected_remote_ids = owner_.ConnectedControllers();
+
+  // Capture can still deliver frames while ICE is gathering or after
+  // the final controller disconnects. Do not broadcast those frames to
+  // MiniRTC: a broadcast also reaches newly joining peers whose ICE
+  // transport is not ready yet.
+  if (connected_remote_ids.empty()) return;
+
+  if (stream_id.empty()) {
+    if (!invalid_video_stream_id_logged_) {
+      LOG_ERROR(
+          "Drop captured frames with an empty or unregistered video "
+          "stream id, reported='{}', registered_streams={}",
+          display_name ? display_name : "",
+          stream_count);
+      invalid_video_stream_id_logged_ = true;
+    }
+    return;
+  }
+  invalid_video_stream_id_logged_ = false;
+  const bool request_keyframe = admission.keyframe;
+
+  MiniRtcVideoFrame frame{};
+  frame.data = reinterpret_cast<const char *>(data);
+  frame.size = size;
+  frame.width = width;
+  frame.height = height;
+
+  frame.native_frame = native_frame;
+  const auto send_started = std::chrono::steady_clock::now();
+  uint64_t send_errors = 0;
+  for (const std::string &remote_id : connected_remote_ids) {
+    if (owner_.managed_host_frontend_ && remote_id.rfind("lan/", 0) != 0) continue;
+    const int display = DisplayStreamIndex(stream_id);
+    // The service captures one security surface. Deliver it under each
+    // subscribed stream so a viewer on a secondary monitor can still unlock.
+    // Pointer injection uses the security surface's physical monitor below.
+    const auto targets = from_secure_desktop
+        ? owner_.display_subscriptions_.Targets(remote_id, display)
+        : std::vector<int>{display};
+    for (int target : targets) {
+      if (!from_secure_desktop &&
+          !owner_.display_subscriptions_.Wants(remote_id, target, owner_.selected_display_)) continue;
+      const auto target_stream = MakeDisplayStreamId(target);
+      const bool send_frame = owner_.DisplayResolutionsReadyForCapture(remote_id) &&
+          owner_.preview_subscriptions_.ShouldSend(remote_id, now_time, target_stream);
+      if (!send_frame && !request_keyframe) continue;
+      if (owner_.WithController(
+              remote_id, [&](MiniRtcPeerPtr* peer, const std::string& wire) {
+                if (request_keyframe) MiniRtcRequestVideoKeyFrame(peer, target_stream.c_str());
+                if (!send_frame) return 0;
+                frame.captured_timestamp = MiniRtcGetSystemTimeMicros(peer);
+                return PeerSendVideoFrameToPeer(peer, &frame, target_stream.c_str(),
+                                                wire.data(), wire.size());
+              }) != 0) ++send_errors;
+    }
+  }
+  const auto send_us =
+      std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - send_started)
+          .count();
+  {
+    std::lock_guard<std::mutex> lock(capture_metrics_mutex_);
+    // A callback already forwarding during stop/restart belongs to its
+    // original window, not the new capture session.
+    if (capture_generation == capture_metrics_generation_) {
+      ++capture_forwarded_;
+      capture_send_errors_ += send_errors;
+      capture_send_us_ += send_us;
+      capture_max_send_us_ =
+          std::max<int64_t>(capture_max_send_us_, send_us);
+    }
+  }
+  if (!supplementary) last_video_frame_stream_id_ = stream_id;
+}
 
 bool SessionDeviceManager::SupportsFullChroma() {
 #ifdef _WIN32
@@ -254,6 +369,7 @@ void SessionDeviceManager::UpdateSupplementaryCaptures(const std::vector<std::st
   }
 #endif
 }
+
 int SessionDeviceManager::InitializeScreenCapturer() {
 #ifdef __APPLE__
   if (!owner_.EnsureMacScreenRecordingPermission()) {
@@ -274,7 +390,7 @@ int SessionDeviceManager::InitializeScreenCapturer() {
   }
 #endif
 
-  next_frame_deadline_ = {};
+  capture_schedule_.Reset();
   ResetCaptureMetrics();
   const int initial_rate = capture_frame_rate_.load(std::memory_order_relaxed);
   LOG_INFO("Init screen capturer with {} fps", initial_rate);
@@ -283,107 +399,10 @@ int SessionDeviceManager::InitializeScreenCapturer() {
   last_video_frame_stream_id_.clear();
   invalid_video_stream_id_logged_ = false;
 
-  const int init_ret = screen_capturer_->Init(
-      initial_rate, [this](unsigned char *data, int size, int width, int height,
-                       const char *display_name,
-                       const MiniRtcNativeVideoFrame *native_frame) {
-        if (size == ScreenCapturer::kBackendReset) {
-          capture_restart_pending_ = true;
-          return;
-        }
-        // Normal and secure desktop callbacks can overlap during handoff.
-        std::lock_guard delivery_lock(capture_delivery_mutex_);
-        const int fps = capture_frame_rate_.load(std::memory_order_relaxed);
-        const auto now_time = std::chrono::steady_clock::now();
-        bool from_secure_desktop = false;
-#ifdef _WIN32
-        owner_.host_capture_tick_ = SDL_GetTicks();
-        from_secure_desktop =
-            ScreenCapturerWin::CurrentFrameIsFromSecureDesktop();
-#endif
-        const uint64_t capture_generation =
-            RecordCaptureCadence(now_time, fps, from_secure_desktop);
-        const auto stream_count = registered_display_stream_count_.load();
-        const std::string stream_id = ResolveDisplayStreamId(
-            display_name, stream_count, -1, last_video_frame_stream_id_);
-        const bool source_changed = from_secure_desktop != last_frame_from_secure_desktop_ ||
-                                    stream_id != last_video_frame_stream_id_;
-        if (!ShouldSendCapturedFrame(now_time, fps) &&
-            !capture_restart_pending_ && !source_changed) {
-          std::lock_guard<std::mutex> lock(capture_metrics_mutex_);
-          if (capture_generation == capture_metrics_generation_)
-            ++capture_rate_drops_;
-          return;
-        }
-
-        const auto connected_remote_ids = owner_.ConnectedControllers();
-
-        // Capture can still deliver frames while ICE is gathering or after
-        // the final controller disconnects. Do not broadcast those frames to
-        // MiniRTC: a broadcast also reaches newly joining peers whose ICE
-        // transport is not ready yet.
-        if (connected_remote_ids.empty()) return;
-
-        if (stream_id.empty()) {
-          if (!invalid_video_stream_id_logged_) {
-            LOG_ERROR(
-                "Drop captured frames with an empty or unregistered video "
-                "stream id, reported='{}', registered_streams={}",
-                display_name ? display_name : "",
-                stream_count);
-            invalid_video_stream_id_logged_ = true;
-          }
-          return;
-        }
-        invalid_video_stream_id_logged_ = false;
-        const bool request_keyframe = capture_restart_pending_.exchange(false) || source_changed;
-        last_frame_from_secure_desktop_ = from_secure_desktop;
-
-        MiniRtcVideoFrame frame{};
-        frame.data = reinterpret_cast<const char *>(data);
-        frame.size = size;
-        frame.width = width;
-        frame.height = height;
-
-        frame.native_frame = native_frame;
-        const auto send_started = std::chrono::steady_clock::now();
-        uint64_t send_errors = 0;
-        for (const std::string &remote_id : connected_remote_ids) {
-          if (owner_.managed_host_frontend_ && remote_id.rfind("lan/", 0) != 0) continue;
-          // Warm/shared capture may already be running for another controller.
-          const bool send_frame = owner_.DisplayResolutionsReadyForCapture(remote_id) &&
-              owner_.preview_subscriptions_.ShouldSend(remote_id, now_time, stream_id);
-          if (!send_frame && !request_keyframe) continue;
-          if (owner_.WithController(
-                  remote_id, [&](MiniRtcPeerPtr* peer, const std::string& wire) {
-                    // MiniRTC retains the request until it admits a frame,
-                    // including for viewers that skip this preview sample.
-                    if (request_keyframe)
-                      MiniRtcRequestVideoKeyFrame(peer, stream_id.c_str());
-                    if (!send_frame) return 0;
-                    frame.captured_timestamp = MiniRtcGetSystemTimeMicros(peer);
-                    return PeerSendVideoFrameToPeer(peer, &frame, stream_id.c_str(),
-                                                wire.data(), wire.size());
-                  }) != 0)
-            ++send_errors;
-        }
-        const auto send_us =
-            std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now() - send_started)
-                .count();
-        {
-          std::lock_guard<std::mutex> lock(capture_metrics_mutex_);
-          // A callback already forwarding during stop/restart belongs to its
-          // original window, not the new capture session.
-          if (capture_generation == capture_metrics_generation_) {
-            ++capture_forwarded_;
-            capture_send_errors_ += send_errors;
-            capture_send_us_ += send_us;
-            capture_max_send_us_ =
-                std::max<int64_t>(capture_max_send_us_, send_us);
-          }
-        }
-        last_video_frame_stream_id_ = stream_id;
+  const int init_ret = screen_capturer_->Init(initial_rate,
+      [this](unsigned char* data, int size, int width, int height, const char* stream,
+             const MiniRtcNativeVideoFrame* native) {
+        DeliverCapturedFrame(data, size, width, height, stream, native);
       });
 
   if (init_ret == 0) {
@@ -446,6 +465,8 @@ int SessionDeviceManager::StartScreenCapturer() {
 }
 
 int SessionDeviceManager::StopScreenCapturer() {
+  supplementary_captures_.clear();
+  secure_desktop_video_ = false;
   if (screen_capturer_) {
     LOG_INFO("Stop screen capturer");
     const int ret = screen_capturer_->Stop();
@@ -957,6 +978,8 @@ void SessionDeviceManager::UpdateInteractions() {
 #endif
   }
 
+  UpdateSupplementaryCaptures(controllers);
+
   if (owner_.start_keyboard_capturer_ && owner_.focus_on_stream_window_ &&
       !owner_.privacy_.Snapshot().input_blocked) {
 #if defined(_WIN32) || defined(__OHOS__)
@@ -1104,6 +1127,7 @@ std::vector<HostDisplay> SessionDeviceManager::host_display_list() const {
 }
 
 void SessionDeviceManager::DestroyDevices() {
+  supplementary_captures_.clear();
   owner_.screen_capturer_is_started_ = false;
   screen_sharing_power_.SetSharing(false);
   speaker_capture_.Shutdown();

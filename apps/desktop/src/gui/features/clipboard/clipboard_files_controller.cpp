@@ -147,24 +147,21 @@ void ClipboardController::SendLocalFiles(bool changed) {
       session->transfer->Stop();
       continue;
     }
-    if (changed) session->transfer->Copy({});
-    if (!local_files_ || last_files_.empty()) continue;
-    if (session->controlling) {
-      const auto viewer = session->viewer.lock();
-      if (!viewer) continue;
-      if (!viewer->stream_window_open_ || !viewer->last_focused_stream_ || !viewer->control_mouse_) {
-        if (deferred_file_session_.lock() == viewer) deferred_file_session_.reset();
-        continue;
-      }
-      if (!viewer->clipboard_allowed_.load()) {
-        if (changed && viewer->stream_window_open_ && viewer->last_focused_stream_ && viewer->control_mouse_)
-          deferred_file_session_ = viewer;
-        continue;
-      }
-      if (!changed && deferred_file_session_.lock() != viewer) continue;
-      session->transfer->Copy(last_files_);
-      deferred_file_session_.reset();
-    } else if (changed) session->transfer->Copy(last_files_);
+    if (changed) { session->transfer->Copy({}); session->offered_revision = 0; }
+    if (!local_files_ || last_files_.empty() || !CanSend(remote)) continue;
+    bool tree = false, paged = false;
+    {
+      std::lock_guard lock(policy_mutex_);
+      const auto policy = peer_policies_.find(remote);
+      tree = policy != peer_policies_.end() && policy->second.events.lock() == session->events.lock() && policy->second.file_tree;
+      paged = tree && policy->second.file_manifest;
+    }
+    const auto revision = clipboard_revision_.load();
+    if (session->offered_revision == revision && session->offered_tree == tree && session->offered_paged == paged) continue;
+    session->transfer->Copy(last_files_, tree, paged);
+    session->offered_revision = revision;
+    session->offered_tree = tree;
+    session->offered_paged = paged;
   }
 }
 
@@ -182,7 +179,7 @@ void ClipboardController::ApplyPendingFiles() {
   if (!FileSessionActive(pending->remote, session)) { reject(); return; }
   if (session->controlling) {
     const auto viewer = session->viewer.lock();
-    if (!viewer || !viewer->stream_window_open_ || !viewer->last_focused_stream_ || !viewer->control_mouse_) {
+    if (!viewer || !CanReceive(pending->remote)) {
       reject(); return;
     }
   }

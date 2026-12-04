@@ -170,6 +170,7 @@ struct HostInfo {
   bool supports_deskhub_resolution;
   bool supports_deskhub_fps15;
   bool supports_deskhub_bandwidth;
+  bool supports_multiple_displays;
   bool supports_full_chroma;
   bool supports_hdr_video;
   // Optional; legacy peers keep the original single-file transfer UI.
@@ -251,6 +252,8 @@ struct RemoteAction {
 
   // Optional order of pointer events across the motion and reliable streams.
   uint64_t pointer_sequence = 0;
+  // Negotiated display-specific pointer coordinates; -1 is the legacy target.
+  int pointer_display = -1;
 
   // Committed UTF-8 text. Kept outside the POD union for automatic ownership.
   std::string text;

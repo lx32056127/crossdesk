@@ -200,6 +200,36 @@ void PeerEventHandler::OnReceiveDataBuffer(
   MiniRtcPeerPtr* bound_peer =
       handler->IsDirect() ? handler->DirectPeer() : runtime->peer_;
   std::string json_str(data, size);
+  if (source_id == runtime->control_data_label_ && size <= 2048 &&
+      json_str.find("\"display_subscription") != std::string::npos) {
+    const auto value = nlohmann::json::parse(json_str, nullptr, false);
+    if (!value.is_object()) return;
+    if (value.value("type", nlohmann::json{}) == "display_subscription") {
+      if (viewer || !runtime->IsAuthorizedController(remote_id)) return;
+      const auto request = DisplaySubscription::Parse(value);
+      if (!request) return;
+      bool supported = false;
+#ifdef _WIN32
+      supported = !runtime->managed_host_frontend_ || remote_id.rfind("lan/", 0) == 0;
+#endif
+      const bool accepted = supported && runtime->display_subscriptions_.Set(
+          remote_id, *request, runtime->devices_.display_info_list().size());
+      const auto reply = nlohmann::json{{"type", "display_subscription_status"}, {"version", 1},
+          {"request_id", request->request_id}, {"accepted", accepted}}.dump();
+      runtime->SendControllerData(remote_id, reply.data(), reply.size(), kControlStream);
+      return;
+    }
+    if (value.value("type", nlohmann::json{}) == "display_subscription_status") {
+      if (viewer && value.value("version", nlohmann::json{}) == 1 &&
+          value.contains("request_id") && value["request_id"].is_number_unsigned() &&
+          value["request_id"].get<uint64_t>() == viewer->display_subscription_request_.load() &&
+          value.contains("accepted") && value["accepted"].is_boolean()) {
+        viewer->display_subscription_failed_ = !value["accepted"].get<bool>();
+        viewer->display_subscription_ack_ = value["request_id"].get<uint32_t>();
+      }
+      return;
+    }
+  }
   if (json_str.find("\"automation\"") != std::string::npos) {
     const auto request = nlohmann::json::parse(json_str, nullptr, false);
     if (request.is_object() && request.value("type", nlohmann::json{}) == "automation") {
@@ -552,6 +582,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
         }
         props->preview_fps15_supported_ = remote_action.i.supports_deskhub_fps15;
         props->preview_bandwidth_supported_ = remote_action.i.supports_deskhub_bandwidth;
+        props->multiple_displays_supported_ = remote_action.i.supports_multiple_displays;
         props->full_chroma_supported_ = remote_action.i.supports_full_chroma && MiniRtcSupportsFullChroma(false);
         props->hdr_video_supported_ = remote_action.i.supports_hdr_video && MiniRtcSupportsHdr(false);
         props->video_settings_.hdr_settings = props->hdr_video_supported_;
@@ -686,7 +717,19 @@ InputOutcome GuiRuntime::ApplyRemoteInput(const std::string& remote_id,
     return InputOutcome::ignored;
   }
 
-  const int display = selected_display_.load();
+  int display = selected_display_.load();
+  const int requested_display = remote_action.type == ControlType::mouse ? remote_action.pointer_display :
+      remote_action.type == ControlType::touch_frame ? remote_action.touch_display : -1;
+  if (requested_display >= 0 && display_subscriptions_.Subscribed(remote_id, requested_display)) {
+    if (!devices_.UsesSecureDesktopVideo()) {
+      const auto displays = devices_.display_info_list();
+      if (size_t(requested_display) >= displays.size() || displays[requested_display].width <= 0 ||
+          displays[requested_display].height <= 0) return InputOutcome::ignored;
+      display = requested_display;
+    }
+  } else if (remote_action.type == ControlType::mouse && requested_display >= 0) {
+    return InputOutcome::ignored;
+  }
   if (remote_action.type == ControlType::touch_frame)
     return devices_.ApplyTouch(remote_id, remote_action, display);
   if (is_server_mode_ && remote_action.type == ControlType::mouse) {

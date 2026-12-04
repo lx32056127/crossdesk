@@ -295,6 +295,15 @@ function setup_targets()
         add_files("apps/desktop/tests/keyboard_wakeup_test.cpp")
         if is_os("linux") then add_syslinks("pthread") end
 
+    target("multi_display_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("crossdesk_wire")
+        add_includedirs("apps/desktop/src/gui")
+        add_includedirs("apps/desktop/src/common", "deps/submodules/minirtc/src/api")
+        add_files("apps/desktop/tests/multi_display_test.cpp")
+
     target("video_latency_test")
         set_kind("binary")
         set_default(false)

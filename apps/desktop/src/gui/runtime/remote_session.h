@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <queue>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include <remote_action.h>
+#include <display_stream_id.h>
 #include <preview_subscription.h>
 #include <stream_names.h>
 #include "display_info.h"
@@ -101,6 +103,31 @@ struct RemoteSession {
   std::atomic<bool> high_frame_rate_supported_{false};
   std::atomic<bool> preview_fps15_supported_{false};
   std::atomic<bool> preview_bandwidth_supported_{false};
+  std::atomic<bool> multiple_displays_supported_{false};
+  // UI-owned subscription; callbacks only read the mutex-protected frame map.
+  std::atomic<bool> display_subscription_resync_{true};
+  bool display_subscription_dirty_ = true;
+  std::atomic<bool> display_subscription_failed_{false};
+  std::atomic<uint32_t> display_subscription_ack_{0};
+  std::vector<int> display_subscription_sent_;
+  std::atomic<uint32_t> display_subscription_request_{0};
+  std::chrono::steady_clock::time_point display_subscription_at_{};
+  std::mutex display_frames_mutex_;
+  std::mutex video_delivery_mutex_;
+  std::map<int, std::shared_ptr<RemoteSession>> display_frames_;
+  std::atomic<int> input_display_{0};
+  // Caller holds connection->display_frames_mutex_ until acquiring the
+  // returned frame's delivery mutex, so a primary switch cannot race routing.
+  static std::shared_ptr<RemoteSession> FrameForStream(
+      const std::shared_ptr<RemoteSession>& connection, std::string_view stream) {
+    if (!connection->multiple_displays_supported_) return connection;
+    const int display = DisplayStreamIndex(stream);
+    if (display < 0) return {};
+    if (display == connection->selected_display_) return connection;
+    const auto found = connection->display_frames_.find(display);
+    return found != connection->display_frames_.end() && found->second->stream_window_open_
+        ? found->second : nullptr;
+  }
   std::atomic<bool> preview_needs_sync_{true};
   uint32_t preview_request_ = 0;
   PreviewSubscription preview_requested_;
@@ -184,7 +211,7 @@ struct RemoteSession {
   bool stream_cleanup_pending_ = false;
   int video_width_ = 0;
   int video_height_ = 0;
-  int selected_display_ = 0;
+  std::atomic<int> selected_display_{0};
   size_t video_size_ = 0;
   uint64_t video_frame_sequence_ = 0;
   VideoLatencyFrame video_frame_timing_;

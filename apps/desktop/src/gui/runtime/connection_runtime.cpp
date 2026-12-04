@@ -213,6 +213,7 @@ void GuiRuntime::HandleServerControllerDisconnected(
     connection_status_.erase(remote_id);
     incoming_controllers_changed_ = true;
     preview_subscriptions_.Remove(remote_id);
+    display_subscriptions_.Remove(remote_id);
     devices_.RemoveVideoColors(remote_id);
     disconnect_lock_.Disconnected(remote_id,
         config_center_->IsLockOnDisconnect() &&

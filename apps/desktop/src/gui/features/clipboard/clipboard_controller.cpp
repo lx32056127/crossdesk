@@ -322,9 +322,8 @@ bool ClipboardController::HasLocalRecipient() {
     for (const auto& [_, session] : owner_.remote_sessions_) {
       if (!session || !ConnectedViewer(*session)) continue;
       // A file offer can still be pasted after focus or control moves away.
-      if (local_files_ || file_offer_ || session->clipboard_allowed_) return true;
-      if (session->stream_window_open_ && session->last_focused_stream_ &&
-          session->control_mouse_) return true;
+      if (local_files_ || file_offer_ ||
+          (session->stream_window_open_ && session->last_focused_stream_)) return true;
     }
   }
   for (const auto& id : owner_.ConnectedControllers())

@@ -104,6 +104,7 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_video_settings = false;
   info.supports_high_frame_rate = false;
   info.supports_video_codec_status = false;
+  info.supports_multiple_displays = false;
   info.supports_full_chroma = false;
   info.supports_hdr_video = false;
   info.supports_text_input = false;
@@ -260,6 +261,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
         }
       }
       if (action.pointer_sequence) object["mouse"]["seq"] = action.pointer_sequence;
+      if (action.pointer_display >= 0) object["mouse"]["display"] = action.pointer_display;
       break;
     case ControlType::text_input:
       if (action.text.empty() || action.text.size() > kMaxTextInputBytes ||
@@ -379,6 +381,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_video_settings", action.i.supports_video_settings},
           {"supports_high_frame_rate", action.i.supports_high_frame_rate},
           {"supports_video_codec_status", action.i.supports_video_codec_status},
+          {"supports_multiple_displays", action.i.supports_multiple_displays},
           {"supports_full_chroma", action.i.supports_full_chroma},
           {"supports_hdr_video", action.i.supports_hdr_video},
           {"supports_text_input", action.i.supports_text_input},
@@ -456,6 +459,12 @@ bool RemoteAction::FromJson(const std::string& json_string,
       case ControlType::mouse: {
         const auto& mouse = object.at("mouse");
         output.pointer_sequence = mouse.value("seq", uint64_t{0});
+        output.pointer_display = -1;
+        if (mouse.contains("display")) {
+          int64_t display = 0;
+          if (!ReadInteger(mouse, "display", 0, 31, display)) return false;
+          output.pointer_display = int(display);
+        }
         output.m.x = mouse.at("x").get<float>();
         output.m.y = mouse.at("y").get<float>();
         output.m.s = mouse.at("s").get<int>();
@@ -684,6 +693,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
             host_info_object.value("supports_video_codec_status", false);
         output.i.supports_full_chroma = host_info_object.value("supports_full_chroma", false);
         output.i.supports_hdr_video = host_info_object.value("supports_hdr_video", false);
+        output.i.supports_multiple_displays =
+            host_info_object.value("supports_multiple_displays", false);
         output.i.supports_deskhub_preview =
             host_info_object.value("supports_deskhub_preview", false);
         output.i.supports_deskhub_resolution =

@@ -1,4 +1,5 @@
 #include <libyuv.h>
+#include <display_stream_id.h>
 
 #include <algorithm>
 #include <chrono>

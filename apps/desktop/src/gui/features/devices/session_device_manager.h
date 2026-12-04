@@ -31,6 +31,7 @@
 #include "native_touch_session.h"
 #include "screen_sharing_power.h"
 #include "speaker_capture_controller.h"
+#include "features/devices/capture_stream_schedule.h"
 #ifdef __APPLE__
 #include "platform/macos/virtual_display/headless_display.h"
 #endif
@@ -129,8 +130,9 @@ public:
 private:
   int InitializeAudioOutput();
   unsigned ReleaseMouseButtonMask(unsigned mask);
-  bool ShouldSendCapturedFrame(std::chrono::steady_clock::time_point now,
-                               int fps);
+  void DeliverCapturedFrame(unsigned char* data, int size, int width, int height,
+                            const char* stream, const MiniRtcNativeVideoFrame* native, bool supplementary = false);
+  void UpdateSupplementaryCaptures(const std::vector<std::string>& controllers);
   bool ShouldCaptureCursor() const;
   bool SyncDisplayInfo();
   void RefreshIdleDisplays();
@@ -145,6 +147,7 @@ private:
   std::chrono::steady_clock::time_point next_audio_output_retry_{};
   ScreenCapturerFactory *screen_capturer_factory_ = nullptr;
   ScreenCapturer *screen_capturer_ = nullptr;
+  std::map<int, SupplementaryCapture> supplementary_captures_;
   ScreenSharingPower screen_sharing_power_;
 #ifdef __APPLE__
   MacHeadlessDisplay headless_display_;
