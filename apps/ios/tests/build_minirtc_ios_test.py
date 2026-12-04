@@ -22,6 +22,7 @@ class NativeBuildTest(unittest.TestCase):
         source = Path(__file__).resolve().parents[1] / "scripts/build_minirtc_ios.sh"
         self.script = scripts / source.name
         shutil.copy2(source, self.script)
+        shutil.copy2(source.parent / "stage_native_headers.py", scripts)
         # This fixture exercises archive/configuration behavior with fake Xmake.
         # Keep the version-check dependency inside the same temporary sandbox.
         (scripts / "verify_native_build.py").write_text("# Toolchain validation is outside this fixture's scope.\n")
@@ -31,6 +32,9 @@ class NativeBuildTest(unittest.TestCase):
         self.bin.mkdir()
         self.library_dir = self.root / "packages/lib"
         self.library_dir.mkdir(parents=True)
+        headers = self.root / "packages/include/nlohmann"
+        headers.mkdir(parents=True)
+        (headers / "json.hpp").write_text("// fixture JSON header\n")
         obj = self.root / "fixture.o"
         subprocess.run(["xcrun", "clang", "-x", "c", "-c", "-", "-o", str(obj)],
                        input="int fixture(void) { return 1; }", text=True, check=True)
@@ -67,6 +71,7 @@ elif args[0] == "b":
         shutil.copy2(root / "fixture.a", library)
 elif args[0] == "show":
     print("    -> " + str(root / "packages/lib") + " -> package fixture")
+    print("    -> " + str(root / "packages/include") + " -> package(nlohmann_json)")
 ''')
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         XMAKE_BIN=str(self.bin / "xmake"), CONFIGURATION="Release",

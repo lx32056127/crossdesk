@@ -237,6 +237,16 @@ if [[ ! -f "${WIRE_LIBRARY}" ]]; then
   exit 66
 fi
 
+# The bridge includes the shared controller protocol helpers. Stage precisely
+# the JSON package chosen by Xmake; OpenSSL remains private to native archives.
+(
+  cd "${WIRE_WORK_DIR}"
+  TERM=dumb NO_COLOR=1 run_xmake show -P "${WIRE_WORK_DIR}" -t crossdesk_wire \
+    > "${OUTPUT_DIR}/wire-target-info.txt"
+)
+PATH="${XMAKE_HOST_PATH}" python3 -B "${SCRIPT_DIR}/stage_native_headers.py" \
+  --target-info "${OUTPUT_DIR}/wire-target-info.txt" --destination "${OUTPUT_DIR}/include"
+
 # Xmake owns the package hashes, so query its resolved target instead of
 # embedding machine-specific ~/.xmake paths in the Xcode project.
 TARGET_INFO="$(cd "${MINIRTC_DIR}" && TERM=dumb NO_COLOR=1 \
