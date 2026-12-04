@@ -70,6 +70,10 @@ int DataChannelSend::SendData(const char* data, size_t size) {
 }
 
 int DataChannelSend::SendReliableData(const char* data, size_t size) {
+#ifdef MINIRTC_ENABLE_QUIC
+  if (ice_agent_->UsesQuicData())
+    return use_reliable_ ? ice_agent_->SendQuicData(GetSsrc(), data, size) : -1;
+#endif
   std::lock_guard lock(kcp_mutex_);
   if (!use_reliable_ || !InitKcpLocked() ||
       size > static_cast<size_t>(std::numeric_limits<int>::max()))
@@ -152,6 +156,7 @@ int DataChannelSend::KcpOutputCallback(const char* buf, int len, ikcpcb* kcp,
 }
 
 int DataChannelSend::OnReceiveRtpPacket(const char* data, size_t size) {
+  if (ice_agent_->UsesQuicData()) return -1;
   if (!use_reliable_) {
     return -1;
   }

@@ -370,6 +370,13 @@ int IceTransport::InitIceTransmission(
         }
       });
 
+#ifdef MINIRTC_ENABLE_QUIC
+  ice_agent_->SetQuicTrafficCallback([stats = ice_io_statistics_](size_t bytes, bool outbound) {
+    if (outbound) stats->UpdateDataOutboundBytes(static_cast<uint32_t>(bytes));
+    else stats->UpdateDataInboundBytes(static_cast<uint32_t>(bytes));
+    // QUIC packets are not RTP packets; do not change RTP loss/sequence counts.
+  });
+#endif
   ice_agent_->SetDirectErrorCallback(direct_error_);
   const int init_result = ice_agent_->CreateIceAgent(
       [](NiceAgent* agent, guint stream_id, guint component_id,
@@ -409,6 +416,14 @@ int IceTransport::InitIceTransmission(
       clock_, ice_agent_, ice_io_statistics_, enable_srtp_, video_quality_,
       video_frame_rate_, video_content_type_, video_degradation_preference_,
       starting_bitrates_, disable_receiver_padding_probing_, desktop_realtime_rate_control_);
+#ifdef MINIRTC_ENABLE_QUIC
+  ice_agent_->SetQuicReceiveCallback(
+      [weak = std::weak_ptr<IceTransportController>(ice_transport_controller_)]
+      (uint32_t channel, const uint8_t* data, size_t size) {
+        auto controller = weak.lock();
+        return controller && controller->OnReceiveQuicData(channel, data, size);
+      });
+#endif
 
   return 0;
 }
@@ -618,6 +633,8 @@ void IceTransport::ReportNetworkStats(MiniRtcNetTrafficStats& stats) {
     std::snprintf(stats.remote_endpoint, sizeof(stats.remote_endpoint), "%s",
                   remote_endpoint_.c_str());
   }
+  if (ice_agent_->UsesQuicData())
+    stats.reliable_data_encrypted = ice_agent_->IsQuicDataReady();
   on_receive_net_status_report_(user_id_.data(), user_id_.size(), mode, &stats,
                                 remote_user_id_.data(), remote_user_id_.size(),
                                 user_data_);
@@ -1524,6 +1541,7 @@ std::string IceTransport::GetRemoteCapabilities(const std::string& remote_sdp) {
 
   // Preserve both fingerprints from the full SDP even when their media
   // section is discarded, and validate duplicates before normalizing them.
+  media_stream_sdp = PreserveQuicCapability(remote_sdp, media_stream_sdp);
   const auto media_fingerprints = SplitIceFingerprint(media_stream_sdp);
   if (!media_fingerprints) return {};
   media_stream_sdp = media_fingerprints->sdp;

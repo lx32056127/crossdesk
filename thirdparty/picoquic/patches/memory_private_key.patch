@@ -1,0 +1,51 @@
+--- a/picoquic/picoquic_ptls_openssl.c
++++ b/picoquic/picoquic_ptls_openssl.c
+@@ -34,6 +34,8 @@
+ #include "picoquic_utils.h"
+ 
+ #include "picoquic_crypto_provider_api.h"
++#include "picoquic_internal.h"
++#include <limits.h>
+ #ifdef PTLS_WITHOUT_OPENSSL
+ void picoquic_openssl_load(int unload)
+ {
+@@ -341,6 +343,39 @@
+     ERR_clear_error();
+ }
+ 
++/* The public DER-key API is declared in picoquic.h but absent upstream.
++ * Install only into a fresh TLS context; keep key material off the filesystem.
++ */
++int picoquic_set_tls_key(picoquic_quic_t* quic, const uint8_t* data, size_t len)
++{
++    const unsigned char* cursor = data;
++    ptls_context_t* ctx;
++    EVP_PKEY* key;
++    ptls_openssl_sign_certificate_t* signer;
++    int ret;
++    if (quic == NULL || data == NULL || len == 0 || len > LONG_MAX) return -1;
++    ctx = (ptls_context_t*)quic->tls_master_ctx;
++    if (ctx == NULL || ctx->sign_certificate != NULL) return -1;
++    key = d2i_AutoPrivateKey(NULL, &cursor, (long)len);
++    if (key == NULL || cursor != data + len) {
++        EVP_PKEY_free(key);
++        return -1;
++    }
++    signer = (ptls_openssl_sign_certificate_t*)calloc(1, sizeof(*signer));
++    if (signer == NULL) {
++        EVP_PKEY_free(key);
++        return -1;
++    }
++    ret = ptls_openssl_init_sign_certificate(signer, key);
++    EVP_PKEY_free(key);
++    if (ret != 0) {
++        free(signer);
++        return ret;
++    }
++    ctx->sign_certificate = &signer->super;
++    return 0;
++}
++
+ /* Set the certificate signature function and context using openSSL
+ */
+ int openssl_keyex_from_key_file(ptls_key_exchange_context_t** p_keyex, const char* keypem)

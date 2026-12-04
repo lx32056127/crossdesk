@@ -15,6 +15,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <iostream>
 #include <mutex>
@@ -32,6 +33,9 @@
 #include "punch_config.h"
 #include "punch_protocol.h"
 #include "punch_runtime.h"
+#ifdef MINIRTC_ENABLE_QUIC
+#include "quic_data_transport.h"
+#endif
 
 namespace minirtc {
 
@@ -105,6 +109,33 @@ class IceAgent {
 
   int Send(const char* data, size_t size);
 
+  bool UsesQuicData() const {
+#ifdef MINIRTC_ENABLE_QUIC
+    return quic_negotiated_.load();
+#else
+    return false;
+#endif
+  }
+  bool IsQuicDataReady() const {
+#ifdef MINIRTC_ENABLE_QUIC
+    return quic_ready_.load();
+#else
+    return false;
+#endif
+  }
+#ifdef MINIRTC_ENABLE_QUIC
+  int SendQuicData(uint32_t channel, const char* data, size_t size);
+  void SetQuicReceiveCallback(
+      std::function<bool(uint32_t, const uint8_t*, size_t)> callback) {
+    on_quic_receive_ = std::move(callback);
+  }
+  // Register before starting ICE. Counts actual wire bytes, including QUIC
+  // framing, authentication, acknowledgments and retransmissions.
+  void SetQuicTrafficCallback(std::function<void(size_t, bool)> callback) {
+    on_quic_traffic_ = std::move(callback);
+  }
+#endif
+
   int StartDtls(bool is_client);
 
   bool IsDtlsHandshakeDone() const { return dtls_handshake_done_; }
@@ -171,6 +202,23 @@ class IceAgent {
   FILE* file_out_ = nullptr;
 
  private:
+#ifdef MINIRTC_ENABLE_QUIC
+  std::atomic<bool> quic_negotiated_{false}, quic_ready_{false};
+  QuicDataTransport quic_;
+  GSource* quic_source_ = nullptr;
+  std::function<bool(uint32_t, const uint8_t*, size_t)> on_quic_receive_;
+  std::function<void(size_t, bool)> on_quic_traffic_;
+  struct QuicPending { uint32_t channel; std::vector<uint8_t> data; };
+  std::mutex quic_queue_mutex_;
+  std::deque<QuicPending> quic_pending_;
+  size_t quic_pending_bytes_ = 0;
+  GSource* quic_dispatch_source_ = nullptr;  // Protected by quic_queue_mutex_.
+  bool StartQuic();
+  void StopQuic();
+  void PollQuic();
+  void ScheduleQuic();
+  static gboolean QuicTick(gpointer data);
+#endif
   void DispatchIceCallback(std::function<void()> callback);
   static void OnIceCheckStatusStatic(NiceAgent*, guint stream_id,
                                      guint component_id, const gchar* status,

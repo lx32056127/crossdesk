@@ -2,6 +2,17 @@ set_project("minirtc")
 set_version("0.0.1")
 set_license("LGPL-3.0-only")
 
+option("MINIRTC_ENABLE_QUIC")
+    set_showmenu(true)
+    set_description("Negotiate authenticated QUIC reliable data over ICE")
+    on_check(function(option)
+        -- The target platform is not populated while a fresh configuration's
+        -- option defaults are parsed. Decide after platform selection instead.
+        -- Xmake preserves explicit y/n values as read-only configuration.
+        option:enable(is_plat("windows", "linux", "android"))
+    end)
+option_end()
+
 option("USE_CUDA")
     set_default(false)
     set_showmenu(true)
@@ -131,6 +142,12 @@ add_packages("libdatachannel")
 
 includes("thirdparty")
 
+if has_config("MINIRTC_ENABLE_QUIC") then
+    add_requires("picoquic 2026.12.02", {system = false})
+    add_packages("picoquic")
+    add_defines("MINIRTC_ENABLE_QUIC=1")
+end
+
 if is_os("windows") then
     add_defines("_WEBSOCKETPP_CPP11_INTERNAL_")
     add_cxflags("/WX")
@@ -239,6 +256,30 @@ target("media_receive_statistics_test")
     add_deps("transport")
     add_files("tests/media_receive_statistics_test.cpp")
 target_end()
+
+if has_config("MINIRTC_ENABLE_QUIC") then
+    target("quic_data_transport_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("src/ice")
+        add_files("src/ice/quic_data_transport.cpp", "tests/quic_data_transport_test.cpp")
+        add_undefines("NDEBUG")
+    target_end()
+    target("quic_ice_test")
+        set_kind("binary")
+        set_default(false)
+        add_deps("ice")
+        add_files("tests/quic_ice_test.cpp")
+        add_undefines("NDEBUG")
+    target_end()
+    target("quic_peer_test")
+        set_kind("binary")
+        set_default(false)
+        add_deps("minirtc")
+        add_includedirs("src/api", "src/common")
+        add_files("tests/quic_peer_test.cpp")
+    target_end()
+end
     
 target("ws")
     set_kind("object")

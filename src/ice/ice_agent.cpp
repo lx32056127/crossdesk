@@ -535,6 +535,9 @@ gboolean IceAgent::CloseNiceAgentStatic(gpointer data) {
   auto* self = static_cast<IceAgent*>(data);
   NiceAgent* agent = self->agent_.load();
   self->StopPunch();
+#ifdef MINIRTC_ENABLE_QUIC
+  self->StopQuic();
+#endif
   self->dtls_timer_.Stop();
 
   if (self->nice_inited_.load() && agent != nullptr &&
@@ -625,6 +628,9 @@ int IceAgent::DestroyIceAgent() {
   stream_id_ = 0;
 
   CleanupDtls();
+#ifdef MINIRTC_ENABLE_QUIC
+  StopQuic();
+#endif
 
   LOG_DEBUG("Destroy nice agent success");
   return 0;
@@ -693,6 +699,10 @@ std::string IceAgent::GenerateLocalSdp() {
                   kUdpPunchFingerprintAttribute + "sha-256 " +
                   dtls_fingerprint_ + "\r\n";
   }
+#ifdef MINIRTC_ENABLE_QUIC
+  if (enable_srtp_ && !use_reliable_ice_)
+    local_sdp_ += std::string(kQuicDataAttribute) + "\r\n";
+#endif
   return local_sdp_;
 }
 
@@ -776,6 +786,12 @@ int IceAgent::SetRemoteSdp(const std::string& remote_sdp) {
   // Only the standard media fingerprint requests SRTP. The punch fingerprint
   // authenticates DTLS independently and preserves legacy RTP fallback.
   if (fingerprints->fingerprint.empty()) enable_srtp_ = false;
+#ifdef MINIRTC_ENABLE_QUIC
+  const bool quic = enable_srtp_ && !use_reliable_ice_ &&
+                    SupportsQuicData(remote_sdp);
+  if (!punch_remote_ufrag_.empty() && quic_negotiated_ != quic) return -1;
+  quic_negotiated_ = quic;
+#endif
   // Both peers must agree to keep checking after the first regular nomination.
   // An unmodified peer continues to use the standard libnice behavior.
   const bool has_upgrade_extension =
@@ -1475,6 +1491,18 @@ void IceAgent::OnNiceRecv(NiceAgent* agent, guint stream_id, guint component_id,
   if (file_in_) fwrite(buffer, 1, size, file_in_);
 #endif
 
+#ifdef MINIRTC_ENABLE_QUIC
+  if (QuicDataTransport::IsPacket(reinterpret_cast<uint8_t*>(buffer), size)) {
+    if (quic_negotiated_ && dtls_peer_verified_ && !dtls_failed_ &&
+        !send_disabled_ && !destroyed_) {
+      if (on_quic_traffic_) on_quic_traffic_(size, false);
+      quic_.Receive(reinterpret_cast<uint8_t*>(buffer), size, g_get_monotonic_time());
+      PollQuic();
+    }
+    return;
+  }
+#endif
+
   if (punch_remote_supported_ && dtls_peer_verified_) MaybeStartPunch();
   if (punch_negotiated_once_ &&
       punch::IsMagic(reinterpret_cast<uint8_t*>(buffer), size)) {
@@ -1675,6 +1703,15 @@ bool IceAgent::CompleteDtlsHandshake() {
   dtls_timer_.Stop();
   MaybeStartPunch();
   LOG_INFO("DTLS peer fingerprint verified");
+#ifdef MINIRTC_ENABLE_QUIC
+  if (quic_negotiated_) {
+    if (!StartQuic()) {
+      FailDtlsHandshake();
+      return false;
+    }
+    return true;
+  }
+#endif
   if (on_cb_dtls_done_) on_cb_dtls_done_(user_ptr_);
   return true;
 }

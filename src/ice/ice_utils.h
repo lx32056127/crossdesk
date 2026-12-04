@@ -17,6 +17,8 @@
 
 namespace minirtc {
 
+inline constexpr char kQuicDataAttribute[] = "a=x-minirtc-quic-data:1";
+
 inline constexpr char kRelayUpgradeAttribute[] = "a=x-minirtc-relay-upgrade:1";
 inline constexpr char kP2pEnhancementAttribute[] =
     "a=x-minirtc-p2p-enhancement:1";
@@ -54,6 +56,24 @@ inline bool SupportsUniqueIceAttribute(const std::string& sdp,
     }
   }
   return count == 1 && supported;
+}
+
+inline bool SupportsQuicData(const std::string& sdp) {
+  return SupportsUniqueIceAttribute(sdp, "a=x-minirtc-quic-data:", kQuicDataAttribute);
+}
+
+// Media sections may be removed before libnice parses SDP (notably trickle
+// offers with no candidate lines yet). Negotiate from the complete offer.
+inline std::string PreserveQuicCapability(const std::string& full_sdp,
+                                           const std::string& ice_sdp) {
+  std::istringstream lines(ice_sdp);
+  std::string line, result;
+  while (std::getline(lines, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.rfind("a=x-minirtc-quic-data:", 0) != 0) result += line + "\r\n";
+  }
+  if (SupportsQuicData(full_sdp)) result += std::string(kQuicDataAttribute) + "\r\n";
+  return result;
 }
 
 inline bool SupportsUdpPunch(const std::string& sdp) {

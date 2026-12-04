@@ -152,6 +152,7 @@ class IceTransportController
   int OnReceiveVideoRtpPacket(const char* data, size_t size, uint32_t ssrc);
   int OnReceiveAudioRtpPacket(const char* data, size_t size, uint32_t ssrc);
   int OnReceiveDataRtpPacket(const char* data, size_t size, uint32_t ssrc);
+  bool OnReceiveQuicData(uint32_t ssrc, const uint8_t* data, size_t size);
   int OnReceiveDataAckRtpPacket(const char* data, size_t size, uint32_t ssrc,
                                 const std::string& channel_name);
 

@@ -2862,6 +2862,24 @@ int IceTransportController::OnReceiveDataAckRtpPacket(
   return -1;
 }
 
+bool IceTransportController::OnReceiveQuicData(uint32_t ssrc,
+                                               const uint8_t* data, size_t size) {
+  if (!is_running_.load()) return false;
+  std::string channel_name;
+  {
+    std::shared_lock lock(stream_receivers_mutex_);
+    const auto name = ssrc_to_name_.find(ssrc);
+    if (name == ssrc_to_name_.end()) return false;
+    const auto stream = stream_receivers_.find(name->second);
+    if (stream == stream_receivers_.end() || !stream->second ||
+        stream->second->type != StreamType::kData || !stream->second->reliable)
+      return false;
+    channel_name = name->second;
+  }
+  OnReceiveCompleteData(reinterpret_cast<const char*>(data), size, channel_name);
+  return true;
+}
+
 void IceTransportController::OnReceiveCompleteFrame(
     std::unique_ptr<ReceivedFrame> received_frame, const std::string& channel_name,
     std::shared_ptr<DecodeReservation> reservation) {

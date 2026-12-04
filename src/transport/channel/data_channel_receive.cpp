@@ -88,6 +88,7 @@ void DataChannelReceive::Destroy() {
 }
 
 int DataChannelReceive::OnReceiveRtpPacket(const char* data, size_t size) {
+  if (use_reliable_ && ice_agent_->UsesQuicData()) return -1;
   // RtpDataReceiver owns inbound byte and packet accounting.
   if (rtp_data_receiver_) {
     RtpPacket rtp_packet;
