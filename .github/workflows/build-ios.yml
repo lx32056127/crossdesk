@@ -280,6 +280,25 @@ jobs:
             IPHONEOS_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET}" \
             build 2>&1 | tee "${RUNNER_TEMP}/ios-app-build.log"
 
+      - name: Annotate iOS build failures
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])
+          for name in ('ios-native-prepare.log', 'ios-native-build.log', 'ios-app-build.log'):
+              path = root / name
+              if not path.is_file():
+                  continue
+              errors = [line for line in path.read_text(errors='replace').splitlines()
+                        if 'error:' in line.lower() or 'fatal error' in line.lower()]
+              for line in errors[:15]:
+                  message = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print(f'::error title={name}::{message}')
+          PY
+
       - name: Upload iOS build diagnostics
         if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v6
