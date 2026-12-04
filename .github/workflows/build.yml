@@ -356,9 +356,27 @@ jobs:
           CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
           CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
-          xmake b -vy crossdesk
-          xmake b -vy crossdesk-cli
+          set -o pipefail
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD 2>&1 | tee "${RUNNER_TEMP}/macos-build.log"
+          xmake b -vy crossdesk 2>&1 | tee -a "${RUNNER_TEMP}/macos-build.log"
+          xmake b -vy crossdesk-cli 2>&1 | tee -a "${RUNNER_TEMP}/macos-build.log"
+
+      - name: Stage macOS build diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p macos-build-diagnostics
+          if [[ -f "${RUNNER_TEMP}/macos-build.log" ]]; then
+            cp "${RUNNER_TEMP}/macos-build.log" macos-build-diagnostics/
+          fi
+
+      - name: Upload macOS build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-build-diagnostics-${{ matrix.arch }}-${{ github.run_id }}
+          path: macos-build-diagnostics/
+          if-no-files-found: ignore
 
       - name: Import Developer ID certificates and notarization credentials
         id: macos_signing
