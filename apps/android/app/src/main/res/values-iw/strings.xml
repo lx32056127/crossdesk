@@ -425,4 +425,147 @@
     <string name="text_ad676972388dd903" formatted="false">"הקישו לבחירה, שנו גודל בשתי אצבעות והקישו שוב לעריכה"</string>
     <string name="text_ca7c055606bf477e" formatted="false">"שינוי גודל"</string>
     <string name="text_755651185711f539" formatted="false">"מגע מקורי"</string>
+    <string name="text_0b97997496aa7af4" formatted="false">"0: אוטומטי. 1–100: מגבלת וידאו; הקצב מותאם לרשת."</string>
+    <string name="text_667ffeab0c82b6e0" formatted="false">"העברת יציאות TCP"</string>
+    <string name="text_fbfff7f34b67166a" formatted="false">"ביצוע בעוד {0} דקות"</string>
+    <string name="text_853fc1f98e931e72" formatted="false">"{0}: יבוצע בעוד כ־{1} שניות"</string>
+    <string name="text_b46f139fcfd1afe3" formatted="false">"רק בקר המשחק הפיזי שנבחר מועבר. מעבר לרקע או לתמונה בתוך תמונה עוצר את ההעברה; יש להפעיל ידנית לאחר החזרה."</string>
+    <string name="text_b5aa919e9a97ec73" formatted="false">"שמירת כלל"</string>
+    <string name="text_ca4d973c0b006b75" formatted="false">"עצירה"</string>
+    <string name="text_78a886c62e7fff40" formatted="false">"כיבוי בקר המשחק"</string>
+    <string name="text_fa4c618b46fd81d0" formatted="false">"סגירת החלון משאירה את המסופים פעילים; סיום מסוף עוצר את התהליכים שלו."</string>
+    <string name="text_c7cb620b2e89a54d" formatted="false">"כיבוי המחשב המרוחק"</string>
+    <string name="text_3f211daf679cd710" formatted="false">"סגירת הלוח אינה עוצרת את ההעברה. ניתוק ההפעלה עוצר את כל ההעברות; לאחר חיבור מחדש יש להפעיל ידנית."</string>
+    <string name="text_1ddbef0566c26781" formatted="false">"כיבוי המיקרופון"</string>
+    <string name="text_dc54091453cc27fe" formatted="false">"רענון מכשירים"</string>
+    <string name="text_909cc6c9bb9e7a55" formatted="false">"לוח: מקומי → מרוחק"</string>
+    <string name="text_f3283cf12fb790cb" formatted="false">"לוח: מרוחק → מקומי"</string>
+    <string name="text_8167c7da01c6c4e5" formatted="false">"עבודה באיכות גבוהה"</string>
+    <string name="text_5b6084cf857999f5" formatted="false">"היסטוריה / העתקה"</string>
+    <string name="text_431df73682271f25" formatted="false">"שליחה ו-Enter"</string>
+    <string name="text_5208fc7e834b010c" formatted="false">"ביטול פעולת החשמל המתוזמנת בהפעלה זו"</string>
+    <string name="text_900080252aa7a5b6" formatted="false">"ביטול פעולת חשמל מתוזמנת"</string>
+    <string name="text_0f2798b5310d895f" formatted="false">"התחלת העברה"</string>
+    <string name="text_b659768b22b68a15" formatted="false">"השמע נשלח להפעלה הנוכחית בלבד. ההקלטה נעצרת ברקע או במצב תמונה בתוך תמונה. לאחר החזרה יש להפעיל אותה ידנית."</string>
+    <string name="text_2b411e8264bd759d" formatted="false">"בקר משחק פיזי"</string>
+    <string name="text_61b58abfb6fb6980" formatted="false">"היציאה שהמחשב המרוחק משתף"</string>
+    <string name="text_b4d442dbada8ba86" formatted="false">"כללים שמורים"</string>
+    <string name="text_69ea6a51b5f05051" formatted="false">"ניתנה הרשאת הקלטה. יש ללחוץ שוב על הפעלת המיקרופון"</string>
+    <string name="text_6744b4c6a9aa0038" formatted="false">"נסגר"</string>
+    <string name="text_1153980a93b72e2b" formatted="false">"הגישה אושרה; ניתן לפתוח PowerShell או CMD"</string>
+    <string name="text_1f0ac6953e0411c0" formatted="false">"מנותק"</string>
+    <string name="text_3b8b67064964a342" formatted="false">"הכלל נטען; ההעברה טרם החלה"</string>
+    <string name="text_5be0323e8adcaeae" formatted="false">"מחובר"</string>
+    <string name="text_899df7e244729296" formatted="false">"הסתיים"</string>
+    <string name="text_90fda32055fa17b5" formatted="false">"השהיה בדקות (0 לביצוע מיידי)"</string>
+    <string name="text_637bcb3039025850" formatted="false">"הפעלת בקר המשחק"</string>
+    <string name="text_2ceb8c248cf2e4c3" formatted="false">"הפעלת המיקרופון"</string>
+    <string name="text_b6c76a9cbca55317" formatted="false">"אין בהפעלה זו פעולת חשמל מתוזמנת לביטול"</string>
+    <string name="text_8e2ecb6a9386f9ad" formatted="false">"בקר המשחק אינו זמין או נותק; יש לבחור אותו שוב"</string>
+    <string name="text_1638e8c061c748bc" formatted="false">"העברת בקר המשחק נעצרה; בדקו את החיבור ונסו שוב"</string>
+    <string name="text_88bdf91c9c847585" formatted="false">"בקר המשחק כבוי"</string>
+    <string name="text_acd8e3f8bb79f29e" formatted="false">"בקר המשחק שולט במחשב המרוחק"</string>
+    <string name="text_da285afbda35002f" formatted="false">"הפעולה אינה זמינה או שההרשאות השתנו; יש לרענן ולנסות שוב"</string>
+    <string name="text_0c3b4cf7aa259edb" formatted="false">"הפעולה נכשלה"</string>
+    <string name="text_a81eb2ffdc2100a3" formatted="false">"ניתוק החיבור או ביטול ההרשאה מבטל את פעולת החשמל המתוזמנת בהפעלה זו."</string>
+    <string name="text_7bbbc11062793b50" formatted="false">"לא ניתן לפתוח את המיקרופון. יש לבדוק את הרשאת ההקלטה ואת זמינות המכשיר"</string>
+    <string name="text_d9194815c00e168e" formatted="false">"לא ניתן לפתוח את היציאה; נסו יציאה פנויה"</string>
+    <string name="text_ee2d5612330ee70f" formatted="false">"אין כללים"</string>
+    <string name="text_52a6176c65236223" formatted="false">"ניתן לשמור או להפעיל עד 32 כללי יציאות"</string>
+    <string name="text_2517c1cbeb333899" formatted="false">"לא ניתנה הרשאת הקלטה. המיקרופון יישאר כבוי"</string>
+    <string name="text_e4cc5e90fa64aede" formatted="false">"לא נמצא בקר משחק פיזי; יש לחבר בקר באמצעות Bluetooth או USB"</string>
+    <string name="text_54ff8b4a809f1e33" formatted="false">"רק יישומים בטלפון זה יכולים לגשת ליציאה המקומית"</string>
+    <string name="text_d6693406d66a4346" formatted="false">"יציאת האזנה מקומית"</string>
+    <string name="text_57428142ee143664" formatted="false">"מפעיל את המיקרופון…"</string>
+    <string name="text_0da2f827199c5fa2" formatted="false">"בודק תמיכה במסוף…"</string>
+    <string name="text_73eac6616ebc3657" formatted="false">"בודק תמיכה מרחוק בבקר משחק…"</string>
+    <string name="text_5ecc2a9076cdf8ff" formatted="false">"בדיקת יכולות החשמל המרוחקות…"</string>
+    <string name="text_452f99e0bd13fce1" formatted="false">"בודק תמיכה במיקרופון מרוחק…"</string>
+    <string name="text_3c67611bb884df54" formatted="false">"ממתין לאישור מהמחשב המרוחק…"</string>
+    <string name="text_ddb281872e18b77e" formatted="false">"מחבר את בקר המשחק…"</string>
+    <string name="text_1287214582887449" formatted="false">"יציאה מקומית זו כבר מוגדרת"</string>
+    <string name="text_bffad5b79b568dba" formatted="false">"חיבורים פעילים: {0}"</string>
+    <string name="text_6f521b6af99e9293" formatted="false">"משחק בהשהיה נמוכה"</string>
+    <string name="text_2f7cef3744fafd93" formatted="false">"ניהול צריכת חשמל"</string>
+    <string name="text_f7125227c4907f48" formatted="false">"פעולת החשמל המתוזמנת בוטלה"</string>
+    <string name="text_80867e3f24f78ced" formatted="false">"בקשת החשמל נכשלה; יש לבדוק את המחשב המרוחק ולנסות שוב"</string>
+    <string name="text_68a35e2242686dcc" formatted="false">"המשך"</string>
+    <string name="text_cdb6be7c14654d08" formatted="false">"ביצוע מיידי"</string>
+    <string name="text_69fdcddc3ca2fef7" formatted="false">"ממתין לחיבור מיישום מקומי"</string>
+    <string name="text_4af08b52bdde0bd3" formatted="false">"קלט למסוף (עד 8000 בתים)"</string>
+    <string name="text_2f8298127a585700" formatted="false">"סיום המסוף"</string>
+    <string name="text_7eb336e42cb5076b" formatted="false">"אוטומטי"</string>
+    <string name="text_35956dddae886417" formatted="false">"על המחשב המרוחק לפעול עם Windows ולהפעיל את CrossDesk כמנהל מערכת"</string>
+    <string name="text_649bad70b608148e" formatted="false">"הכלל נשמר; ההפעלה עדיין דורשת אישור"</string>
+    <string name="text_ee5662eefc8ed895" formatted="false">"מגבלת וידאו (Mbps)"</string>
+    <string name="text_cb77d93b9516dec1" formatted="false">"יש לשמור תחילה את העבודה מרחוק; החיבור ינותק בעת ביצוע הפעולה."</string>
+    <string name="text_d0775994b7263de2" formatted="false">"תחילה יש לשתף במחשב את יציאת היעד עבור חיבור זה. יישומי הטלפון מתחברים אל 127.0.0.1 והיציאה המקומית."</string>
+    <string name="text_f0985fe761c084cc" formatted="false">"תחילה יש לאשר בקר משחק במחשב המרוחק"</string>
+    <string name="text_c4f37ef83217b255" formatted="false">"יש לאשר תחילה ניהול צריכת חשמל במחשב המרוחק"</string>
+    <string name="text_319ee31a24183f70" formatted="false">"יש לאשר תחילה גישה למיקרופון במכשיר הנשלט"</string>
+    <string name="text_72947b9aaa9be542" formatted="false">"יש לאשר גישה למסוף מנהל עבור חיבור זה במחשב המרוחק"</string>
+    <string name="text_67c52ef0853320fe" formatted="false">"יש להתקין את מנהל ההתקן ViGEmBus במחשב המרוחק"</string>
+    <string name="text_f7e6bbf11123cc5e" formatted="false">"יש להתקין ולבחור את VB-CABLE במכשיר הנשלט"</string>
+    <string name="text_0669486435462a03" formatted="false">"יש להזין 0–1440 דקות"</string>
+    <string name="text_a9bb84506e7c1f74" formatted="false">"יש להזין יציאה בין 1 ל־65535"</string>
+    <string name="text_506e9f32114d1a10" formatted="false">"העברות פעילות"</string>
+    <string name="text_5f0bf7b8ba97215d" formatted="false">"מסוף מרוחק"</string>
+    <string name="text_df0a119992d38132" formatted="false">"המחשב המרוחק אינו תומך בניהול צריכת חשמל"</string>
+    <string name="text_b52c57e0a4dc688d" formatted="false">"ניהול צריכת חשמל מרחוק מאושר"</string>
+    <string name="text_802a841f37aa60ad" formatted="false">"כבר קיימת פעולת חשמל מתוזמנת; יש לבטל אותה תחילה"</string>
+    <string name="text_1e991f2fd1442997" formatted="false">"בקר המשחק המרוחק נמצא בשימוש של הפעלה אחרת"</string>
+    <string name="text_4b54fba384e5f89b" formatted="false">"אין תגובה לבקשת בקר המשחק; בדקו את הגרסה ואת החיבור"</string>
+    <string name="text_d2d1162257c70d17" formatted="false">"אין מענה לבקשת החשמל; יש לבדוק את הגרסה והחיבור"</string>
+    <string name="text_8a38d64c6a97f491" formatted="false">"לא התקבלה תשובה לבקשת המיקרופון. יש לבדוק את הגרסה ואת החיבור"</string>
+    <string name="text_ea02a1a23737b527" formatted="false">"אין תגובה מרחוק; יש לבדוק את שיתוף היציאה"</string>
+    <string name="text_b1b5de94c9887d94" formatted="false">"המערכת המרוחקת קיבלה את בקשת החשמל"</string>
+    <string name="text_4bc7fbc7437dbf3c" formatted="false">"המיקרופון המרוחק נמצא בשימוש בהפעלה אחרת"</string>
+    <string name="text_d27486ff6540f9a3" formatted="false">"החיבור נסגר; יש לבדוק את השירות המרוחק ואת הרשאת השיתוף"</string>
+    <string name="text_6b2d5091151f6770" formatted="false">"הפעלה מחדש של המחשב המרוחק"</string>
+    <string name="text_d302319202b09dd2" formatted="false">"נעילת המכשיר המרוחק"</string>
+    <string name="text_714cac30e2ff8bc9" formatted="false">"מיקרופון"</string>
+    <string name="text_252075b660967f6e" formatted="false">"העברת המיקרופון נעצרה. יש לבדוק את החיבור ולנסות שוב"</string>
+    <string name="text_31ffcf5e21f21b0b" formatted="false">"המיקרופון כבוי"</string>
+    <string name="text_4dce7483ae59a2a3" formatted="false">"שמע המיקרופון מועבר למכשיר המרוחק"</string>
+    <string name="text_fdd8a6359a9b8244" formatted="false">"לא התקבל שמע מהמיקרופון. יש להפעיל אותו מחדש"</string>
+    <string name="text_7dde3458a6aee6a9" formatted="false">"המרת לחיצות וגרירות עכבר בשיתוף מסך מורשה למחוות מגע מקומיות."</string>
+    <string name="text_90b234ceb9f725e2" formatted="false">"{0} items"</string>
+    <string name="text_8e7847be62b68c2b" formatted="false">"Parent folder"</string>
+    <string name="text_0d458afff046e0d3" formatted="false">"Upload here"</string>
+    <string name="text_2d34b0dfe5e07be7" formatted="false">"Download to phone"</string>
+    <string name="text_e264d2c9faaf395f" formatted="false">"Unlimited"</string>
+    <string name="text_6bff6a717a8c4fe8" formatted="false">"Home folder"</string>
+    <string name="text_cef354833d04eb9d" formatted="false">"Transfers"</string>
+    <string name="text_e7fa8bf6d52c001e" formatted="false">"Transfer failed"</string>
+    <string name="text_e4dc1968c046e1f3" formatted="false">"Hides 5 seconds after transfers end. Closing this window does not cancel transfers."</string>
+    <string name="text_aee88743413144a2" formatted="false">"Refresh"</string>
+    <string name="text_b6073aa1dd5f36fa" formatted="false">"Go to path"</string>
+    <string name="text_ce29be0644d097ad" formatted="false">"Cancel transfer"</string>
+    <string name="text_8f6bc1a464caec0e" formatted="false">"That name already exists. Choose another name."</string>
+    <string name="text_aa46202563d9e1d4" formatted="false">"Names cannot contain paths or special characters."</string>
+    <string name="text_0f89de7d15ac18aa" formatted="false">"Added to transfer queue"</string>
+    <string name="text_a37778f17c5f3ee5" formatted="false">"בוטל"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"הושלם"</string>
+    <string name="text_eb0c326b60ae897a" formatted="false">"Paused"</string>
+    <string name="text_c771248e511fbf93" formatted="false">"Open"</string>
+    <string name="text_99ddd128a7cdd644" formatted="false">"Operation completed"</string>
+    <string name="text_53c45dfa6347a28a" formatted="false">"The transfer has ended"</string>
+    <string name="text_20a454be607167c1" formatted="false">"התקדמות העברת הקבצים"</string>
+    <string name="text_7c7802d8adaed72e" formatted="false">"Folder"</string>
+    <string name="text_5947e066ca31b679" formatted="false">"File operation failed. Check the path, permissions and available space."</string>
+    <string name="text_3019815f081146c3" formatted="false">"File operation timed out. Check the desktop app version and try again."</string>
+    <string name="text_84244abc71de03ac" formatted="false">"New folder"</string>
+    <string name="text_5069e7db4543ec00" formatted="false">"Symbolic links are not supported yet"</string>
+    <string name="text_8d12fc0d4eb26021" formatted="false">"Pause"</string>
+    <string name="text_36517d179e0f88a8" formatted="false">"Loading folder…"</string>
+    <string name="text_45f053939c135650" formatted="false">"Tap a file for actions. Hold a folder to rename it or move it to the recycle bin."</string>
+    <string name="text_e61237581fc42fbf" formatted="false">"The desktop app does not support this operation"</string>
+    <string name="text_c87bbfa5942efd29" formatted="false">"Too many items. Open a subfolder to continue."</string>
+    <string name="text_de7b72a3f8525fba" formatted="false">"Drives"</string>
+    <string name="text_361bdf3f36e3030d" formatted="false">"Move to recycle bin"</string>
+    <string name="text_cdbebd637ed0c689" formatted="false">"Move to recycle bin?"</string>
+    <string name="text_831cf5348a402db9" formatted="false">"Resume"</string>
+    <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
+    <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
+    <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
 </resources>

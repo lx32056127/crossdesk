@@ -425,4 +425,147 @@
     <string name="text_ad676972388dd903" formatted="false">"Antippen zum Auswählen, mit zwei Fingern skalieren, erneut antippen zum Bearbeiten"</string>
     <string name="text_ca7c055606bf477e" formatted="false">"Größe ändern"</string>
     <string name="text_755651185711f539" formatted="false">"Native Touch-Eingabe"</string>
+    <string name="text_0b97997496aa7af4" formatted="false">"0: Automatisch. 1–100: Videolimit; die Rate passt sich dem Netzwerk an."</string>
+    <string name="text_667ffeab0c82b6e0" formatted="false">"TCP-Portweiterleitung"</string>
+    <string name="text_fbfff7f34b67166a" formatted="false">"In {0} Minuten ausführen"</string>
+    <string name="text_853fc1f98e931e72" formatted="false">"{0}: Ausführung in etwa {1} Sekunden"</string>
+    <string name="text_b46f139fcfd1afe3" formatted="false">"Nur der ausgewählte physische Controller wird weitergeleitet. Im Hintergrund oder Bild-in-Bild-Modus wird die Weiterleitung gestoppt; aktivieren Sie sie danach manuell."</string>
+    <string name="text_b5aa919e9a97ec73" formatted="false">"Regel speichern"</string>
+    <string name="text_ca4d973c0b006b75" formatted="false">"Stoppen"</string>
+    <string name="text_78a886c62e7fff40" formatted="false">"Controller deaktivieren"</string>
+    <string name="text_fa4c618b46fd81d0" formatted="false">"Das Schließen des Fensters lässt Terminals weiterlaufen; das Beenden eines Terminals stoppt dessen Prozesse."</string>
+    <string name="text_c7cb620b2e89a54d" formatted="false">"Remotecomputer herunterfahren"</string>
+    <string name="text_3f211daf679cd710" formatted="false">"Beim Schließen dieses Fensters bleibt die Weiterleitung aktiv. Das Trennen beendet alle Weiterleitungen; nach dem Verbinden müssen sie manuell gestartet werden."</string>
+    <string name="text_1ddbef0566c26781" formatted="false">"Mikrofon ausschalten"</string>
+    <string name="text_dc54091453cc27fe" formatted="false">"Geräte aktualisieren"</string>
+    <string name="text_909cc6c9bb9e7a55" formatted="false">"Zwischenablage: lokal → remote"</string>
+    <string name="text_f3283cf12fb790cb" formatted="false">"Zwischenablage: remote → lokal"</string>
+    <string name="text_8167c7da01c6c4e5" formatted="false">"Büro in hoher Qualität"</string>
+    <string name="text_5b6084cf857999f5" formatted="false">"Verlauf / Kopieren"</string>
+    <string name="text_431df73682271f25" formatted="false">"Senden und Eingabe"</string>
+    <string name="text_5208fc7e834b010c" formatted="false">"Geplante Energieaktion dieser Sitzung abbrechen"</string>
+    <string name="text_900080252aa7a5b6" formatted="false">"Geplante Energieaktion abbrechen"</string>
+    <string name="text_0f2798b5310d895f" formatted="false">"Weiterleitung starten"</string>
+    <string name="text_b659768b22b68a15" formatted="false">"Audio wird nur an die aktuelle Sitzung gesendet. Im Hintergrund oder im Bild-in-Bild-Modus stoppt die Aufnahme. Nach der Rückkehr muss sie manuell eingeschaltet werden."</string>
+    <string name="text_2b411e8264bd759d" formatted="false">"Physischer Controller"</string>
+    <string name="text_61b58abfb6fb6980" formatted="false">"Vom entfernten Computer freigegebener Port"</string>
+    <string name="text_b4d442dbada8ba86" formatted="false">"Gespeicherte Regeln"</string>
+    <string name="text_69ea6a51b5f05051" formatted="false">"Aufnahme erlaubt. Erneut auf „Mikrofon einschalten“ tippen"</string>
+    <string name="text_6744b4c6a9aa0038" formatted="false">"Geschlossen"</string>
+    <string name="text_1153980a93b72e2b" formatted="false">"Autorisiert; PowerShell oder CMD kann geöffnet werden"</string>
+    <string name="text_1f0ac6953e0411c0" formatted="false">"Getrennt"</string>
+    <string name="text_3b8b67064964a342" formatted="false">"Regel geladen; Weiterleitung noch nicht gestartet"</string>
+    <string name="text_5be0323e8adcaeae" formatted="false">"Verbunden"</string>
+    <string name="text_899df7e244729296" formatted="false">"Beendet"</string>
+    <string name="text_90fda32055fa17b5" formatted="false">"Verzögerung in Minuten (0 für sofort)"</string>
+    <string name="text_637bcb3039025850" formatted="false">"Controller aktivieren"</string>
+    <string name="text_2ceb8c248cf2e4c3" formatted="false">"Mikrofon einschalten"</string>
+    <string name="text_b6c76a9cbca55317" formatted="false">"Diese Sitzung hat keine geplante Energieaktion zum Abbrechen"</string>
+    <string name="text_8e2ecb6a9386f9ad" formatted="false">"Controller nicht verfügbar oder getrennt; bitte erneut auswählen"</string>
+    <string name="text_1638e8c061c748bc" formatted="false">"Controller-Weiterleitung gestoppt; prüfen Sie die Verbindung und versuchen Sie es erneut"</string>
+    <string name="text_88bdf91c9c847585" formatted="false">"Controller deaktiviert"</string>
+    <string name="text_acd8e3f8bb79f29e" formatted="false">"Controller steuert den entfernten Computer"</string>
+    <string name="text_da285afbda35002f" formatted="false">"Aktion nicht verfügbar oder Berechtigungen geändert; aktualisieren und erneut versuchen"</string>
+    <string name="text_0c3b4cf7aa259edb" formatted="false">"Der Vorgang ist fehlgeschlagen"</string>
+    <string name="text_a81eb2ffdc2100a3" formatted="false">"Trennen der Verbindung oder Entziehen der Berechtigung bricht die Energieplanung dieser Sitzung ab."</string>
+    <string name="text_7bbbc11062793b50" formatted="false">"Mikrofon kann nicht geöffnet werden. Aufnahmeberechtigung und Gerätebelegung prüfen"</string>
+    <string name="text_d9194815c00e168e" formatted="false">"Port kann nicht geöffnet werden; versuchen Sie einen freien Port"</string>
+    <string name="text_ee2d5612330ee70f" formatted="false">"Keine Regeln"</string>
+    <string name="text_52a6176c65236223" formatted="false">"Bis zu 32 Portregeln können gespeichert oder gestartet werden"</string>
+    <string name="text_2517c1cbeb333899" formatted="false">"Keine Aufnahmeberechtigung erteilt. Das Mikrofon bleibt ausgeschaltet"</string>
+    <string name="text_e4cc5e90fa64aede" formatted="false">"Kein physischer Controller gefunden; verbinden Sie einen per Bluetooth oder USB"</string>
+    <string name="text_54ff8b4a809f1e33" formatted="false">"Nur Apps auf diesem Telefon können auf den lokalen Port zugreifen"</string>
+    <string name="text_d6693406d66a4346" formatted="false">"Lokaler Port"</string>
+    <string name="text_57428142ee143664" formatted="false">"Mikrofon wird eingeschaltet…"</string>
+    <string name="text_0da2f827199c5fa2" formatted="false">"Terminal-Unterstützung wird geprüft…"</string>
+    <string name="text_73eac6616ebc3657" formatted="false">"Controller-Unterstützung wird geprüft…"</string>
+    <string name="text_5ecc2a9076cdf8ff" formatted="false">"Energiefunktionen des Remotecomputers werden geprüft…"</string>
+    <string name="text_452f99e0bd13fce1" formatted="false">"Unterstützung des entfernten Mikrofons wird geprüft…"</string>
+    <string name="text_3c67611bb884df54" formatted="false">"Warten auf Bestätigung des Remotecomputers…"</string>
+    <string name="text_ddb281872e18b77e" formatted="false">"Controller wird verbunden…"</string>
+    <string name="text_1287214582887449" formatted="false">"Dieser lokale Port ist bereits konfiguriert"</string>
+    <string name="text_bffad5b79b568dba" formatted="false">"Aktive Verbindungen: {0}"</string>
+    <string name="text_6f521b6af99e9293" formatted="false">"Spielen mit geringer Latenz"</string>
+    <string name="text_2f7cef3744fafd93" formatted="false">"Energieverwaltung"</string>
+    <string name="text_f7125227c4907f48" formatted="false">"Geplante Energieaktion abgebrochen"</string>
+    <string name="text_80867e3f24f78ced" formatted="false">"Energieanforderung fehlgeschlagen; Remotecomputer prüfen und erneut versuchen"</string>
+    <string name="text_68a35e2242686dcc" formatted="false">"Weiter"</string>
+    <string name="text_cdb6be7c14654d08" formatted="false">"Sofort ausführen"</string>
+    <string name="text_69fdcddc3ca2fef7" formatted="false">"Warten auf eine lokale App"</string>
+    <string name="text_4af08b52bdde0bd3" formatted="false">"Terminaleingabe (bis zu 8000 Bytes)"</string>
+    <string name="text_2f8298127a585700" formatted="false">"Terminal beenden"</string>
+    <string name="text_7eb336e42cb5076b" formatted="false">"Automatisch"</string>
+    <string name="text_35956dddae886417" formatted="false">"Der entfernte Computer muss Windows verwenden und CrossDesk als Administrator ausführen"</string>
+    <string name="text_649bad70b608148e" formatted="false">"Regel gespeichert; der Start muss weiterhin bestätigt werden"</string>
+    <string name="text_ee5662eefc8ed895" formatted="false">"Videolimit (Mbps)"</string>
+    <string name="text_cb77d93b9516dec1" formatted="false">"Speichern Sie zuerst Ihre Arbeit am Remotecomputer; die Verbindung wird bei der Ausführung getrennt."</string>
+    <string name="text_d0775994b7263de2" formatted="false">"Geben Sie zuerst den Zielport für diese Verbindung am Computer frei. Telefon-Apps verbinden sich mit 127.0.0.1 und dem lokalen Port."</string>
+    <string name="text_f0985fe761c084cc" formatted="false">"Erlauben Sie zuerst den Controller am entfernten Computer"</string>
+    <string name="text_c4f37ef83217b255" formatted="false">"Erlauben Sie zuerst die Energieverwaltung am Remotecomputer"</string>
+    <string name="text_319ee31a24183f70" formatted="false">"Mikrofon zuerst auf dem gesteuerten Gerät erlauben"</string>
+    <string name="text_72947b9aaa9be542" formatted="false">"Erlauben Sie auf dem entfernten Computer den Administrator-Terminalzugriff für diese Verbindung"</string>
+    <string name="text_67c52ef0853320fe" formatted="false">"Installieren Sie den ViGEmBus-Treiber auf dem entfernten Computer"</string>
+    <string name="text_f7e6bbf11123cc5e" formatted="false">"VB-CABLE auf dem gesteuerten Gerät installieren und auswählen"</string>
+    <string name="text_0669486435462a03" formatted="false">"0–1440 Minuten eingeben"</string>
+    <string name="text_a9bb84506e7c1f74" formatted="false">"Geben Sie einen Port von 1 bis 65535 ein"</string>
+    <string name="text_506e9f32114d1a10" formatted="false">"Aktive Weiterleitungen"</string>
+    <string name="text_5f0bf7b8ba97215d" formatted="false">"Remote-Terminal"</string>
+    <string name="text_df0a119992d38132" formatted="false">"Der Remotecomputer unterstützt keine Energieverwaltung"</string>
+    <string name="text_b52c57e0a4dc688d" formatted="false">"Energieverwaltung ist am Remotecomputer erlaubt"</string>
+    <string name="text_802a841f37aa60ad" formatted="false">"Es ist bereits eine Energieaktion geplant; brechen Sie diese zuerst ab"</string>
+    <string name="text_1e991f2fd1442997" formatted="false">"Der entfernte Controller wird von einer anderen Sitzung verwendet"</string>
+    <string name="text_4b54fba384e5f89b" formatted="false">"Keine Antwort auf die Controller-Anfrage; prüfen Sie Version und Verbindung"</string>
+    <string name="text_d2d1162257c70d17" formatted="false">"Keine Antwort auf die Energieanforderung; Version und Verbindung prüfen"</string>
+    <string name="text_8a38d64c6a97f491" formatted="false">"Keine Antwort auf die Mikrofonanfrage. Version und Verbindung prüfen"</string>
+    <string name="text_ea02a1a23737b527" formatted="false">"Keine Antwort; prüfen Sie die Portfreigabe"</string>
+    <string name="text_b1b5de94c9887d94" formatted="false">"Das Remotesystem hat die Energieanforderung angenommen"</string>
+    <string name="text_4bc7fbc7437dbf3c" formatted="false">"Das entfernte Mikrofon wird von einer anderen Sitzung verwendet"</string>
+    <string name="text_d27486ff6540f9a3" formatted="false">"Verbindung geschlossen; prüfen Sie den entfernten Dienst und die Freigabeberechtigung"</string>
+    <string name="text_6b2d5091151f6770" formatted="false">"Remotecomputer neu starten"</string>
+    <string name="text_d302319202b09dd2" formatted="false">"Fernbedienung sperren"</string>
+    <string name="text_714cac30e2ff8bc9" formatted="false">"Mikrofon"</string>
+    <string name="text_252075b660967f6e" formatted="false">"Mikrofonübertragung gestoppt. Verbindung prüfen und erneut versuchen"</string>
+    <string name="text_31ffcf5e21f21b0b" formatted="false">"Mikrofon ist ausgeschaltet"</string>
+    <string name="text_4dce7483ae59a2a3" formatted="false">"Mikrofonton wird an das entfernte Gerät übertragen"</string>
+    <string name="text_fdd8a6359a9b8244" formatted="false">"Keine Audiodaten vom Mikrofon. Bitte erneut einschalten"</string>
+    <string name="text_7dde3458a6aee6a9" formatted="false">"Mausklicks und Ziehbewegungen während einer autorisierten Bildschirmfreigabe in lokale Touch-Gesten umwandeln."</string>
+    <string name="text_90b234ceb9f725e2" formatted="false">"{0} items"</string>
+    <string name="text_8e7847be62b68c2b" formatted="false">"Parent folder"</string>
+    <string name="text_0d458afff046e0d3" formatted="false">"Upload here"</string>
+    <string name="text_2d34b0dfe5e07be7" formatted="false">"Download to phone"</string>
+    <string name="text_e264d2c9faaf395f" formatted="false">"Unlimited"</string>
+    <string name="text_6bff6a717a8c4fe8" formatted="false">"Home folder"</string>
+    <string name="text_cef354833d04eb9d" formatted="false">"Transfers"</string>
+    <string name="text_e7fa8bf6d52c001e" formatted="false">"Transfer failed"</string>
+    <string name="text_e4dc1968c046e1f3" formatted="false">"Hides 5 seconds after transfers end. Closing this window does not cancel transfers."</string>
+    <string name="text_aee88743413144a2" formatted="false">"Refresh"</string>
+    <string name="text_b6073aa1dd5f36fa" formatted="false">"Go to path"</string>
+    <string name="text_ce29be0644d097ad" formatted="false">"Cancel transfer"</string>
+    <string name="text_8f6bc1a464caec0e" formatted="false">"That name already exists. Choose another name."</string>
+    <string name="text_aa46202563d9e1d4" formatted="false">"Names cannot contain paths or special characters."</string>
+    <string name="text_0f89de7d15ac18aa" formatted="false">"Added to transfer queue"</string>
+    <string name="text_a37778f17c5f3ee5" formatted="false">"Abgesagt"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"Abgeschlossen"</string>
+    <string name="text_eb0c326b60ae897a" formatted="false">"Paused"</string>
+    <string name="text_c771248e511fbf93" formatted="false">"Open"</string>
+    <string name="text_99ddd128a7cdd644" formatted="false">"Operation completed"</string>
+    <string name="text_53c45dfa6347a28a" formatted="false">"The transfer has ended"</string>
+    <string name="text_20a454be607167c1" formatted="false">"Dateiübertragungsfortschritt"</string>
+    <string name="text_7c7802d8adaed72e" formatted="false">"Folder"</string>
+    <string name="text_5947e066ca31b679" formatted="false">"File operation failed. Check the path, permissions and available space."</string>
+    <string name="text_3019815f081146c3" formatted="false">"File operation timed out. Check the desktop app version and try again."</string>
+    <string name="text_84244abc71de03ac" formatted="false">"New folder"</string>
+    <string name="text_5069e7db4543ec00" formatted="false">"Symbolic links are not supported yet"</string>
+    <string name="text_8d12fc0d4eb26021" formatted="false">"Pause"</string>
+    <string name="text_36517d179e0f88a8" formatted="false">"Loading folder…"</string>
+    <string name="text_45f053939c135650" formatted="false">"Tap a file for actions. Hold a folder to rename it or move it to the recycle bin."</string>
+    <string name="text_e61237581fc42fbf" formatted="false">"The desktop app does not support this operation"</string>
+    <string name="text_c87bbfa5942efd29" formatted="false">"Too many items. Open a subfolder to continue."</string>
+    <string name="text_de7b72a3f8525fba" formatted="false">"Drives"</string>
+    <string name="text_361bdf3f36e3030d" formatted="false">"Move to recycle bin"</string>
+    <string name="text_cdbebd637ed0c689" formatted="false">"Move to recycle bin?"</string>
+    <string name="text_831cf5348a402db9" formatted="false">"Resume"</string>
+    <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
+    <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
+    <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
 </resources>

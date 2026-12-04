@@ -425,4 +425,147 @@
     <string name="text_ad676972388dd903" formatted="false">"タップで選択、ピンチでサイズ変更、もう一度タップで編集"</string>
     <string name="text_ca7c055606bf477e" formatted="false">"サイズを変更"</string>
     <string name="text_755651185711f539" formatted="false">"ネイティブタッチ"</string>
+    <string name="text_0b97997496aa7af4" formatted="false">"0 は自動、1–100 は映像の上限です。実際の速度はネットワークに応じて変わります。"</string>
+    <string name="text_667ffeab0c82b6e0" formatted="false">"TCP ポート転送"</string>
+    <string name="text_fbfff7f34b67166a" formatted="false">"{0} 分後に実行"</string>
+    <string name="text_853fc1f98e931e72" formatted="false">"{0}：約 {1} 秒後に実行"</string>
+    <string name="text_b46f139fcfd1afe3" formatted="false">"選択した物理コントローラーのみ転送します。バックグラウンドやピクチャーインピクチャーでは停止します。戻った後は手動で有効にしてください。"</string>
+    <string name="text_b5aa919e9a97ec73" formatted="false">"ルールを保存"</string>
+    <string name="text_ca4d973c0b006b75" formatted="false">"停止"</string>
+    <string name="text_78a886c62e7fff40" formatted="false">"コントローラーを無効にする"</string>
+    <string name="text_fa4c618b46fd81d0" formatted="false">"ウィンドウを閉じてもターミナルは動作し続けます。ターミナルを終了するとプロセスが停止します。"</string>
+    <string name="text_c7cb620b2e89a54d" formatted="false">"接続先をシャットダウン"</string>
+    <string name="text_3f211daf679cd710" formatted="false">"このパネルを閉じても転送は続きます。セッションを切断するとすべて停止し、再接続後は手動で開始する必要があります。"</string>
+    <string name="text_1ddbef0566c26781" formatted="false">"マイクをオフ"</string>
+    <string name="text_dc54091453cc27fe" formatted="false">"デバイスを更新"</string>
+    <string name="text_909cc6c9bb9e7a55" formatted="false">"クリップボード：ローカル → リモート"</string>
+    <string name="text_f3283cf12fb790cb" formatted="false">"クリップボード：リモート → ローカル"</string>
+    <string name="text_8167c7da01c6c4e5" formatted="false">"高画質オフィス"</string>
+    <string name="text_5b6084cf857999f5" formatted="false">"履歴 / コピー"</string>
+    <string name="text_431df73682271f25" formatted="false">"送信して Enter"</string>
+    <string name="text_5208fc7e834b010c" formatted="false">"このセッションの電源操作の予約を取り消す"</string>
+    <string name="text_900080252aa7a5b6" formatted="false">"電源操作の予約を取り消す"</string>
+    <string name="text_0f2798b5310d895f" formatted="false">"転送を開始"</string>
+    <string name="text_b659768b22b68a15" formatted="false">"音声は現在のセッションにのみ送信されます。バックグラウンドやピクチャーインピクチャーに移ると録音が停止します。戻った後は手動でオンにしてください。"</string>
+    <string name="text_2b411e8264bd759d" formatted="false">"物理コントローラー"</string>
+    <string name="text_61b58abfb6fb6980" formatted="false">"接続先が共有したポート"</string>
+    <string name="text_b4d442dbada8ba86" formatted="false">"保存したルール"</string>
+    <string name="text_69ea6a51b5f05051" formatted="false">"録音が許可されました。もう一度「マイクをオン」をタップしてください"</string>
+    <string name="text_6744b4c6a9aa0038" formatted="false">"閉じています"</string>
+    <string name="text_1153980a93b72e2b" formatted="false">"許可済み。PowerShell または CMD を開けます"</string>
+    <string name="text_1f0ac6953e0411c0" formatted="false">"切断済み"</string>
+    <string name="text_3b8b67064964a342" formatted="false">"ルールを読み込みました。転送はまだ開始していません"</string>
+    <string name="text_5be0323e8adcaeae" formatted="false">"接続されました"</string>
+    <string name="text_899df7e244729296" formatted="false">"終了済み"</string>
+    <string name="text_90fda32055fa17b5" formatted="false">"遅延（分、0 はすぐに実行）"</string>
+    <string name="text_637bcb3039025850" formatted="false">"コントローラーを有効にする"</string>
+    <string name="text_2ceb8c248cf2e4c3" formatted="false">"マイクをオン"</string>
+    <string name="text_b6c76a9cbca55317" formatted="false">"このセッションには取り消せる電源操作の予約がありません"</string>
+    <string name="text_8e2ecb6a9386f9ad" formatted="false">"コントローラーを使用できないか切断されました。選択し直してください"</string>
+    <string name="text_1638e8c061c748bc" formatted="false">"コントローラー転送を停止しました。接続を確認して再試行してください"</string>
+    <string name="text_88bdf91c9c847585" formatted="false">"コントローラーは無効です"</string>
+    <string name="text_acd8e3f8bb79f29e" formatted="false">"コントローラーで接続先を操作しています"</string>
+    <string name="text_da285afbda35002f" formatted="false">"操作できないか権限が変更されました。更新して再試行してください"</string>
+    <string name="text_0c3b4cf7aa259edb" formatted="false">"操作が失敗しました"</string>
+    <string name="text_a81eb2ffdc2100a3" formatted="false">"切断または許可の取り消しで、このセッションの電源操作の予約は取り消されます。"</string>
+    <string name="text_7bbbc11062793b50" formatted="false">"マイクを開けません。録音権限と他のアプリによる使用を確認してください"</string>
+    <string name="text_d9194815c00e168e" formatted="false">"ポートを待ち受けできません。未使用のポートで再試行してください"</string>
+    <string name="text_ee2d5612330ee70f" formatted="false">"ルールはありません"</string>
+    <string name="text_52a6176c65236223" formatted="false">"保存または開始できるルールは最大 32 件です"</string>
+    <string name="text_2517c1cbeb333899" formatted="false">"録音権限が許可されていません。マイクはオフのままです"</string>
+    <string name="text_e4cc5e90fa64aede" formatted="false">"物理コントローラーが見つかりません。Bluetooth または USB で接続してください"</string>
+    <string name="text_54ff8b4a809f1e33" formatted="false">"ローカルポートにはこのスマートフォンのアプリのみアクセスできます"</string>
+    <string name="text_d6693406d66a4346" formatted="false">"ローカル待ち受けポート"</string>
+    <string name="text_57428142ee143664" formatted="false">"マイクを起動中…"</string>
+    <string name="text_0da2f827199c5fa2" formatted="false">"ターミナルの対応状況を確認中…"</string>
+    <string name="text_73eac6616ebc3657" formatted="false">"接続先のコントローラー機能を確認中…"</string>
+    <string name="text_5ecc2a9076cdf8ff" formatted="false">"接続先の電源管理機能を確認中…"</string>
+    <string name="text_452f99e0bd13fce1" formatted="false">"リモートのマイク対応状況を確認中…"</string>
+    <string name="text_3c67611bb884df54" formatted="false">"接続先の確認を待機中…"</string>
+    <string name="text_ddb281872e18b77e" formatted="false">"コントローラーを接続中…"</string>
+    <string name="text_1287214582887449" formatted="false">"このローカルポートは設定済みです"</string>
+    <string name="text_bffad5b79b568dba" formatted="false">"接続数：{0}"</string>
+    <string name="text_6f521b6af99e9293" formatted="false">"低遅延ゲーム"</string>
+    <string name="text_2f7cef3744fafd93" formatted="false">"電源管理"</string>
+    <string name="text_f7125227c4907f48" formatted="false">"電源操作の予約を取り消しました"</string>
+    <string name="text_80867e3f24f78ced" formatted="false">"電源要求に失敗しました。接続先を確認して再試行してください"</string>
+    <string name="text_68a35e2242686dcc" formatted="false">"続き"</string>
+    <string name="text_cdb6be7c14654d08" formatted="false">"すぐに実行"</string>
+    <string name="text_69fdcddc3ca2fef7" formatted="false">"ローカルアプリからの接続を待機中"</string>
+    <string name="text_4af08b52bdde0bd3" formatted="false">"ターミナル入力（最大 8000 バイト）"</string>
+    <string name="text_2f8298127a585700" formatted="false">"ターミナルを終了"</string>
+    <string name="text_7eb336e42cb5076b" formatted="false">"オート"</string>
+    <string name="text_35956dddae886417" formatted="false">"接続先で Windows を使用し、CrossDesk を管理者として実行してください"</string>
+    <string name="text_649bad70b608148e" formatted="false">"ルールを保存しました。開始には手動での確認が必要です"</string>
+    <string name="text_ee5662eefc8ed895" formatted="false">"映像ビットレート上限 (Mbps)"</string>
+    <string name="text_cb77d93b9516dec1" formatted="false">"先に接続先の作業を保存してください。実行時にリモート接続が切断されます。"</string>
+    <string name="text_d0775994b7263de2" formatted="false">"先にパソコンでこの接続に対して対象ポートを共有してください。スマートフォンのアプリは 127.0.0.1 とローカルポートで接続します。"</string>
+    <string name="text_f0985fe761c084cc" formatted="false">"先に接続先でコントローラーを許可してください"</string>
+    <string name="text_c4f37ef83217b255" formatted="false">"先に接続先で電源管理を許可してください"</string>
+    <string name="text_319ee31a24183f70" formatted="false">"先に操作される端末でマイクを許可してください"</string>
+    <string name="text_72947b9aaa9be542" formatted="false">"接続先でこの接続に管理者ターミナルの使用を許可してください"</string>
+    <string name="text_67c52ef0853320fe" formatted="false">"接続先に ViGEmBus ドライバーをインストールしてください"</string>
+    <string name="text_f7e6bbf11123cc5e" formatted="false">"操作される端末に VB-CABLE をインストールして選択してください"</string>
+    <string name="text_0669486435462a03" formatted="false">"0–1440 分を入力してください"</string>
+    <string name="text_a9bb84506e7c1f74" formatted="false">"1–65535 のポートを入力してください"</string>
+    <string name="text_506e9f32114d1a10" formatted="false">"実行中の転送"</string>
+    <string name="text_5f0bf7b8ba97215d" formatted="false">"リモートターミナル"</string>
+    <string name="text_df0a119992d38132" formatted="false">"接続先は電源管理に対応していません"</string>
+    <string name="text_b52c57e0a4dc688d" formatted="false">"接続先で電源管理が許可されています"</string>
+    <string name="text_802a841f37aa60ad" formatted="false">"電源操作は予約済みです。先に取り消してください"</string>
+    <string name="text_1e991f2fd1442997" formatted="false">"接続先のコントローラーは別のセッションで使用中です"</string>
+    <string name="text_4b54fba384e5f89b" formatted="false">"コントローラー要求に応答がありません。バージョンと接続を確認してください"</string>
+    <string name="text_d2d1162257c70d17" formatted="false">"電源要求に応答がありません。バージョンと接続を確認してください"</string>
+    <string name="text_8a38d64c6a97f491" formatted="false">"マイク要求への応答がありません。バージョンと接続を確認してください"</string>
+    <string name="text_ea02a1a23737b527" formatted="false">"接続先が応答しません。ポート共有を確認してください"</string>
+    <string name="text_b1b5de94c9887d94" formatted="false">"接続先のシステムが電源要求を受け付けました"</string>
+    <string name="text_4bc7fbc7437dbf3c" formatted="false">"リモートのマイクは別のセッションで使用中です"</string>
+    <string name="text_d27486ff6540f9a3" formatted="false">"接続が閉じられました。接続先のサービスと共有権限を確認してください"</string>
+    <string name="text_6b2d5091151f6770" formatted="false">"接続先を再起動"</string>
+    <string name="text_d302319202b09dd2" formatted="false">"リモコンをロックする"</string>
+    <string name="text_714cac30e2ff8bc9" formatted="false">"マイク"</string>
+    <string name="text_252075b660967f6e" formatted="false">"マイク送信が停止しました。接続を確認して再試行してください"</string>
+    <string name="text_31ffcf5e21f21b0b" formatted="false">"マイクはオフです"</string>
+    <string name="text_4dce7483ae59a2a3" formatted="false">"マイク音声をリモート端末に送信中"</string>
+    <string name="text_fdd8a6359a9b8244" formatted="false">"マイク音声が届きません。再度オンにしてください"</string>
+    <string name="text_7dde3458a6aee6a9" formatted="false">"許可された画面共有でのマウスクリックやドラッグを、この端末のタッチジェスチャーに変換します。"</string>
+    <string name="text_90b234ceb9f725e2" formatted="false">"{0} items"</string>
+    <string name="text_8e7847be62b68c2b" formatted="false">"Parent folder"</string>
+    <string name="text_0d458afff046e0d3" formatted="false">"Upload here"</string>
+    <string name="text_2d34b0dfe5e07be7" formatted="false">"Download to phone"</string>
+    <string name="text_e264d2c9faaf395f" formatted="false">"Unlimited"</string>
+    <string name="text_6bff6a717a8c4fe8" formatted="false">"Home folder"</string>
+    <string name="text_cef354833d04eb9d" formatted="false">"Transfers"</string>
+    <string name="text_e7fa8bf6d52c001e" formatted="false">"Transfer failed"</string>
+    <string name="text_e4dc1968c046e1f3" formatted="false">"Hides 5 seconds after transfers end. Closing this window does not cancel transfers."</string>
+    <string name="text_aee88743413144a2" formatted="false">"Refresh"</string>
+    <string name="text_b6073aa1dd5f36fa" formatted="false">"Go to path"</string>
+    <string name="text_ce29be0644d097ad" formatted="false">"Cancel transfer"</string>
+    <string name="text_8f6bc1a464caec0e" formatted="false">"That name already exists. Choose another name."</string>
+    <string name="text_aa46202563d9e1d4" formatted="false">"Names cannot contain paths or special characters."</string>
+    <string name="text_0f89de7d15ac18aa" formatted="false">"Added to transfer queue"</string>
+    <string name="text_a37778f17c5f3ee5" formatted="false">"キャンセル"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"完成"</string>
+    <string name="text_eb0c326b60ae897a" formatted="false">"Paused"</string>
+    <string name="text_c771248e511fbf93" formatted="false">"Open"</string>
+    <string name="text_99ddd128a7cdd644" formatted="false">"Operation completed"</string>
+    <string name="text_53c45dfa6347a28a" formatted="false">"The transfer has ended"</string>
+    <string name="text_20a454be607167c1" formatted="false">"ファイル転送の進行状況"</string>
+    <string name="text_7c7802d8adaed72e" formatted="false">"Folder"</string>
+    <string name="text_5947e066ca31b679" formatted="false">"File operation failed. Check the path, permissions and available space."</string>
+    <string name="text_3019815f081146c3" formatted="false">"File operation timed out. Check the desktop app version and try again."</string>
+    <string name="text_84244abc71de03ac" formatted="false">"New folder"</string>
+    <string name="text_5069e7db4543ec00" formatted="false">"Symbolic links are not supported yet"</string>
+    <string name="text_8d12fc0d4eb26021" formatted="false">"Pause"</string>
+    <string name="text_36517d179e0f88a8" formatted="false">"Loading folder…"</string>
+    <string name="text_45f053939c135650" formatted="false">"Tap a file for actions. Hold a folder to rename it or move it to the recycle bin."</string>
+    <string name="text_e61237581fc42fbf" formatted="false">"The desktop app does not support this operation"</string>
+    <string name="text_c87bbfa5942efd29" formatted="false">"Too many items. Open a subfolder to continue."</string>
+    <string name="text_de7b72a3f8525fba" formatted="false">"Drives"</string>
+    <string name="text_361bdf3f36e3030d" formatted="false">"Move to recycle bin"</string>
+    <string name="text_cdbebd637ed0c689" formatted="false">"Move to recycle bin?"</string>
+    <string name="text_831cf5348a402db9" formatted="false">"Resume"</string>
+    <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
+    <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
+    <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
 </resources>

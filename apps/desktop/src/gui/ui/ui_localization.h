@@ -265,6 +265,16 @@ inline int ApplyStreamWindowStrings(
   const int language =
       localization::detail::ClampLanguageIndex(language_index);
   auto& strings = window->template global<ui::StreamStrings>();
+  strings.set_clipboard_send(Text(localization::Literal("剪贴板：本机 → 远端", language)));
+  strings.set_game_low_latency(Text(localization::Literal("游戏低延迟", language)));
+  strings.set_office_high_quality(Text(localization::Literal("办公高画质", language)));
+  strings.set_video_hdr_hint(Text(localization::Literal("HDR 使用 10 位色彩，SDR 显示器自动映射；开启后切换为 4:2:0。", language)));
+  strings.set_video_chroma(Text(localization::Literal("色彩采样", language)));
+  strings.set_video_chroma_hint(Text(localization::Literal("4:4:4 保留彩色文字细节，需要更多带宽。", language)));
+  strings.set_video_bitrate(Text(localization::Literal("视频码率上限（Mbps）", language)));
+  strings.set_video_bitrate_hint(Text(localization::Literal("0 为自动，1–100 为视频码率上限；实际码率随网络调整。", language)));
+  strings.set_apply(Text(localization::Literal("应用", language)));
+  strings.set_clipboard_receive(Text(localization::Literal("剪贴板：远端 → 本机", language)));
   strings.set_window_minimize(Text(localization::window_minimize[language]));
   strings.set_window_maximize(Text(localization::window_maximize[language]));
   strings.set_window_restore(Text(localization::window_restore[language]));
@@ -273,6 +283,9 @@ inline int ApplyStreamWindowStrings(
   strings.set_remote_update(Text(localization::remote_update[language]));
   strings.set_remote_update_dismiss(Text(localization::remote_update_dismiss[language]));
   strings.set_select_display(Text(localization::select_display[language]));
+  strings.set_open_display_windows(Text(localization::Literal("在独立窗口打开其他屏幕", language)));
+  strings.set_display_unavailable(Text(localization::Literal("显示器已断开，正在等待恢复…", language)));
+  strings.set_display_subscription_failed(Text(localization::Literal("屏幕请求失败，请关闭不用的窗口后重试", language)));
   strings.set_send_shortcut(Text(localization::send_shortcut[language]));
   strings.set_privacy_unlocked_title(Text(localization::privacy_unlocked_title[language]));
   strings.set_privacy_unlocked_message(Text(localization::privacy_unlocked_message[language]));
