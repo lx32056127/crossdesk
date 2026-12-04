@@ -4,8 +4,13 @@ package("svt-av1")
     -- The main project uses Clear BSD; selected bundled files use BSD-2-Clause.
     set_license("BSD-3-Clause-Clear")
 
-    add_urls("https://gitlab.com/AOMediaCodec/SVT-AV1.git")
-    add_versions("v3.0.2", "efc905a7c2ed155b3654d7968173622734eeb0c0")
+    -- This mirror contains the exact upstream commit (tree
+    -- e460dc759295636461d83e71bcfcb26cde46adb9), not the fork's modified release.
+    add_urls("https://api.github.com/repos/psy-ex/svt-av1-psy/tarball/efc905a7c2ed155b3654d7968173622734eeb0c0",
+        {alias = "archive", filename = "svt-av1-$(version).tar.gz"})
+    add_urls("https://gitlab.com/AOMediaCodec/SVT-AV1.git", {alias = "git"})
+    add_versions("archive:v3.0.2", "03ff98234744e3b135d03b12f1100da9ec2e1590c01947661f6df7fff7e2a4e4")
+    add_versions("git:v3.0.2", "efc905a7c2ed155b3654d7968173622734eeb0c0")
 
     add_configs("avx512", {description = "Enable AVX-512 code", default = false, type = "boolean"})
     add_configs("minimal_build", {description = "Enable minimal build", default = false, type = "boolean"})

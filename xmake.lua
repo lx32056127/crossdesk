@@ -65,7 +65,8 @@ if is_plat("windows") then
     -- catalog directories. An implicit int return truncates the x64 pointer.
     local header = path.join(os.scriptdir(), "thirdparty/libintl/windows_wgetcwd.h")
     add_requireconfs("**.libintl", {version = "1.0", override = true,
-        configs = {cflags = '/FI"' .. header .. '"'}})
+        -- Pass a single argv item; Xmake handles paths containing spaces.
+        configs = {cflags = {"/FI" .. header}}})
 end
 if is_harmony then
     add_requireconfs("**.usrsctp", {configs = {cxflags = "-D_GNU_SOURCE"}})

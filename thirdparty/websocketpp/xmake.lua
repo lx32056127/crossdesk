@@ -20,8 +20,6 @@ package("websocketpp")
 
     add_configs("asio_standalone", {description = "Use standalone asio", default = true, type = "boolean"})
 
-    add_deps("cmake~host", {host = true})
-
     on_load(function (package)
         package:add("defines", "ASIO_STANDALONE", "_WEBSOCKETPP_CPP11_STL_")
         package:add("deps", "asio 1.32.0")
@@ -29,10 +27,11 @@ package("websocketpp")
     end)
 
     on_install("!wasm", function (package)
-        local configs = {"-DCMAKE_POLICY_DEFAULT_CMP0057=NEW"}
-        table.insert(configs, "-DCMAKE_BUILD_TYPE=" .. (package:debug() and "Debug" or "Release"))
-        table.insert(configs, "-DBUILD_SHARED_LIBS=" .. (package:config("shared") and "ON" or "OFF"))
-        import("package.tools.cmake").install(package, configs)
+        -- WebSocket++ is entirely header-only. Its 0.8.2 CMake project uses
+        -- policies removed by CMake 4 and needlessly probes a C compiler.
+        -- Install the already-patched headers; on_test still compiles the
+        -- client, server and logger with each supported language standard.
+        os.cp("websocketpp", package:installdir("include"))
     end)
 
     on_test(function (package)
