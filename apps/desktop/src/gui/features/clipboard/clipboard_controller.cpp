@@ -316,6 +316,8 @@ bool ClipboardController::SetLocalTextWithoutSync(std::string text) {
   // Record the write before SDL delivers its clipboard update event.
   last_text_ = std::move(text);
   ResetLocalRich();
+  if (rich_clipboard::ValidItem({rich_clipboard::Format::Text, last_text_}))
+    last_rich_.push_back({rich_clipboard::Format::Text, last_text_});
   local_text_ = false;
 #ifndef __OHOS__
   // Remember our own OS write so a subsequent local copy of identical text
@@ -418,8 +420,10 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
   if (*rich == last_rich_ && !new_copy) { SendDeferredLocalText(); return; }
   last_rich_ = std::move(*rich);
   local_rich_ = !baseline && !last_rich_.empty();
+  rich_encoded_ = local_rich_ ? std::make_shared<const std::string>(rich_clipboard::Encode(last_rich_)) : nullptr;
   if (rich_encoded_ && rich_encoded_->empty()) { rich_encoded_.reset(); local_rich_ = false; }
   last_text_.clear();
+  for (const auto& item : last_rich_) if (item.format == rich_clipboard::Format::Text) last_text_ = item.bytes;
   local_text_ = !baseline && !last_text_.empty();
   deferred_local_session_.reset();
   if (baseline) return;
@@ -472,10 +476,16 @@ void ClipboardController::SendDeferredLocalText() {
 }
 
 int ClipboardController::SendToPeers(const std::string &text) {
-  std::shared_lock lock(owner_.remote_sessions_mutex_);
-  for (const auto &[remote_id, props] : owner_.remote_sessions_) {
-    if (!props || !ConnectedViewer(*props)) {
-      continue;
+  std::vector<std::shared_ptr<gui_detail::RemoteSession>> sessions;
+  {
+    std::shared_lock lock(owner_.remote_sessions_mutex_);
+    for (const auto& [_, session] : owner_.remote_sessions_) if (session) sessions.push_back(session);
+  }
+  int result = 0;
+  for (const auto& session : sessions) {
+    if (!ConnectedViewer(*session) || !CanSend(session->remote_id_)) continue;
+    if (local_rich_ && RichSupported(session->remote_id_)) {
+      SendRich(session->remote_id_); continue;
     }
     if (text.empty() ||
         text_sent_revisions_[session->remote_id_] == clipboard_revision_) continue;
@@ -488,6 +498,7 @@ int ClipboardController::SendToPeers(const std::string &text) {
   }
   for (const auto& id : owner_.ConnectedControllers()) {
     if (!CanSend(id)) continue;
+    if (local_rich_ && RichSupported(id)) { SendRich(id); continue; }
     if (text.empty() || text_sent_revisions_[id] == clipboard_revision_) continue;
     const int ret = SendToController(id, text);
     if (ret != 0) result = ret;

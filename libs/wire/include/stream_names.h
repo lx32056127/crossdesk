@@ -23,6 +23,7 @@ inline constexpr char kFileFeedbackStream[] = "file_feedback";
 inline constexpr char kClipboardStream[] = "clipboard";
 inline constexpr char kClipboardFilesStream[] = "clipboard_files";
 inline constexpr char kClipboardPolicyStream[] = "clipboard_policy";
+inline constexpr char kRichClipboardStream[] = "clipboard_rich";
 
 inline constexpr std::size_t kFileChunkSize = 64 * 1024;
 inline constexpr std::size_t kMaxClipboardBytes = 128 * 1024;

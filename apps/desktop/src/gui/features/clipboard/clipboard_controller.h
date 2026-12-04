@@ -63,6 +63,9 @@ public:
   void SetPolicySupport(const std::string& remote, PeerEventHandler* source, bool supported);
   void ReceivePolicy(const char* data, size_t size, const std::string& remote,
                      PeerEventHandler* source);
+  void ReceiveRich(const char* data, size_t size, const std::string& remote,
+                   PeerEventHandler* source);
+  bool RichSupported(const std::string& remote);
   void SetFileSupport(const std::string& remote_id, PeerEventHandler* source, bool supported);
   void ReceiveFiles(const char* data, size_t size, const std::string& remote_id,
                     PeerEventHandler* source);
@@ -148,6 +151,7 @@ private:
     std::weak_ptr<int> identity;
   };
   std::deque<RichPacket> rich_packets_;
+  rich_clipboard::Bundle last_rich_;
   std::shared_ptr<const std::string> rich_encoded_;
   bool local_rich_ = false;
   std::atomic<uint64_t> clipboard_revision_{0};

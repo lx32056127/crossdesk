@@ -39,7 +39,7 @@ bool GuiRuntime::ForwardUserSessionData(const std::string& id,
   if (forward && (!trusted || LabSessionKey(id).empty())) return true;
   const bool user_stream = forward || stream == file_label_ || stream == file_feedback_label_ ||
       stream == clipboard_label_ || stream == web_clipboard::kStream ||
-      stream == kClipboardFilesStream;
+      stream == kClipboardFilesStream || stream == kClipboardPolicyStream || stream == kRichClipboardStream;
   Json action;
   if (!forward && (stream == control_data_label_ || stream == kWebControlStream) && size <= 65536)
     action = Json::parse(data, data + size, nullptr, false);
@@ -256,7 +256,8 @@ void GuiApplication::TickLocalHost() {
             });
           } else if (stream == file_label_ || stream == file_feedback_label_ ||
                      stream == clipboard_label_ || stream == web_clipboard::kStream ||
-                     stream == kClipboardFilesStream ||
+                     stream == kClipboardFilesStream || stream == kClipboardPolicyStream ||
+                     stream == kRichClipboardStream ||
                      stream == control_data_label_) {
             SendControllerData(id, reinterpret_cast<const char*>(bytes.data()), bytes.size(), stream.c_str());
           }

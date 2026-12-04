@@ -8,6 +8,7 @@
 #define _CLIPBOARD_H_
 
 #include "clipboard_file_promise.h"
+#include <rich_clipboard.h>
 
 #include <functional>
 #include <cstdint>
@@ -30,6 +31,10 @@ class Clipboard {
 
   static bool HasText();
 
+  // A single OS snapshot/write preserves coexisting text, HTML, RTF and PNG.
+  // nullopt means busy/read failed; an empty bundle means no supported data.
+  static std::optional<rich_clipboard::Bundle> GetRich();
+  static bool SetRich(const rich_clipboard::Bundle& bundle);
 
   // Main/UI thread only. File paths are UTF-8; a nonempty list takes precedence
   // over a file manager's accompanying text representation. No move/delete.

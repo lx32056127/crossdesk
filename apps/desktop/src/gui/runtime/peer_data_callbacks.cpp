@@ -161,6 +161,8 @@ void PeerEventHandler::OnReceiveDataBuffer(
        source_id == runtime->file_feedback_label_ ||
        source_id == runtime->clipboard_label_ ||
        source_id == kClipboardFilesStream ||
+       source_id == kClipboardPolicyStream ||
+       source_id == kRichClipboardStream ||
        source_id == web_clipboard::kStream))
     return;
   // MiniRTC reports the browser's reliable control channel as data-stream.
@@ -169,10 +171,14 @@ void PeerEventHandler::OnReceiveDataBuffer(
   if (source_id == web_clipboard::kStream) {
     runtime->clipboard_.ReceiveWeb(
         data, size, remote_id, handler);
+    return;
+  }
   if (source_id == kClipboardPolicyStream) {
     runtime->clipboard_.ReceivePolicy(data, size, remote_id, handler);
     return;
   }
+  if (source_id == kRichClipboardStream) {
+    runtime->clipboard_.ReceiveRich(data, size, remote_id, handler);
     return;
   }
   if (source_id == kClipboardFilesStream) {
@@ -184,7 +190,10 @@ void PeerEventHandler::OnReceiveDataBuffer(
     return;
   } else if (source_id == runtime->clipboard_label_) {
     if (size > 0) {
-      if (viewer && !viewer->clipboard_allowed_.load()) {
+      // Once negotiated, text travels in the same ordered stream as images
+      // and markup. A delayed legacy text packet must not erase newer formats.
+      if (runtime->clipboard_.RichSupported(remote_id)) return;
+      if (!runtime->clipboard_.CanReceive(remote_id)) {
         return;
       }
 

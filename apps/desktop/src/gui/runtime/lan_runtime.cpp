@@ -21,6 +21,7 @@ void GuiRuntime::RegisterStreams(MiniRtcPeerPtr* peer, size_t displays) {
     MiniRtcAddDataStream(peer, label.c_str(), true);
   MiniRtcAddDataStream(peer, kClipboardFilesStream, true);
   MiniRtcAddDataStream(peer, kClipboardPolicyStream, true);
+  MiniRtcAddDataStream(peer, kRichClipboardStream, true);
 }
 void GuiRuntime::InitializeLan() {
   if (unattended_host_ || stopping_ || lan_ ||

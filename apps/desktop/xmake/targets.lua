@@ -465,6 +465,14 @@ function setup_targets()
             add_syslinks("d3d11", "dxgi", "d3dcompiler", "user32", "gdi32", "Setupapi", "shell32", "advapi32")
     end
 
+    target("rich_clipboard_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("crossdesk_wire")
+        add_includedirs("apps/desktop/src")
+        add_files("apps/desktop/tests/rich_clipboard_test.cpp")
+
     target("clipboard_transfer_test")
         set_kind("binary")
         set_default(false)
@@ -489,6 +497,16 @@ function setup_targets()
                 "apps/desktop/src/tools/clipboard_file_promise.cpp")
             add_syslinks("pthread")
     end
+
+    if is_os("windows") then
+        target("windows_rich_clipboard_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_deps("crossdesk_wire")
+            add_includedirs("apps/desktop/src", "apps/desktop/src/tools")
+            add_files("apps/desktop/tests/windows_rich_clipboard_test.cpp", "apps/desktop/src/platform/windows/clipboard_rich.cpp")
+            add_syslinks("ole32", "windowscodecs", "user32", "uuid")
 
         target("windows_clipboard_offer_test")
             set_kind("binary")
@@ -913,14 +931,19 @@ function setup_targets()
         add_files("apps/desktop/src/tools/*.cpp")
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/clipboard.cpp",
+                "apps/desktop/src/platform/windows/clipboard_rich.cpp",
                 "apps/desktop/src/platform/windows/clipboard_file_offer.cpp")
-            add_syslinks("ole32", "shlwapi", "uuid", {public = true})
+            add_syslinks("ole32", "shlwapi", "uuid", "windowscodecs", "iphlpapi", {public = true})
         elseif is_os("macosx") then
             add_files("apps/desktop/src/platform/macos/clipboard.mm",
+                "apps/desktop/src/platform/macos/clipboard_rich.mm",
+                "apps/desktop/src/platform/macos/file_trash.mm",
                 "apps/desktop/src/platform/macos/clipboard_file_offer.mm")
-            add_frameworks("CoreServices", {public = true})
+            add_frameworks("CoreServices", "ImageIO", {public = true})
+            add_mxxflags("-fobjc-arc")
         elseif is_os("linux") then
             add_files("apps/desktop/src/platform/linux/clipboard.cpp",
+                "apps/desktop/src/platform/linux/clipboard_rich.cpp",
                 "apps/desktop/src/platform/linux/clipboard_file_offer.cpp",
                 "apps/desktop/src/platform/linux/clipboard_fuse2_mount.cpp",
                 "apps/desktop/src/platform/linux/clipboard_fuse3_mount.cpp")
