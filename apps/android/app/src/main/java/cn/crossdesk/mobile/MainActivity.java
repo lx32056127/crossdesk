@@ -96,6 +96,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private SessionControls controls;
     private Dialog passwordDialog, progressDialog, privacyDialog;
     private AlertDialog disconnectDialog;
+    private RemotePowerDialog powerDialog;
     private RemoteFilesDialog filesDialog;
     private RemoteFileTransfersDialog fileTransfersDialog;
     private AlertDialog connectionDialog;
@@ -595,6 +596,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void disconnect(){confirmDisconnect();}public void display(){selectDisplay();}public void clipboard(){MainActivity.this.clipboard();}
             public void sendFile(){chooseFile();}public void saveFile(){saveReceivedFile();}public void secureAttention(){MainActivity.this.secureAttention();}
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
+            public void power(){openPowerDialog();}
             public void files(){openFilesDialog();}
             public void transfers(){openFileTransfers(false);}
             public void key(int code){tapKey(code);}
@@ -1001,6 +1003,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     @Override public void controlFeedback(String message){
         toast(message);
+    }
+    @Override public void powerChanged() {
+        if (powerDialog != null) powerDialog.refresh();
+    }
     }
     private void clipboard() {
         NativeSession target = session;

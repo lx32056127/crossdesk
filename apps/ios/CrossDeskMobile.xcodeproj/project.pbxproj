@@ -41,6 +41,8 @@
 		3C550ED141D4AEA30950BB7A /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 5BD6CC3A43B86A2E2267994F /* Localizable.strings */; };
 		4870B14C46F4C4B8F10FEF08 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = A0A3C0DA09EE562AE21DF986 /* InfoPlist.strings */; };
 		C10F10000000000000000001 /* RemotePrivacyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10F20000000000000000001 /* RemotePrivacyScreen.swift */; };
+		CD0410000000000000000002 /* RemotePower.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000002 /* RemotePower.swift */; };
+		CD0410000000000000000003 /* RemotePowerPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000003 /* RemotePowerPanel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -120,6 +122,8 @@
 		C10F20000000000000000001 /* RemotePrivacyScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePrivacyScreen.swift; sourceTree = "<group>"; };
 		E653CAF5C4E87548BF6D8670 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = Resources/de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		EA650495031B45A6FE5892FD /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = Resources/ko.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		CD0420000000000000000002 /* RemotePower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePower.swift; sourceTree = "<group>"; };
+		CD0420000000000000000003 /* RemotePowerPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePowerPanel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -159,6 +163,8 @@
 				200000000000000000000018 /* RecentConnection.swift */,
 				200000000000000000000016 /* RemoteVideoSettings.swift */,
 				C10F20000000000000000001 /* RemotePrivacyScreen.swift */,
+				CD0420000000000000000003 /* RemotePowerPanel.swift */,
+				CD0420000000000000000002 /* RemotePower.swift */,
 				200000000000000000000017 /* RemoteNetworkStatistics.swift */,
 				200000000000000000000003 /* ContentView.swift */,
 				20000000000000000000000E /* ThirdPartyLicensesView.swift */,
@@ -371,6 +377,8 @@
 				100000000000000000000018 /* RecentConnection.swift in Sources */,
 				100000000000000000000016 /* RemoteVideoSettings.swift in Sources */,
 				C10F10000000000000000001 /* RemotePrivacyScreen.swift in Sources */,
+				CD0410000000000000000003 /* RemotePowerPanel.swift in Sources */,
+				CD0410000000000000000002 /* RemotePower.swift in Sources */,
 				100000000000000000000017 /* RemoteNetworkStatistics.swift in Sources */,
 				100000000000000000000003 /* ContentView.swift in Sources */,
 				100000000000000000000009 /* ThirdPartyLicensesView.swift in Sources */,

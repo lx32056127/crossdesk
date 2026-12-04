@@ -1895,6 +1895,34 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
+  main->on_power_grant([this, main](bool allowed) {
+    const int index = main->get_power_selected();
+    if (index < 0 || static_cast<size_t>(index) >= ui_->tcp_peers.size()) return;
+    const auto link = ui_->tcp_peers[index];
+    if (!link.host || TcpLink(link.peer, true) != link) return;
+    if (allowed && !tool_access_deadlines_.CanGrant(link)) { main->set_power_error("此会话的工具授权已暂停，请在敏感工具权限中解除暂停"); return; }
+    power_control_.Grant(link, allowed);
+    LOG_INFO("Power permission changed: peer={}, allowed={}", link.peer, allowed);
+    TickTcpForward();
+  });
+  main->on_power_action([this, main](slint::SharedString action, slint::SharedString delay) {
+    main->set_power_error("");
+    const int index = main->get_power_selected();
+    if (index < 0 || static_cast<size_t>(index) >= ui_->tcp_peers.size()) return;
+    const auto link = ui_->tcp_peers[index];
+    if (link.host || TcpLink(link.peer, false) != link) return;
+    unsigned seconds = 0;
+    const auto end = delay.data() + delay.size();
+    const auto parsed = std::from_chars(delay.data(), end, seconds);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || seconds > 86400) {
+      main->set_power_error("请输入 0–86400 之间的整秒数");
+      return;
+    }
+    if (!power_control_.Request(link, std::string(action), seconds,
+        [this](const auto& peer, auto data) { return SendTcpFrame(peer, data); }))
+      main->set_power_error("操作未发送，请确认授权和连接状态后重试");
+    TickTcpForward();
+  });
   main->on_tcp_add([this,main](int index, slint::SharedString local, slint::SharedString service) {
     const auto& peers = ui_->tcp_peers;
     if (index < 0 || static_cast<size_t>(index) >= peers.size() ||
@@ -6487,15 +6515,38 @@ void GuiApplication::TickTcpForward() {
   auto window = ui_->main;
   if (ui_->tcp_peers != links) {
     std::vector<slint::SharedString> peers;
+    std::vector<slint::SharedString> power_peers;
     std::vector<bool> hosting;
     for (const auto& link : links) {
       peers.push_back(UiText(link.peer + (link.host ? " · 共享本机服务" : " · 转发到对端")));
       hosting.push_back(link.host);
+      power_peers.push_back(UiText(link.peer + (link.host ? " · 控制端" : " · 被控端")));
     }
     window->set_tcp_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(peers));
     window->set_tcp_hosting(std::make_shared<slint::VectorModel<bool>>(hosting));
     window->set_tcp_selected(0);
     ui_->tcp_peers = links;
+    const int selected = window->get_power_selected();
+    const auto power = valid ? power_control_.Snapshot(links[selected]) : DesktopPowerControl::Status{};
+    window->set_power_hosting(valid && links[selected].host);
+    window->set_power_supported(power.known && power.supported);
+    window->set_power_allowed(power.allowed);
+    window->set_power_waiting(power.waiting);
+    window->set_power_scheduled(power.state == "scheduled");
+    std::string power_status;
+    if (valid) {
+      if (!power.known) power_status = power.error == "timeout" ? "对端未响应或不支持电源管理" : "正在查询对端电源能力…";
+      else if (!power.supported) power_status = "此端暂不支持电源管理，需要交互式 Windows 桌面会话";
+      else if (!power.allowed) power_status = links[selected].host ? "当前未授权，控制端不能操作本机电源" : "需要被控端允许当前会话控制电源";
+      else if (power.state == "scheduled")
+        power_status = std::string(power.action == "lock" ? "锁定" : power.action == "restart" ? "重启" : "关机") +
+            " · 剩余 " + std::to_string(power.remaining_seconds) + " 秒";
+      else if (!power.error.empty()) power_status = "操作未完成，请检查被控端权限或取消已有任务后重试";
+      else if (power.state == "accepted") power_status = "系统已接受请求；未保存的工作可能阻止关机或重启";
+      else if (power.state == "cancelled") power_status = "定时操作已取消";
+      else power_status = "已允许当前会话控制电源";
+    }
+    window->set_power_status(UiText(power_status));
   }
   std::vector<std::string> rows;
   std::vector<int> ids;

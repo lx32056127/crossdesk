@@ -18,7 +18,7 @@ import { GalleryNetworkDialog, GalleryNetworkDevice } from "gallery_network_dial
 import { SettingsDialog, SettingsButton, SettingsSelect, SettingsGroup, SettingsRow, SettingsToggleRow, SettingsHintToggleRow } from "settings_controls.slint";
 import { GallerySettings } from "gallery_settings.slint";
 import { GroupFilter } from "group_filter.slint";
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, ComboBox } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle } from "common.slint";
@@ -869,6 +869,22 @@ export component MainWindow inherits Window {
     in-out property <string> tcp-error;
     callback tcp-add(int, string, string);
     callback tcp-stop(int);
+    in-out property <bool> power-open;
+    in-out property <int> power-selected;
+    in property <[string]> power-peers;
+    in property <bool> power-hosting;
+    in property <bool> power-supported;
+    in property <bool> power-allowed;
+    in property <bool> power-waiting;
+    in property <bool> power-scheduled;
+    in-out property <string> power-status;
+    in-out property <string> power-error;
+    in-out property <string> power-delay: "60";
+    in-out property <string> power-confirm;
+    callback power-grant(bool);
+    callback power-action(string, string);
+    changed power-selected => { root.power-confirm = ""; root.power-error = ""; }
+    changed power-open => { root.power-confirm = ""; root.power-error = ""; }
     in-out property <bool> account-open: false;
     in-out property <int> password-access-mode;
     in property <string> account-adb-path;
@@ -1438,6 +1454,13 @@ export component MainWindow inherits Window {
                 }
                 if root.messages-open {
                     if event.text == Key.Escape { root.messages-open = false; }
+                    return accept;
+                }
+                if root.power-open {
+                    if event.text == Key.Escape {
+                        if root.power-confirm != "" { root.power-confirm = ""; }
+                        else { root.power-open = false; }
+                    }
                     return accept;
                 }
                 if root.tcp-open {
@@ -3639,6 +3662,95 @@ export component MainWindow inherits Window {
         }
     }
 
+    if root.power-open: Rectangle {
+        z: 53; background: #15223850;
+        TouchArea {}
+        power-focus := FocusScope {
+            width: parent.width; height: parent.height;
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    if root.power-confirm != "" { root.power-confirm = ""; }
+                    else { root.power-open = false; }
+                    return accept;
+                }
+                reject
+            }
+            Timer {
+                interval: 1ms; running: true;
+                triggered => { self.running = false; power-focus.focus(); }
+            }
+        SettingsDialog {
+            x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+            width: min(530px, parent.width - 16px); height: min(420px, parent.height - 16px);
+            title: "远程电源管理"; close-label: "关闭"; close => { root.power-open = false; }
+            VerticalLayout {
+                x: 22px; y: parent.content-top; width: parent.width - 44px;
+                height: parent.height - self.y - 16px; spacing: 12px;
+                if root.power-peers.length == 0: Text {
+                    text: "连接设备后，可管理对端电源或授权控制端。"; color: WorkbenchStyle.muted; wrap: word-wrap;
+                }
+                if root.power-peers.length > 0: GroupFilter {
+                    height: 32px; model: root.power-peers; system-count: 0; current-index <=> root.power-selected;
+                    enabled: root.power-confirm == "";
+                }
+                Text { text: root.power-status; color: WorkbenchStyle.text; wrap: word-wrap; }
+                if root.power-error != "": Text { text: root.power-error; color: #b42318; wrap: word-wrap; }
+                if root.power-peers.length > 0 && root.power-hosting: SettingsButton {
+                    width: parent.width;
+                    text: root.power-allowed ? "撤销此会话的电源控制权限" : "允许此会话控制本机电源";
+                    enabled: root.power-supported;
+                    clicked => { root.power-grant(!root.power-allowed); }
+                }
+                if root.power-peers.length > 0 && !root.power-hosting: VerticalLayout {
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: "延迟执行（秒，0–86400）"; color: WorkbenchStyle.muted; vertical-alignment: center; }
+                        RoundedLineEdit { height: 32px; text <=> root.power-delay; input-type: number; enabled: root.power-confirm == ""; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for operation in ["lock", "restart", "shutdown"]: SettingsButton {
+                            text: operation == "lock" ? "锁定" : operation == "restart" ? "重启" : "关机";
+                            enabled: root.power-supported && root.power-allowed && !root.power-waiting && !root.power-scheduled && root.power-confirm == "";
+                            clicked => { root.power-confirm = operation; }
+                        }
+                    }
+                    if root.power-scheduled: SettingsButton {
+                        width: parent.width;
+                        text: "取消定时操作"; enabled: !root.power-waiting;
+                        clicked => { root.power-action("cancel", "0"); }
+                    }
+                    if root.power-confirm != "": VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "确认对所选设备执行" + (root.power-confirm == "lock" ? "锁定" : root.power-confirm == "restart" ? "重启" : "关机")
+                                + "？" + (root.power-confirm == "lock" ? "将立即执行。" : "将在 " + root.power-delay + " 秒后执行，请先保存工作。");
+                            color: WorkbenchStyle.text; wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            SettingsButton { text: "返回"; clicked => { root.power-confirm = ""; } }
+                            SettingsButton {
+                                text: "确认执行"; primary: true;
+                                enabled: root.power-allowed && !root.power-waiting;
+                                clicked => {
+                                    root.power-action(root.power-confirm, root.power-confirm == "lock" ? "0" : root.power-delay);
+                                    root.power-confirm = "";
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Text {
+                    text: "授权和定时任务仅在当前连接中有效；断线或撤销授权会取消尚未执行的任务。";
+                    font-size: 11px; color: WorkbenchStyle.muted; wrap: word-wrap;
+                }
+            }
+        }
+        }
+    }
     if root.tcp-open: Rectangle {
         z: 52; background: #15223850;
         TouchArea {}

@@ -32,6 +32,7 @@ final class NativeSession implements AutoCloseable {
         default void fileTransfer(String name,double progress,boolean sending,File received) { }
         default void controlFeedback(String message) { }
         default void privacyChanged() { }
+        default void powerChanged() { }
         default void filesChanged() { }
         default void displayResolutionFailed(long requestId) { }
         default void signaling(int state, String deviceId) { }
@@ -73,6 +74,36 @@ final class NativeSession implements AutoCloseable {
     private volatile boolean closed;
     private Surface surface;
     private volatile AudioPlayer audio;
+    private volatile RemotePower power = new RemotePower();
+    private String powerReport = "";
+    RemotePower power() { return power; }
+    void requestPower(String action, int delaySeconds, long epoch) {
+        final long requestedAt = android.os.SystemClock.elapsedRealtime();
+        execute(() -> {
+            if (!connected || handle == 0 || closed ||
+                    android.os.SystemClock.elapsedRealtime() - requestedAt > 5000 ||
+                    delaySeconds < 0 || delaySeconds > 86400 || power.epoch != epoch) return;
+            boolean sent = nPowerRequest(handle, action, delaySeconds, epoch);
+            refreshPower();
+            if (!sent) ui(() -> listener.controlFeedback(L10n.tr("操作不可用或权限已变化，请刷新后重试")));
+        });
+    }
+    private void refreshPower() {
+        if (handle == 0) return;
+        String report = nPowerTick(handle);
+        if (report == null || report.equals(powerReport)) return;
+        try {
+            power = new RemotePower(new JSONObject(report));
+            powerReport = report;
+            ui(() -> listener.powerChanged());
+        } catch (org.json.JSONException ignored) { }
+    }
+    private final Runnable powerTick = new Runnable() { public void run() {
+        execute(() -> {
+            if (handle != 0) refreshPower();
+            if (!closed) main.postDelayed(this, 250);
+        });
+    }};
     private final SessionDocuments documents;
     private final RemoteFiles remoteFiles = new RemoteFiles();
     RemoteFiles files() { return remoteFiles; }
@@ -307,7 +338,7 @@ final class NativeSession implements AutoCloseable {
                         nReady(handle,resolutionStore.load(host,port,remote).toString().getBytes(StandardCharsets.UTF_8));
                         audio = new AudioPlayer();
                         nControl(handle, 2, 1);
-                        ui(() -> { listener.connected(); if(!closed){statisticsTick.run();fileTick.run();} });
+                        ui(() -> { listener.connected(); if(!closed){statisticsTick.run();fileTick.run();microphoneTick.run();powerTick.run();tcpForwardTick.run();gamepadTick.run();terminalTick.run();} });
                     } else if (status == 0 || status == 2) ui(() -> listener.status(L10n.tr("正在建立安全连接…")));
                     else if (status == 6) ui(() -> { listener.passwordRejected(); close(); });
                     else {
@@ -608,6 +639,8 @@ final class NativeSession implements AutoCloseable {
     private static native boolean nPumpFiles(long handle);
     private static native byte[] nFileBrowserTick(long handle, long revision);
     private static native long nFileBrowserOperation(long handle, long epoch, byte[] request);
+    private static native String nPowerTick(long handle);
+    private static native boolean nPowerRequest(long handle, String action, int delaySeconds, long epoch);
     private static native void nSurface(long handle, Surface surface);
     private static native void nVerifySignaling(long handle);
     private static native void nDestroy(long handle);

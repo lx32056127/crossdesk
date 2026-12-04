@@ -111,6 +111,7 @@ typedef struct {
     didReceiveDisplayResolutions:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveVideoSubscription:(NSData *)message;
+- (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceivePowerStatus:(NSData *)message;
     didFailDisplayResolutionRequest:(uint32_t)requestID;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveAnnouncementMessage:(NSData *)message;
@@ -176,6 +177,8 @@ typedef struct {
 
 - (void)configureWithSignalHost:(NSString *)host
                      signalPort:(NSInteger)signalPort;
+- (void)requestPowerAction:(NSString *)action delaySeconds:(NSInteger)delay epoch:(uint64_t)epoch
+    NS_SWIFT_NAME(requestPower(action:delaySeconds:epoch:));
 - (void)setVideoAdaptationPolicy:(CrossDeskVideoAdaptationPolicy)policy;
 - (void)sendVideoSettingsWithQuality:(NSInteger)quality
                           frameRate:(NSInteger)frameRate

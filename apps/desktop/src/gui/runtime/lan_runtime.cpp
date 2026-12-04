@@ -275,9 +275,13 @@ bool GuiRuntime::SendTcpFrame(const DesktopTcpForward::Link& link, std::string_v
       control_data_label_.c_str(), wire.data(), wire.size()) == 0;
 }
 
+
 void GuiRuntime::BeginShutdown() {
   if (stopping_) return;
   stopping_ = true;
+  microphone_.Shutdown();
+  gamepad_.Shutdown();
+  terminal_.Shutdown();
   shutdown_report_at_ =
       std::chrono::steady_clock::now() + std::chrono::seconds(5);
   if (lan_) lan_->Stop();

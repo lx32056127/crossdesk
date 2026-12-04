@@ -378,6 +378,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var connectionFailureMessage: String?
     @Published private(set) var remoteUpdateMessage: String?
     @Published private(set) var remotePlatform: RemoteHostPlatform = .unknown
+    @Published private(set) var remotePower = RemotePowerState()
 
     let bridge = CrossDeskRTCBridge()
     private let networkPath = NWPathMonitor()
@@ -1257,6 +1258,19 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             displayResolutionTimeoutTask?.cancel(); displayResolutionTimeoutTask = nil
         }
     }
+
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceivePowerStatus message: Data) {
+        guard hasNetworkConsent, isConnected, let status = RemotePowerState.read(message) else { return }
+        remotePower = status
+    }
+
+    func requestPower(_ action: String, delay: Int, epoch: UInt64) {
+        guard hasNetworkConsent, appIsActive, isConnected, !privacyScreen.unlockNotice,
+              remotePower.begin(action, delay: delay, epoch: epoch) else { return }
+        bridge.requestPower(action: action, delaySeconds: delay, epoch: epoch)
+    }
+
+    var powerTargetName: String { activeDisplayName.isEmpty ? activeRemoteID : activeDisplayName }
 
     private func resetVideoSettings() {
         displayResolutionTimeoutTask?.cancel(); displayResolutionTimeoutTask = nil

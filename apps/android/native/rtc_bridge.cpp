@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <sys/system_properties.h>
 #include "runtime/enrollment_qr.h"
+#include "runtime/desktop_power_control.h"
 #include <array>
 #include <atomic>
 #include <algorithm>
@@ -71,6 +72,23 @@ struct Session {
   std::unique_ptr<mobile_controller::DeviceTrustIdentity> trust;
   int port;
   std::atomic<bool> stopping{false}, secure_control{false};
+  std::atomic<bool> controller_connected{false};
+  std::atomic<bool> controller_ready{false};
+  // Android is only a power controller. It never executes host power actions.
+  DesktopPowerControl power{false, {}};
+  DesktopPowerControl::Send PowerControl() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == PowerLink() && controller && !stopping &&
+          controller_connected && secure_control &&
+          MiniRtcSendReliableDataFrame(controller, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
+  void TickPower() {
+    std::vector<DesktopPowerControl::Link> links;
+    if (controller_ready && controller_connected && secure_control && !stopping)
+      links.push_back(PowerLink());
+    power.Tick(links, PowerControl());
+  }
   std::mutex otp_mutex;
   std::string otp_nonce;
   std::atomic<uint64_t> signal_generation{0};
@@ -180,6 +198,7 @@ struct Session {
     // API calls and destruction share the Java RTC executor. Release any
     // delivered input even when queued Java key-up events were cancelled.
     if (file_browser) file_browser->Stop();
+    terminal.Shutdown();
     if (controller) {
       GameEvent(static_cast<int>(mobile_controller::GameControl::reset), 0, 0, 0);
       for (int key : pressed_keys) {
@@ -304,6 +323,11 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
   if (name == kFileStream) { ctx->owner->files.Receive(data, size); return; }
   if (name == kFileFeedbackStream) { ctx->owner->files.Ack(data, size); return; }
   if (name == kControlStream) {
+    if (DesktopPowerControl::IsFrame(data, size)) {
+      if (ctx->owner->controller_connected && ctx->owner->secure_control)
+        ctx->owner->power.Receive(ctx->owner->PowerLink(), data, size);
+      return;
+    }
     if (auto proof = ctx->owner->trust->ChallengeResponse(std::string_view(data, size),
             ctx->owner->controller_login.substr(2), "CrossDesk Android")) {
       ctx->owner->Send(kControlStream, *proof);

@@ -108,7 +108,7 @@ struct DesktopTcpForward::State {
     else if (kind == Fin && !s.received_fin && s.writing.empty() && s.ready) {
       s.received_fin = true;
       asio::error_code ignored;
-      s.socket.shutdown(Tcp::socket::shutdown_send, ignored);
+      s.socket->shutdown(Tcp::socket::shutdown_send, ignored);
     } else { Drop(id, send, true); return; }
     s.progress = Clock::now();
   }

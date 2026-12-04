@@ -147,7 +147,13 @@ private:
   std::chrono::steady_clock::time_point next_audio_output_retry_{};
   ScreenCapturerFactory *screen_capturer_factory_ = nullptr;
   ScreenCapturer *screen_capturer_ = nullptr;
+  struct SupplementaryCapture {
+    std::unique_ptr<ScreenCapturer> capturer;
+    std::string name;
+    void* handle = nullptr;
+  };
   std::map<int, SupplementaryCapture> supplementary_captures_;
+  std::chrono::steady_clock::time_point next_supplementary_retry_{};
   ScreenSharingPower screen_sharing_power_;
 #ifdef __APPLE__
   MacHeadlessDisplay headless_display_;

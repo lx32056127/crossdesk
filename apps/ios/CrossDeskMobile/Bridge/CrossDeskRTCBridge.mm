@@ -24,6 +24,7 @@
 #include <clipboard_policy.h>
 #include <stream_names.h>
 #include "minirtc.h"
+#include "runtime/desktop_power_control.h"
 #include "../../../../libs/controller/include/mobile_game_input.h"
 #include "../../../../libs/controller/include/mobile_controller_protocol.h"
 #include "../../../../libs/controller/include/mobile_device_trust.h"
@@ -66,6 +67,19 @@ struct PresenceRequest {
 };
 
 struct RTCState {
+  // Controller only. No local power executor is linked into the iOS app.
+  crossdesk::DesktopPowerControl power{false, {}};
+  std::string last_power_status;
+  crossdesk::DesktopPowerControl::Link PowerLink() const {
+    return {pending_remote_id, "ios-power-" + std::to_string(tools_epoch.load()), false};
+  }
+  bool ToolsReady() const { return controller_peer && tools_connected && tools_secure; }
+  crossdesk::DesktopPowerControl::Send PowerSend() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == PowerLink() && ToolsReady() &&
+          MiniRtcSendReliableDataFrame(controller_peer, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
   crossdesk::ClipboardPolicyState clipboard_policy;
   crossdesk::mobile_controller::GameInput game;
   crossdesk::mobile_controller::GamePointer game_pointer;
@@ -396,6 +410,7 @@ void DispatchMain(dispatch_block_t block) {
 - (void)sendMessage:(const std::string &)message
             reliable:(BOOL)reliable
               stream:(const char *)stream;
+- (void)tickRemoteTools;
 - (BOOL)ensureFileSession:(uint64_t)generation;
 - (void)releaseFileAccess;
 - (void)createIdentityPeer;
@@ -533,6 +548,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 @implementation CrossDeskRTCBridge {
   std::unique_ptr<RTCState> _state;
   dispatch_queue_t _rtcQueue;
+  dispatch_source_t _toolsTimer;
   CVPixelBufferPoolRef _videoPool;
   size_t _videoPoolWidth;
   size_t _videoPoolHeight;
@@ -609,6 +625,11 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
                                       DISPATCH_QUEUE_SERIAL);
     dispatch_queue_set_specific(_rtcQueue, &kRTCQueueSpecificKey,
                                 _state.get(), nullptr);
+    _toolsTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _rtcQueue);
+    dispatch_source_set_timer(_toolsTimer, dispatch_time(DISPATCH_TIME_NOW, 0),
+                             200 * NSEC_PER_MSEC, 20 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(_toolsTimer, ^{ [toolsOwner tickRemoteTools]; });
+    dispatch_resume(_toolsTimer);
     _videoPool = nullptr;
     _videoPoolWidth = 0;
     _videoPoolHeight = 0;
@@ -632,6 +653,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 - (void)dealloc {
+  if (_toolsTimer) dispatch_source_cancel(_toolsTimer);
   _activeControllerGeneration.store(0);
   _state->identity_context.owner = nil;
   _state->controller_context.owner = nil;
@@ -1251,66 +1273,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
           [delegate rtcBridge:self didUpdateFileTransfer:fileName progress:-1 sending:YES];
       });
     }
-    const off_t end = ftello(input);
-    if (end < 0 || fseeko(input, 0, SEEK_SET) != 0) {
-      finish(true);
-      return;
-    }
-    NSData *name_data = [fileName dataUsingEncoding:NSUTF8StringEncoding];
-    if (name_data.length == 0 ||
-        name_data.length > std::numeric_limits<uint16_t>::max()) {
-      finish(true);
-      return;
-    }
-
-    const std::string file_name(static_cast<const char *>(name_data.bytes), name_data.length);
-    const uint32_t file_id = g_next_file_id.fetch_add(1);
-    const uint64_t total_size = static_cast<uint64_t>(end);
-    {
-      std::lock_guard<std::mutex> lock(self->_fileMutex);
-      self->_state->outgoing_files[file_id] = {file_name, total_size};
-    }
-    reportProgress(0);
-
-    std::vector<char> payload(kFileChunkSize);
-    uint64_t offset = 0;
-    bool first = true;
-    int send_result = 0;
-    do {
-      if (![self isControllerGenerationActive:generation]) { send_result = -1; break; }
-      const size_t to_read = static_cast<size_t>(
-          std::min<uint64_t>(kFileChunkSize, total_size - offset));
-      const size_t bytes_read = to_read > 0
-          ? std::fread(payload.data(), 1, to_read, input)
-          : 0;
-      // A short read indicates EOF or an error. Stop before sending a partial
-      // chunk or reading again from a stream whose position may be invalid.
-      if (bytes_read != to_read) {
-        send_result = -1;
-        break;
-      }
-      const bool last = offset + bytes_read >= total_size;
-      const std::string* file_name_pointer = first ? &file_name : nullptr;
-      std::vector<char> chunk = crossdesk::EncodeFileChunk(
-          file_id, offset, total_size, payload.data(),
-          static_cast<uint32_t>(bytes_read), file_name_pointer, first, last);
-      if (chunk.empty()) {
-        send_result = -1;
-        break;
-      }
-      send_result = MiniRtcSendReliableDataFrame(self->_state->controller_peer,
-                                          chunk.data(), chunk.size(),
-                                          kFileStream);
-      offset += bytes_read;
-      first = false;
-      if (send_result != 0) break;
-    } while (offset < total_size);
-
-    if (send_result != 0) {
-      std::lock_guard<std::mutex> lock(self->_fileMutex);
-      self->_state->outgoing_files.erase(file_id);
-    }
-    finish(send_result != 0);
+    [self tickRemoteTools];
   });
 }
 
@@ -1415,6 +1378,182 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   }
 }
 
+- (void)tickRemoteTools {
+  const auto generation = _state->controller_context.generation;
+  const bool active = _state->ToolsReady() && [self isControllerGenerationActive:generation];
+  if (active && _state->files) _state->files->Pump();
+  std::vector<crossdesk::DesktopPowerControl::Link> links;
+  if (active) links.push_back(_state->PowerLink());
+  _state->power.Tick(links, _state->PowerSend());
+  if (interval != _state->tools_timer_ms) {
+    _state->tools_timer_ms = interval;
+    // A 200 ms power poll must not become the forwarding data pump interval.
+    dispatch_source_set_timer(_toolsTimer, dispatch_time(DISPATCH_TIME_NOW, 0),
+                             interval * NSEC_PER_MSEC, (interval == 5 ? 1 : 5) * NSEC_PER_MSEC);
+  }
+  const auto status = _state->power.Snapshot(_state->PowerLink());
+  if (packet == _state->last_power_status) return;
+  _state->last_power_status = packet;
+  NSData *message = [NSData dataWithBytes:packet.data() length:packet.size()];
+  DispatchMain(^{
+    if (![self isControllerGenerationActive:generation] || self->_state->tools_epoch.load() != epoch) return;
+    id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(rtcBridge:didReceivePowerStatus:)])
+      [delegate rtcBridge:self didReceivePowerStatus:message];
+  });
+}
+
+- (void)requestPowerAction:(NSString *)action delaySeconds:(NSInteger)delay epoch:(uint64_t)epoch {
+  if (delay < 0 || delay > 86400 || !epoch || !action) return;
+  const std::string command = action.UTF8String ?: "";
+  const auto requested = crossdesk::DesktopPowerControl::Clock::now();
+  const uint64_t generation = _activeControllerGeneration.load();
+  const uint64_t foreground = _state->tools_foreground_epoch.load();
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation] || self->_state->tools_epoch.load() != epoch) return;
+    if (!self->_state->ToolsReady() || !self->_state->tools_foreground.load() ||
+        self->_state->tools_foreground_epoch.load() != foreground ||
+        crossdesk::DesktopPowerControl::Clock::now() - requested > std::chrono::seconds(5)) {
+      self->_state->last_power_status.clear(); [self tickRemoteTools]; return;
+    }
+    self->_state->power.Request(self->_state->PowerLink(), command, unsigned(delay), self->_state->PowerSend());
+    self->_state->last_power_status.clear();
+    [self tickRemoteTools];
+  });
+}
+
+- (void)setToolsForegroundActive:(BOOL)active {
+  // Invalidate queued operations synchronously, before the RTC queue drains.
+  _state->tools_foreground.store(active);
+  ++_state->tools_foreground_epoch;
+  if (!active) {
+    ++_state->gamepad_request_epoch;
+    [self.gamepadSource closeGamepad];
+    ++_state->microphone_request_epoch;
+    [self.microphoneSource stopCapture];
+    _state->terminal_visible.store(false);
+    ++_state->terminal_ui_epoch;
+  }
+  dispatch_async(_rtcQueue, ^{
+    if (!active) {
+      const auto pad = self->_state->gamepad->Snapshot(self->_state->GamepadLink());
+      if (pad.sending || pad.starting) self->_state->gamepad->Stop(self->_state->GamepadLink(), self->_state->GamepadControl());
+      const auto mic = self->_state->microphone->Snapshot(self->_state->MicrophoneLink());
+      if (mic.sending || mic.starting) self->_state->microphone->Stop(self->_state->MicrophoneLink(), self->_state->MicrophoneControl());
+    }
+    // Even a fast background/foreground transition must close old listeners.
+    if (!active) self->_state->tcp_forward.Tick({}, self->_state->TcpSend());
+    [self tickRemoteTools];
+  });
+}
+- (void)setGamepadEnabled:(BOOL)enabled device:(uint32_t)device epoch:(uint64_t)epoch {
+  const uint64_t request = ++_state->gamepad_request_epoch;
+  const uint64_t generation = _activeControllerGeneration.load();
+  const uint64_t foreground = _state->tools_foreground_epoch.load();
+  const auto requested = crossdesk::DesktopGamepad::Clock::now();
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation] || self->_state->gamepad_request_epoch.load() != request) return;
+    if (!enabled) {
+      const auto status = self->_state->gamepad->Snapshot(self->_state->GamepadLink());
+      if (status.sending || status.starting) self->_state->gamepad->Stop(self->_state->GamepadLink(), self->_state->GamepadControl());
+    } else if (device && epoch && self->_state->tools_epoch.load() == epoch && self->_state->ToolsReady() &&
+               self->_state->tools_foreground.load() && self->_state->tools_foreground_epoch.load() == foreground &&
+               crossdesk::DesktopGamepad::Clock::now() - requested <= std::chrono::seconds(5)) {
+      self->_state->gamepad->Start(self->_state->GamepadLink(), device, self->_state->GamepadControl());
+    }
+    self->_state->last_gamepad_status.clear();
+    [self tickRemoteTools];
+  });
+}
+- (void)setMicrophoneEnabled:(BOOL)enabled epoch:(uint64_t)epoch {
+  const uint64_t request = ++_state->microphone_request_epoch;
+  const uint64_t generation = _activeControllerGeneration.load();
+  const uint64_t foreground = _state->tools_foreground_epoch.load();
+  const auto requested = crossdesk::DesktopMicrophone::Clock::now();
+  if (!enabled) [self.microphoneSource stopCapture];
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation] || self->_state->microphone_request_epoch.load() != request) return;
+    if (!enabled) {
+      const auto status = self->_state->microphone->Snapshot(self->_state->MicrophoneLink());
+      if (status.sending || status.starting) self->_state->microphone->Stop(self->_state->MicrophoneLink(), self->_state->MicrophoneControl());
+    } else if (epoch && self->_state->tools_epoch.load() == epoch && self->_state->ToolsReady() &&
+               self->_state->tools_foreground.load() && self->_state->tools_foreground_epoch.load() == foreground &&
+               crossdesk::DesktopMicrophone::Clock::now() - requested <= std::chrono::seconds(5)) {
+      self->_state->microphone->Start(self->_state->MicrophoneLink(), 1, self->_state->MicrophoneControl());
+    }
+    self->_state->last_microphone_status.clear();
+    [self tickRemoteTools];
+  });
+}
+- (void)setTerminalVisible:(BOOL)visible selectedTab:(uint64_t)tab {
+  _state->terminal_visible.store(visible);
+  const uint64_t view_epoch = ++_state->terminal_ui_epoch;
+  dispatch_async(_rtcQueue, ^{
+    if (self->_state->terminal_ui_epoch.load() != view_epoch) return;
+    self->_state->terminal_selected = tab;
+    self->_state->terminal_revision = 0;
+    self->_state->last_terminal_status.clear();
+    [self tickRemoteTools];
+  });
+}
+- (void)terminalOperation:(NSInteger)operation tab:(uint64_t)tab a:(NSInteger)a b:(NSInteger)b
+                    text:(NSData *)text epoch:(uint64_t)epoch {
+  if (operation < 1 || operation > 6 || text.length > 8000 || a < 0 || a > 240 || b < 0 || b > 100) return;
+  const std::string bytes(text.length ? static_cast<const char*>(text.bytes) : "", text.length);
+  const auto requested = crossdesk::DesktopTerminal::Clock::now();
+  const uint64_t generation = _activeControllerGeneration.load();
+  const uint64_t foreground = _state->tools_foreground_epoch.load();
+  const uint64_t view_epoch = _state->terminal_ui_epoch.load();
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation] || !epoch || self->_state->tools_epoch.load() != epoch ||
+        self->_state->tools_foreground_epoch.load() != foreground || !self->_state->tools_foreground.load() ||
+        self->_state->terminal_ui_epoch.load() != view_epoch || !self->_state->terminal_visible.load()) return;
+    self->_state->terminal_error.clear();
+    const bool selected = operation == 1 || tab == self->_state->terminal_selected;
+    uint64_t result = 0;
+    if (selected && self->_state->ToolsReady() &&
+        crossdesk::DesktopTerminal::Clock::now() - requested <= std::chrono::seconds(5))
+      result = crossdesk::mobile_controller::TerminalOperation(self->_state->terminal, self->_state->TerminalLink(),
+          int(operation), tab, int(a), int(b), bytes, self->_state->TerminalSend());
+    if (!result) self->_state->terminal_error = "unavailable";
+    if (result && operation == 1) {
+      self->_state->terminal_selected = result;
+      self->_state->terminal_revision = 0;
+    }
+    [self tickRemoteTools];
+  });
+}
+- (void)startTcpForwardLocalPort:(NSInteger)local servicePort:(NSInteger)service epoch:(uint64_t)epoch {
+  const auto requested = crossdesk::DesktopPowerControl::Clock::now();
+  const uint64_t generation = _activeControllerGeneration.load();
+  const uint64_t foreground = _state->tools_foreground_epoch.load();
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation] || !epoch || self->_state->tools_epoch.load() != epoch) return;
+    self->_state->tcp_error.clear();
+    if (!self->_state->ToolsReady() || !self->_state->tools_foreground.load() ||
+        self->_state->tools_foreground_epoch.load() != foreground ||
+        crossdesk::DesktopPowerControl::Clock::now() - requested > std::chrono::seconds(5)) {
+      self->_state->tcp_error = "unavailable";
+    } else if (local <= 0 || local > 65535 || service <= 0 || service > 65535) {
+      self->_state->tcp_error = "invalid_port";
+    } else {
+      const auto error = self->_state->tcp_forward.Add(self->_state->TcpLink(), uint16_t(local), uint16_t(service));
+      if (!error.empty()) self->_state->tcp_error = error == "端口已配置" ? "duplicate" :
+          error == "转发规则已满" ? "limit" : "listen_failed";
+    }
+    [self tickRemoteTools];
+  });
+}
+- (void)stopTcpForwardRule:(NSInteger)rule epoch:(uint64_t)epoch {
+  if (rule <= 0 || rule > std::numeric_limits<int>::max()) return;
+  const uint64_t generation = _activeControllerGeneration.load();
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation] || !epoch || self->_state->tools_epoch.load() != epoch) return;
+    self->_state->tcp_forward.Remove(int(rule), self->_state->TcpSend());
+    self->_state->tcp_error.clear();
+    [self tickRemoteTools];
+  });
+}
 - (void)createControllerPeer {
   _state->clipboard_policy.ResetRemote();
   const bool direct = _state->pending_remote_id.find(':') != std::string::npos;
@@ -1501,6 +1640,8 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 - (void)destroyControllerPeer {
+  _state->power.Tick({}, _state->PowerSend());
+  _state->last_power_status.clear();
   _state->GameEvent(crossdesk::mobile_controller::GameControl::reset);
   _state->game_pointer = {};
   _activeControllerGeneration.store(0);
@@ -2042,7 +2183,71 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
         generation:(uint64_t)generation {
   if (!data || size == 0 || !sourceID) return;
   const std::string source(sourceID, sourceIDSize);
+  if (source == crossdesk::kTerminalStream) {
+    if (!crossdesk::DesktopTerminal::IsFrame(data, size)) return;
+    const std::string message(data, size);
+    const uint64_t epoch = _state->tools_epoch.load();
+    const auto received = crossdesk::DesktopTerminal::Clock::now();
+    dispatch_async(_rtcQueue, ^{
+      if (![self isControllerGenerationActive:generation] || !self->_state->ToolsReady() ||
+          self->_state->tools_epoch.load() != epoch) return;
+      self->_state->terminal.Receive(self->_state->TerminalLink(), message.data(), message.size(), received);
+      [self tickRemoteTools];
+    });
+    return;
+  }
+  if (source == crossdesk::kTcpForwardStream) {
+    if (!crossdesk::DesktopTcpForward::IsFrame(data, size)) return;
+    const std::string message(data, size);
+    const uint64_t epoch = _state->tools_epoch.load();
+    const uint64_t foreground = _state->tools_foreground_epoch.load();
+    dispatch_async(_rtcQueue, ^{
+      if (![self isControllerGenerationActive:generation] || !self->_state->ToolsReady() ||
+          self->_state->tools_epoch.load() != epoch || !self->_state->tools_foreground.load() ||
+          self->_state->tools_foreground_epoch.load() != foreground) return;
+      self->_state->tcp_forward.Receive(self->_state->TcpLink(), message.data(), message.size());
+      [self tickRemoteTools];
+    });
+    return;
+  }
   if (source == kControlStream) {
+    if (crossdesk::DesktopGamepad::IsFrame(data, size)) {
+      const std::string message(data, size);
+      const uint64_t epoch = _state->tools_epoch.load();
+      const auto received = crossdesk::DesktopGamepad::Clock::now();
+      dispatch_async(_rtcQueue, ^{
+        if (![self isControllerGenerationActive:generation] || !self->_state->ToolsReady() ||
+            self->_state->tools_epoch.load() != epoch) return;
+        self->_state->gamepad->Receive(self->_state->GamepadLink(), message.data(), message.size(), false, received);
+        [self tickRemoteTools];
+      });
+      return;
+    }
+    if (crossdesk::DesktopMicrophone::IsFrame(data, size)) {
+      const std::string message(data, size);
+      const uint64_t epoch = _state->tools_epoch.load();
+      const auto received = crossdesk::DesktopMicrophone::Clock::now();
+      dispatch_async(_rtcQueue, ^{
+        if (![self isControllerGenerationActive:generation] || !self->_state->ToolsReady() ||
+            self->_state->tools_epoch.load() != epoch) return;
+        self->_state->microphone->Receive(self->_state->MicrophoneLink(), message.data(), message.size(), received);
+        [self tickRemoteTools];
+      });
+      return;
+    }
+    if (crossdesk::DesktopPowerControl::IsFrame(data, size)) {
+      if (size > 16 * 1024) return;
+      const std::string message(data, size);
+      const auto received = crossdesk::DesktopPowerControl::Clock::now();
+      const uint64_t epoch = _state->tools_epoch.load();
+      dispatch_async(_rtcQueue, ^{
+        if (![self isControllerGenerationActive:generation] || !self->_state->ToolsReady() ||
+            self->_state->tools_epoch.load() != epoch) return;
+        self->_state->power.Receive(self->_state->PowerLink(), message.data(), message.size(), received);
+        [self tickRemoteTools];
+      });
+      return;
+    }
     if (DeviceTrustIdentity::IsChallenge(std::string_view(data, size))) {
       const std::string challenge(data, size);
       dispatch_async(_rtcQueue, ^{
@@ -2262,6 +2467,16 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
          generation:(uint64_t)generation {
   if (!stats) return;
   const bool secure = stats->srtp_active;
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationActive:generation]) return;
+    if (self->_state->tools_secure && !secure) {
+      ++self->_state->tools_epoch;
+      self->_state->terminal_revision = 0;
+      self->_state->last_terminal_status.clear();
+    }
+    self->_state->tools_secure = secure;
+    [self tickRemoteTools];
+  });
   const auto traffic = [](const MiniRtcInboundStats &inbound,
                           const MiniRtcOutboundStats &outbound) {
     return CrossDeskTrafficStats{inbound.bitrate, outbound.bitrate,

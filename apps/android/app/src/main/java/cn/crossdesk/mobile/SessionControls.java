@@ -18,6 +18,7 @@ final class SessionControls extends FrameLayout {
         default void displayResolution(RemoteDisplayResolutions.Mode mode) { }
         void sendFile(); void saveFile(); void secureAttention();
         default void togglePrivacy() { }
+        default void power() { }
     }
     private final MobileUi ui;
     private final Actions actions;

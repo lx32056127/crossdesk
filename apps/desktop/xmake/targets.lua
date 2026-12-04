@@ -287,6 +287,15 @@ function setup_targets()
         add_files("apps/desktop/tests/file_transfer_flow_test.cpp", "libs/wire/src/file_transfer.cpp")
     target_end()
 
+    target("power_control_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_packages("nlohmann_json")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/power_control_test.cpp",
+            "apps/desktop/src/gui/runtime/desktop_power_control.cpp")
+
     target("file_browser_mutation_test")
         set_kind("binary")
         set_default(false)
