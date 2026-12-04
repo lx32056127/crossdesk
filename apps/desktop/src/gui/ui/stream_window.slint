@@ -2,6 +2,7 @@ import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
 import { ScrollView, Slider, CheckBox } from "std-widgets.slint";
 import { SettingsSelect } from "settings_controls.slint";
+import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { RemoteCursor, AdjustedPointer } from "remote_cursor.slint";
 import { EndpointPopup } from "detail_popup.slint";
 import { FontAwesomeIcons, IconButton, PrimaryButton, SecondaryButton, DialogSurface, ImGuiFontStyle, ControlStyle, ButtonStyle, ScrollingText, HoverTooltip } from "common.slint";
@@ -523,6 +524,7 @@ export component StreamWindow inherits Window {
     in property <[FileTransferEntry]> file-transfers;
 
     callback switch-display(int);
+    callback open-display-windows();
     in property <bool> secure-attention-supported: false;
     private property <[string]> shortcut-items: ["Ctrl+Alt+Del", "Win+L"];
     private property <length> shortcut-menu-height: root.shortcut-items.length * 30px + 16px;

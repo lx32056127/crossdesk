@@ -10,6 +10,20 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__linux__)
+#include <fcntl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <cerrno>
+#elif defined(__APPLE__)
+#include <stdio.h>
+#include <cerrno>
+#endif
 
 namespace crossdesk {
 namespace {
@@ -57,6 +71,8 @@ Json Page(const Json& listing, size_t offset, const std::string& snapshot) {
   if (offset > entries.size()) throw std::runtime_error("invalid_listing");
   Json page{{"ok", true}, {"path", listing.at("path")}, {"parent", listing.at("parent")},
       {"entries", Json::array()}, {"offset", offset}, {"total", entries.size()}};
+  if (listing.contains("mutation_version")) page["mutation_version"] = listing["mutation_version"];
+  if (listing.contains("trash_supported")) page["trash_supported"] = listing["trash_supported"];
   size_t next = offset, bytes = 0;
   while (next < entries.size() && next - offset < kPageEntries) {
     const auto entry_bytes = entries[next].dump(-1, ' ', false, Json::error_handler_t::replace).size() + 1;
@@ -87,6 +103,29 @@ fs::path ExistingDirectory(const std::string& path) {
   if (ec || !fs::is_directory(result, ec)) throw std::runtime_error("directory_unavailable");
   return result;
 }
+fs::path ChildName(const std::string& value) {
+  if (value.empty() || value.size() > 255 || value == "." || value == ".." ||
+      value.back() == '.' || value.back() == ' ' || value.find_first_of("/\\:*?\"<>|") != std::string::npos ||
+      std::any_of(value.begin(), value.end(), [](unsigned char c) { return c < 32; }))
+    throw std::runtime_error("invalid_name");
+  auto stem = value.substr(0, value.find('.'));
+  std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char c) { return std::toupper(c); });
+  if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
+      (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'))
+    throw std::runtime_error("invalid_name");
+  return PathFromUtf8(value);
+}
+bool RenameWithoutReplace(const fs::path& from, const fs::path& to) {
+#if defined(_WIN32)
+  return MoveFileW(from.c_str(), to.c_str()) != 0;
+#elif defined(__linux__) && defined(SYS_renameat2)
+  return syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), 1 /* RENAME_NOREPLACE */) == 0;
+#elif defined(__APPLE__)
+  return renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0;
+#else
+  return false;  // No check-then-rename fallback that could overwrite a raced destination.
+#endif
+}
 fs::path Destination(const fs::path& root, const std::string& relative) {
   auto path = PathFromUtf8(relative);
   if (path.is_absolute() || path.has_root_name()) throw std::runtime_error("invalid_path");
@@ -106,8 +145,10 @@ fs::path Destination(const fs::path& root, const std::string& relative) {
 }
 }
 
-FileBrowser::FileBrowser(Send send, Enqueue enqueue, Reserve reserve, Cancel cancel)
+FileBrowser::FileBrowser(Send send, Enqueue enqueue, Reserve reserve, Cancel cancel,
+                        Trash trash, Authorize authorize, TransferControl transfer_control)
     : send_(std::move(send)), enqueue_(std::move(enqueue)), reserve_(std::move(reserve)), cancel_(std::move(cancel)),
+      trash_(std::move(trash)), authorize_(std::move(authorize)), transfer_control_(std::move(transfer_control)),
       worker_([this] { Run(); }) {}
 FileBrowser::~FileBrowser() { Stop(); }
 void FileBrowser::Stop() {
@@ -118,9 +159,9 @@ void FileBrowser::Stop() {
   wake_.notify_all();
   if (worker_.joinable()) worker_.join();
 }
-void FileBrowser::Post(const std::string& peer, std::function<void()> work) {
+bool FileBrowser::Post(const std::string& peer, std::function<void()> work) {
   std::lock_guard lock(mutex_);
-  if (stopping_ || jobs_.size() >= 512) return;
+  if (stopping_ || jobs_.size() >= 512) return false;
   const auto generation = generations_[peer];
   jobs_.push_back([this, peer, generation, work = std::move(work)] {
     { std::lock_guard lock(mutex_);
@@ -130,6 +171,7 @@ void FileBrowser::Post(const std::string& peer, std::function<void()> work) {
     work();
   });
   wake_.notify_one();
+  return true;
 }
 void FileBrowser::Run() {
   for (;;) {
@@ -165,14 +207,15 @@ void FileBrowser::Report(const std::string& peer, Json result, bool notify_peer,
   Publish(peer, 0, result);
   if (notify_peer) {
     result["op"] = "notice"; result["id"] = next_id_++;
-    SendMessage(peer, std::move(result));
+    SendPacket(peer, std::move(result));
   }
 }
-bool FileBrowser::SendMessage(const std::string& peer, Json message) {
+bool FileBrowser::SendPacket(const std::string& peer, Json message) {
   { std::lock_guard lock(mutex_);
     if (stopping_ || (peer == active_peer_ && generations_[peer] != active_generation_)) return false;
   }
   message["type"] = "file_browser"; message["version"] = 1;
+  message["transfer_control_version"] = transfer_control_ ? 1 : 0;
   return send_(peer, message);
 }
 void FileBrowser::Publish(const std::string& peer, uint32_t id, Json result) {
@@ -219,7 +262,7 @@ void FileBrowser::Request(const std::string& peer, Json message,
   const auto id = next_id_++;
   message["id"] = id;
   pending_.emplace(id, Pending{peer, active_generation_, Clock::now() + std::chrono::seconds(12), std::move(complete)});
-  if (!SendMessage(peer, std::move(message))) {
+  if (!SendPacket(peer, std::move(message))) {
     auto done = std::move(pending_.at(id).complete); pending_.erase(id);
     done(Failure("disconnected"));
   }
@@ -235,7 +278,11 @@ uint32_t FileBrowser::List(const std::string& peer, const std::string& path, boo
   }
   Post(peer, [this, listing, local] {
     if (listing->cancelled) return;
-    if (local) FinishList(listing, Directory(listing->path, [listing] { return listing->cancelled.load(); }));
+    if (local) {
+      auto result = Directory(listing->path, [listing] { return listing->cancelled.load(); });
+      AddCapabilities(result);
+      FinishList(listing, std::move(result));
+    }
     else ListPage(listing);
   });
   return id;
@@ -299,6 +346,8 @@ void FileBrowser::ListPage(const std::shared_ptr<Listing>& listing) {
       if (first) {
         listing->result = {{"ok", true}, {"path", page.at("path")}, {"parent", page.at("parent")},
             {"entries", Json::array()}, {"total", total}, {"truncated", false}};
+        listing->result["mutation_version"] = page.value("mutation_version", Json{0});
+        listing->result["trash_supported"] = page.value("trash_supported", Json{false});
       }
       auto& all = listing->result["entries"].get_ref<Json::array_t&>();
       all.insert(all.end(), entries.begin(), entries.end());
@@ -316,12 +365,20 @@ void FileBrowser::ListPage(const std::shared_ptr<Listing>& listing) {
   });
 }
 void FileBrowser::Copy(const std::string& peer, const std::vector<std::string>& paths,
-                       const std::string& destination, bool download) {
-  Post(peer, [this, peer, paths, destination, download] {
-    if (download) Request(peer, {{"op", "copy"}, {"paths", paths}, {"destination", destination}},
-        [this, peer](const Json& result) { Publish(peer, 0, result); });
-    else Upload(peer, paths, destination);
+                       const std::string& destination, bool download, const std::string& transfer_id) {
+  const bool queued = Post(peer, [this, peer, paths, destination, download, transfer_id] {
+    if (download) Request(peer, {{"op", "copy"}, {"paths", paths}, {"destination", destination}, {"transfer_id", transfer_id}},
+        [this, peer, transfer_id](Json result) {
+          if (!transfer_id.empty()) result["transfer_id"] = transfer_id;
+          Publish(peer, 0, std::move(result));
+        });
+    else Upload(peer, paths, destination, false, transfer_id);
   });
+  if (!queued) {
+    Json result = Failure("busy");
+    if (!transfer_id.empty()) result["transfer_id"] = transfer_id;
+    Publish(peer, 0, std::move(result));
+  }
 }
 void FileBrowser::CancelTransfer(const std::string& peer, uint32_t id) {
   Post(peer, [this, peer, id] {
@@ -329,6 +386,67 @@ void FileBrowser::CancelTransfer(const std::string& peer, uint32_t id) {
       Publish(peer, 0, result);
     });
   });
+}
+void FileBrowser::ControlTransfer(const std::string& peer, uint32_t id, bool paused, uint64_t rate) {
+  Post(peer, [this, peer, id, paused, rate] {
+    Request(peer, {{"op", "transfer_control"}, {"file_id", id}, {"paused", paused}, {"bytes_per_second", rate}},
+        [this, peer](Json result) {
+          // Tag locally, so peers that return only {ok:true} still produce the
+          // right UI notice instead of a new-transfer notification.
+          if (result.value("ok", false)) result["message"] = "transfer_controlled";
+          Publish(peer, 0, result);
+        });
+  });
+}
+uint32_t FileBrowser::Mutate(const std::string& peer, const std::string& operation,
+                            const std::string& path, const std::string& name, bool local) {
+  const auto id = next_id_++;
+  const bool queued = Post(peer, [this, peer, operation, path, name, local, id] {
+    Json request{{"op", operation}, {"path", path}, {"name", name}};
+    const auto done = [this, peer, id](const Json& result) { Publish(peer, id, result); };
+    if (authorize_ && !authorize_(peer)) { done(Failure("disconnected")); return; }
+    if (local) done(MutateLocal(request));
+    else Request(peer, std::move(request), done);
+  });
+  if (!queued) Publish(peer, id, Failure("busy"));
+  return id;
+}
+
+void FileBrowser::AddCapabilities(Json& listing) const {
+  if (!listing.value("ok", false)) return;
+  listing["mutation_version"] = 1;
+  listing["trash_supported"] = bool(trash_);
+}
+
+FileBrowser::Json FileBrowser::MutateLocal(const Json& message) {
+  try {
+    const auto op = Text(message, "op");
+    const auto path = Text(message, "path");
+    if (op == "mkdir") {
+      const auto target = ExistingDirectory(path) / ChildName(Text(message, "name"));
+      std::error_code error;
+      if (!fs::create_directory(target, error))
+        return Failure(fs::exists(target) ? "already_exists" : "directory_not_writable");
+    } else if (op == "rename" || op == "trash") {
+      const auto original = PathFromUtf8(path);
+      if (!original.is_absolute() || original.filename().empty() || original.filename() == "." || original.filename() == "..")
+        throw std::runtime_error("invalid_path");
+      const auto parent = ExistingDirectory(Utf8(original.parent_path()));
+      const auto source = parent / original.filename();
+      const auto status = fs::symlink_status(source);
+      if (fs::is_symlink(status)) throw std::runtime_error("symbolic_link");
+      if (!fs::is_directory(status) && !fs::is_regular_file(status)) throw std::runtime_error("file_unreadable");
+      if (op == "rename") {
+        const auto target = parent / ChildName(Text(message, "name"));
+        if (target != source && !RenameWithoutReplace(source, target))
+          return Failure(fs::exists(fs::symlink_status(target)) ? "already_exists" : "directory_not_writable");
+      } else if (!trash_ || !trash_(source)) {
+        return Failure("trash_unavailable");
+      }
+    } else return Failure("unsupported");
+    return {{"ok", true}, {"message", "modified"}};
+  } catch (const std::filesystem::filesystem_error&) { return Failure("directory_not_writable"); }
+    catch (const std::exception& error) { return Failure(error.what()); }
 }
 void FileBrowser::Handle(const std::string& peer, Json message) {
   Post(peer, [this, peer, message = std::move(message)] {
@@ -441,6 +559,7 @@ FileBrowser::Json FileBrowser::DirectoryPage(const std::string& peer, const Json
   const auto generation = active_generation_;
   auto listing = Directory(Text(message, "path"), [this, &peer, generation] { return !Current(peer, generation); });
   if (!listing.value("ok", false)) return listing;
+  AddCapabilities(listing);
   const bool paginated = message.value("pagination", Json{}) == 1;
   const auto token = paginated ? std::to_string(next_snapshot_++) : "";
   auto page = Page(listing, 0, token);
@@ -458,7 +577,10 @@ void FileBrowser::Serve(const std::string& peer, const Json& message) {
   Json result;
   try {
     const auto op = Text(message, "op");
-    if (op == "list") result = DirectoryPage(peer, message);
+    if (authorize_ && !authorize_(peer)) result = Failure("disconnected");
+    else if (op == "capabilities") { result = {{"ok", true}}; AddCapabilities(result); }
+    else if (op == "mkdir" || op == "rename" || op == "trash") result = MutateLocal(message);
+    else if (op == "list") result = DirectoryPage(peer, message);
     else if (op == "list_cancel") {
       const auto [token, _] = ParseCursor(Text(message, "cursor"));
       directory_snapshots_.erase({peer, token});
@@ -483,6 +605,15 @@ void FileBrowser::Serve(const std::string& peer, const Json& message) {
         throw std::runtime_error("invalid_request");
       if (!cancel_ || !cancel_(peer, id.get<uint32_t>())) throw std::runtime_error("already_finished");
       result = {{"ok", true}, {"message", "cancelling"}};
+    } else if (op == "transfer_control") {
+      const auto& id = message.at("file_id");
+      const auto& rate = message.at("bytes_per_second");
+      if (!id.is_number_unsigned() || !id.get<uint64_t>() || id.get<uint64_t>() > UINT32_MAX ||
+          !rate.is_number_unsigned() || rate.get<uint64_t>() > 1024ull * 1024 * 1024 ||
+          !message.at("paused").is_boolean()) throw std::runtime_error("invalid_request");
+      if (!transfer_control_ || !transfer_control_(peer, id.get<uint32_t>(),
+          message.at("paused").get<bool>(), rate.get<uint64_t>())) throw std::runtime_error("already_finished");
+      result = {{"ok", true}};
     } else if (op == "copy") {
       const auto& paths = message.at("paths");
       if (!paths.is_array() || paths.empty() || paths.size() > 256) throw std::runtime_error("invalid_request");
@@ -495,7 +626,7 @@ void FileBrowser::Serve(const std::string& peer, const Json& message) {
   } catch (const std::exception& error) { result = Failure(error.what()); }
   if (message.contains("transfer_id")) result["transfer_id"] = Text(message, "transfer_id");
   result["op"] = "reply"; result["id"] = message.at("id");
-  SendMessage(peer, std::move(result));
+  SendPacket(peer, std::move(result));
 }
 
 void FileBrowser::Upload(const std::string& peer, const std::vector<std::string>& paths,
@@ -533,7 +664,9 @@ void FileBrowser::Upload(const std::string& peer, const std::vector<std::string>
     job->transfer_id = transfer_id;
     UploadNext(peer, job);
   } catch (const std::exception& error) {
-    Publish(peer, 0, Failure(error.what()));
+    Json result = Failure(error.what());
+    if (!transfer_id.empty()) result["transfer_id"] = transfer_id;
+    Publish(peer, 0, std::move(result));
     throw;
   }
 }

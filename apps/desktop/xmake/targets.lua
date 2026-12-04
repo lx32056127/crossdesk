@@ -279,6 +279,38 @@ function setup_targets()
         add_files("apps/desktop/tests/windows_sas_guard_test.cpp")
 
 
+    target("file_transfer_flow_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++17")
+        add_includedirs("libs/controller/include", "libs/wire/include")
+        add_files("apps/desktop/tests/file_transfer_flow_test.cpp", "libs/wire/src/file_transfer.cpp")
+    target_end()
+
+    target("file_browser_mutation_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("crossdesk_file_browser")
+        add_files("apps/desktop/tests/file_browser_mutation_test.cpp")
+        if is_os("linux") then add_syslinks("pthread") end
+
+    target("mobile_file_browser_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("crossdesk_file_browser", "crossdesk_wire")
+        add_files("apps/desktop/tests/mobile_file_browser_test.cpp", "libs/controller/src/mobile_file_browser.cpp")
+        if is_os("linux") then add_syslinks("pthread") end
+
+    target("ios_file_transfer_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++17")
+        add_deps("crossdesk_wire")
+        add_includedirs("libs/controller/include")
+        add_files("apps/desktop/tests/ios_file_transfer_test.cpp")
+
     target("video_profiles_test")
         set_kind("binary")
         set_default(false)

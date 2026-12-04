@@ -174,6 +174,8 @@ private:
   uint64_t dismissed_file_progress_id_ = 0;
   std::optional<FileReceiveProgress> file_progress_;
   std::weak_ptr<FileSession> file_progress_session_;
+  std::unordered_map<uint32_t, std::weak_ptr<FileSession>> file_senders_;
+  std::unordered_map<uint32_t, std::pair<std::weak_ptr<FileSession>, uint32_t>> file_receivers_;
 };
 
 } // namespace crossdesk

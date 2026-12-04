@@ -28,6 +28,7 @@
 #include "mobile_direct_connection.h"
 #include "../../../libs/controller/include/mobile_device_trust.h"
 #include "file_transfer_session.h"
+#include <mobile_file_browser.h>
 #include "latest_frame_worker.h"
 #include "video_picture.h"
 #include "video_timing.h"
@@ -103,14 +104,49 @@ struct Session {
   mobile_controller::GamePointer game_pointer;
   android_controller::LatestFrameWorker<VideoPicture> renderer{
       [this](VideoPicture picture) { RenderVideo(this, std::move(picture)); }};
+  std::mutex file_state_mutex;
+  std::map<std::pair<bool, uint32_t>, json> file_states;
+  std::string sending_name;
+  uint64_t file_revision = 0;
+  void FileState(bool sending, uint32_t id, json state) {
+    std::lock_guard lock(file_state_mutex);
+    const auto key = std::make_pair(sending, id);
+    state["id"] = id; state["sending"] = sending;
+    if (file_states.contains(key) && file_states.at(key) == state) return;
+    while (file_states.size() >= 128 && !file_states.contains(key)) {
+      auto old = std::find_if(file_states.begin(), file_states.end(), [](const auto& item) {
+        return item.second.value("status", "") != "active";
+      });
+      if (old == file_states.end()) return;
+      file_states.erase(old);
+    }
+    file_states[key] = std::move(state); ++file_revision;
+  }
   android_controller::FileTransferSession files{
       [this](const char* stream, const char* data, size_t size) {
-        return controller && !stopping
+        return controller && controller_connected && secure_control && !stopping
             ? MiniRtcSendReliableDataFrame(controller, data, size, stream) : -1;
       },
       [this](const std::string& name, double progress, bool sending, const std::string& path) {
         Event(10, {{"name", name}, {"progress", progress}, {"sending", sending}, {"path", path}});
-      }};
+      },
+      [this](const file_transfer::ReceiveState& state) {
+        const char* status = state.status == file_transfer::ReceiveStatus::Receiving ? "active" :
+            state.status == file_transfer::ReceiveStatus::Completed ? "completed" :
+            state.status == file_transfer::ReceiveStatus::Cancelled ? "cancelled" : "failed";
+        FileState(false, state.id, {{"name", state.name}, {"total", state.total}, {"done", state.received},
+            {"status", status}, {"paused", state.paused}, {"rate", state.bytes_per_second}, {"path", state.path}});
+      }, true};
+  std::unique_ptr<mobile_controller::MobileFileBrowser> file_browser;
+  void ReportSendingFile() {
+    const auto state = files.Snapshot();
+    if (!state.id) return;
+    const char* status = state.status == file_transfer::Status::Sending ? "active" :
+        state.status == file_transfer::Status::Completed ? "completed" :
+        state.status == file_transfer::Status::Cancelled ? "cancelled" : "failed";
+    FileState(true, state.id, {{"name", sending_name}, {"total", state.total}, {"done", state.acknowledged},
+        {"status", status}, {"paused", state.paused}, {"rate", state.bytes_per_second}});
+  }
 
   void Event(int type, const char* data, size_t size) {
     if (stopping || size > 1024 * 1024) return;
@@ -143,6 +179,7 @@ struct Session {
   ~Session() {
     // API calls and destruction share the Java RTC executor. Release any
     // delivered input even when queued Java key-up events were cancelled.
+    if (file_browser) file_browser->Stop();
     if (controller) {
       GameEvent(static_cast<int>(mobile_controller::GameControl::reset), 0, 0, 0);
       for (int key : pressed_keys) {
@@ -664,22 +701,35 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPrivacy)(
       MiniRtcSendReliableDataFrame(s->controller, data.data(), data.size(), kControlStream) == 0;
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nFileDirectory)(JNIEnv* env, jclass, jlong handle, jstring directory) {
-  auto* s = From(handle); if (s) s->files.SetDirectory(String(env, directory));
+  auto* s = From(handle); if (!s) return;
+  const auto root = PathString(env, directory);
+  s->files.SetDirectory(root);
+  s->file_browser = std::make_unique<mobile_controller::MobileFileBrowser>(root,
+      [s](uint32_t id, const auto& path) { return s->files.ReserveDirectory(id, path); });
 }
-extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nSendFile)(JNIEnv* env, jclass, jlong handle, jstring path, jbyteArray name) {
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nSendFile)(JNIEnv* env, jclass, jlong handle, jstring path,
+    jbyteArray name, jbyteArray destination, jlong epoch) {
   auto* s = From(handle);
   if (!s || !s->controller || s->stopping || !name) return false;
   const auto size = env->GetArrayLength(name);
   if (!size || size > UINT16_MAX) return false;
   std::string label(size, '\0');
   env->GetByteArrayRegion(name, 0, size, reinterpret_cast<jbyte*>(label.data()));
-  return !env->ExceptionCheck() && s->files.Start(String(env, path), label);
+  if (env->ExceptionCheck()) return false;
+  if (destination && env->GetArrayLength(destination)) {
+    const auto count = env->GetArrayLength(destination); if (count > 4096) return false;
+    std::string target(count, '\0');
+    env->GetByteArrayRegion(destination, 0, count, reinterpret_cast<jbyte*>(target.data()));
+    return !env->ExceptionCheck() && s->file_browser && s->file_browser->UploadFile(epoch, PathString(env, path), target);
+  }
+  s->sending_name = label;
+  return s->files.Start(PathString(env, path), label);
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPumpFiles)(JNIEnv*, jclass, jlong handle) {
   auto* s = From(handle);
   if (!s || s->stopping) return false;
-  s->files.Pump();
-  return s->files.Sending();
+  return s->PumpFiles();
+}
 }
 extern "C" JNIEXPORT jbyteArray JNICALL JNI_METHOD(nEnrollmentQr)(
     JNIEnv* env, jclass, jbyteArray label, jstring secret) {

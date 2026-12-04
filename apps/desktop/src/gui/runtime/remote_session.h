@@ -83,6 +83,8 @@ struct FileTransferState {
     bool receiving = false;
     bool clipboard = false;
     uint32_t wire_file_id = 0;
+    bool paused = false, flow_supported = false;
+    uint64_t bytes_per_second = 0;
   };
   std::vector<FileTransferInfo> file_transfer_list_;
   std::mutex file_transfer_list_mutex_;

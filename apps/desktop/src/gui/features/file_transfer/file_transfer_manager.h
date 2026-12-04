@@ -39,6 +39,9 @@ class FileTransferManager {
   void Connected(PeerEventHandler* handler, const std::string& remote);
   void Cancel(PeerEventHandler* handler, const std::string& remote = "");
   bool CancelSend(uint32_t file_id);
+  void ClipboardProgress(const std::string& remote, uint32_t id, const std::string& name,
+                         uint64_t total, uint64_t bytes, bool receiving,
+                         FileTransferState::FileTransferStatus status);
   void Poll();
   void Shutdown();
   FileBrowser& browser() { return browser_; }
@@ -50,6 +53,8 @@ class FileTransferManager {
                      const std::string& remote);
   std::vector<FileTransferState::FileTransferInfo> BrowserTransfers(const std::string& remote);
   void CancelBrowserTransfer(const std::string& remote, uint32_t file_id);
+  bool BrowserFlowSupported(const std::string& remote);
+  bool ControlBrowserTransfer(const std::string& remote, uint32_t file_id, bool paused, uint64_t bytes_per_second);
 
  private:
   struct Sender {
@@ -63,6 +68,7 @@ class FileTransferManager {
     std::filesystem::path default_directory;
   };
   void ProcessQueue(std::shared_ptr<RemoteSession> props);
+  bool ControlSend(const std::string& remote, uint32_t file_id, bool paused, uint64_t bytes_per_second);
   std::shared_ptr<FileReceiver> ReceiverFor(PeerEventHandler* handler, const std::string& remote);
   bool SendBrowser(const std::string& remote, const FileBrowser::Json& message);
   void UpdateProgress(FileTransferState& state,
@@ -94,6 +100,7 @@ class FileTransferManager {
   std::map<std::string, std::shared_ptr<PeerEventHandler>> browser_peers_;
   std::set<std::string> browser_opened_;
   std::set<std::string> browser_supported_;
+  std::set<std::string> browser_flow_supported_;
   FileBrowser browser_;
 };
 

@@ -96,6 +96,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private SessionControls controls;
     private Dialog passwordDialog, progressDialog, privacyDialog;
     private AlertDialog disconnectDialog;
+    private RemoteFilesDialog filesDialog;
+    private RemoteFileTransfersDialog fileTransfersDialog;
     private AlertDialog connectionDialog;
     private String pendingConnectionMessage="";
     private AlertDialog remoteUpdateDialog;
@@ -108,6 +110,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private boolean remoteServiceAvailable;
     private static final int PICK_FILE=41,SAVE_FILE=42;
     private NativeSession documentSession;
+    private String documentDestination = "";
+    private long documentEpoch;
     private java.io.File receivedFile,documentToSave;
     private final Runnable documentTimeout=()->{if(documentSession!=null&&!foreground)end(L10n.tr("文件选择已超时，会话已结束"));};
     private RemoteVideoSettings videoSettings=new RemoteVideoSettings(1);
@@ -591,6 +595,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void disconnect(){confirmDisconnect();}public void display(){selectDisplay();}public void clipboard(){MainActivity.this.clipboard();}
             public void sendFile(){chooseFile();}public void saveFile(){saveReceivedFile();}public void secureAttention(){MainActivity.this.secureAttention();}
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
+            public void files(){openFilesDialog();}
+            public void transfers(){openFileTransfers(false);}
             public void key(int code){tapKey(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){if(ready&&session!=null)session.chord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
@@ -943,13 +949,21 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         session.secureAttention();
     }
     private void chooseFile(){
-        if(!ready||session==null)return;
+        chooseFile("");
+    }
+    private void chooseFile(String destination){
+        if(!ready||session==null||documentSession!=null||!session.files().ready)return;
+        documentDestination=destination;documentEpoch=session.files().epoch;
         openDocument(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),PICK_FILE);
     }
     private void saveReceivedFile(){
         if(!ready||session==null||receivedFile==null)return;
-        documentToSave=receivedFile;
-        openDocument(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,receivedFile.getName()),SAVE_FILE);
+        saveReceivedFile(receivedFile);
+    }
+    private void saveReceivedFile(java.io.File file){
+        if(!ready||session==null||documentSession!=null||!file.isFile())return;
+        documentToSave=file;
+        openDocument(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,file.getName()),SAVE_FILE);
     }
     private void openDocument(Intent intent,int request){
         if(documentSession!=null)return;
@@ -971,10 +985,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         if(request!=PICK_FILE&&request!=SAVE_FILE)return;
         NativeSession source=documentSession;java.io.File saved=documentToSave;
+        String destination=documentDestination;long epoch=documentEpoch;
+        documentDestination="";documentEpoch=0;
         documentSession=null;documentToSave=null;mainHandler.removeCallbacks(documentTimeout);
         pictureInPicture.choosingDocument(false);updatePictureInPicture();
         if(source==null||source!=session||!ready||result!=RESULT_OK||data==null||data.getData()==null)return;
-        if(request==PICK_FILE)source.sendFile(data.getData());else if(saved!=null)source.saveFile(saved,data.getData());
+        if(request==PICK_FILE)source.sendFile(data.getData(),destination,epoch);else if(saved!=null)source.saveFile(saved,data.getData());
     }
     @Override public void fileTransfer(String name,double progress,boolean sending,java.io.File received){
         if(!ready)return;

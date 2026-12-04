@@ -177,7 +177,14 @@ FileBrowserWindow::FileBrowserWindow(FileTransferManager& transfers, std::string
   });
   window_->on_cancel_drag([this] { CancelDrag(); });
   window_->on_transfer([this](bool download) { Transfer(download); });
+  window_->on_begin_mutation([this](bool remote, int kind) { BeginMutation(remote, kind); });
+  window_->on_submit_mutation([this] { SubmitMutation(); });
   window_->on_cancel_task([this](int id) { transfers_.CancelBrowserTransfer(remote_, static_cast<uint32_t>(id)); });
+  window_->on_control_task([this](int id, bool paused, int rate) {
+    if (rate < 0 || !transfers_.ControlBrowserTransfer(remote_, uint32_t(id), paused, uint64_t(rate)))
+      Notice(Tr("无法调整传输，请检查对端版本和任务状态", "Cannot update transfer; check peer version and task state"), true);
+    next_sync_ = {};
+  });
   window_->on_clear_finished([this] {
     using Status = FileTransferManager::FileTransferState::FileTransferStatus;
     for (const auto& [id, task] : history_)
@@ -342,6 +349,8 @@ void FileBrowserWindow::UpdatePane(bool remote) {
   const bool up = pane.loaded && !pane.parent.empty() && pane.path != pane.parent;
   const bool all = selectable > 0 && pane.selected.size() == selectable;
   if (remote) {
+    window_->set_remote_mutations(pane.mutations && pane.path != "@roots");
+    window_->set_remote_trash(pane.trash);
     window_->set_remote_sort_column(static_cast<int>(pane.sort_column));
     window_->set_remote_sort_descending(pane.sort_descending);
     window_->set_remote_current_path(S(pane.path));
@@ -351,6 +360,8 @@ void FileBrowserWindow::UpdatePane(bool remote) {
     window_->set_remote_error(S(pane.error)); window_->set_remote_up(up);
     window_->set_remote_selected(static_cast<int>(pane.selected.size())); window_->set_remote_all(all);
   } else {
+    window_->set_local_mutations(pane.mutations && pane.path != "@roots");
+    window_->set_local_trash(pane.trash);
     window_->set_local_sort_column(static_cast<int>(pane.sort_column));
     window_->set_local_sort_descending(pane.sort_descending);
     window_->set_local_current_path(S(pane.path));
@@ -386,7 +397,8 @@ void FileBrowserWindow::UpdateTree(bool remote) {
   ui::UpdateModelRows(*pane.tree, std::move(rows));
 }
 bool FileBrowserWindow::TransferReady() const {
-  return window_->get_connected() && panes_[0].loaded && panes_[1].loaded &&
+  return window_->get_connected() && !window_->get_mutation_pending() && !window_->get_edit_visible() &&
+      panes_[0].loaded && panes_[1].loaded &&
       !panes_[0].busy && !panes_[1].busy && panes_[0].error.empty() && panes_[1].error.empty() &&
       panes_[0].path != "@roots" && panes_[1].path != "@roots" &&
       std::string(window_->get_local_path()) == panes_[0].path &&
@@ -470,6 +482,37 @@ void FileBrowserWindow::Transfer(bool download) {
   const std::vector<std::string> paths(source.selected.begin(), source.selected.end());
   QueueTransfer(download, paths, panes_[!download].path);
 }
+void FileBrowserWindow::BeginMutation(bool remote, int kind) {
+  const auto& pane = panes_[remote];
+  if (!SessionConnected() || !pane.loaded || pane.busy || !pane.error.empty() ||
+      !pane.mutations || pane.path == "@roots" || window_->get_drag_active() ||
+      window_->get_mutation_pending() || kind < 0 || kind > 2 ||
+      (kind != 0 && pane.selected.size() != 1) || (kind == 2 && !pane.trash)) return;
+  const auto source = kind == 0 ? pane.path : *pane.selected.begin();
+  mutation_ = Mutation{remote, kind, pane.path, source};
+  window_->set_edit_title(S((remote ? Tr("远端 · ", "Remote · ") : Tr("本机 · ", "Local · ")) +
+      (kind == 0 ? Tr("新建文件夹", "New folder") : kind == 1 ? Tr("重命名", "Rename") : Tr("移入回收站", "Move to trash"))));
+  window_->set_edit_detail(S(kind == 2 ? Tr("将以下项目移入回收站：\n", "Move this item to trash:\n") + source : pane.path));
+  window_->set_edit_name(S(kind == 1 ? Name(source) : ""));
+  window_->set_edit_needs_name(kind != 2);
+  window_->set_edit_visible(true);
+}
+void FileBrowserWindow::SubmitMutation() {
+  if (!mutation_ || !window_->get_edit_visible() || window_->get_mutation_pending()) return;
+  auto& operation = *mutation_;
+  const auto& pane = panes_[operation.remote];
+  if (!SessionConnected() || pane.busy || pane.path != operation.folder) {
+    window_->set_edit_visible(false); mutation_.reset(); return;
+  }
+  const std::string name(window_->get_edit_name());
+  if (operation.kind != 2 && name.empty()) return;
+  static constexpr const char* kinds[] = {"mkdir", "rename", "trash"};
+  operation.request = transfers_.browser().Mutate(remote_, kinds[operation.kind], operation.source,
+                                                 name, !operation.remote);
+  window_->set_edit_visible(false);
+  window_->set_mutation_pending(true);
+  Notice(Tr("正在处理文件操作…", "Applying file operation…"), false);
+}
 void FileBrowserWindow::Notice(const std::string& message, bool error) {
   window_->set_notice(S(message)); window_->set_notice_error(error);
 }
@@ -486,6 +529,9 @@ std::string FileBrowserWindow::Error(const std::string& code) const {
   if (code == "file_unreadable") return Tr("文件无法读取，可能已移动或无访问权限。", "Cannot read a file. It may have moved or access was denied.");
   if (code == "busy") return Tr("请求较多，请稍后重试。", "Too many pending requests. Try again shortly.");
   if (code == "already_finished") return Tr("任务已结束，无需取消。", "This transfer has already finished.");
+  if (code == "already_exists") return Tr("目标名称已存在，请使用其他名称。", "That name already exists. Choose another name.");
+  if (code == "invalid_name") return Tr("名称无效，不能包含路径分隔符或系统保留名称。", "Invalid name. Path separators and reserved names are not allowed.");
+  if (code == "trash_unavailable") return Tr("无法移入回收站，未执行永久删除。", "Cannot move this item to trash. Permanent deletion was not attempted.");
   return Tr("操作失败，请检查所选路径与文件权限后重试。", "Operation failed. Check the paths and file permissions, then retry.");
 }
 bool FileBrowserWindow::Tick() {
@@ -506,14 +552,28 @@ bool FileBrowserWindow::Tick() {
   if (now < next_sync_) return true;
   next_sync_ = now + std::chrono::milliseconds(150);
   for (auto& event : transfers_.browser().TakeEvents(remote_)) {
+    if (mutation_ && mutation_->request && event.id == mutation_->request) {
+      const auto operation = *mutation_; mutation_.reset();
+      window_->set_mutation_pending(false);
+      const bool ok = event.result.value("ok", false);
+      Notice(ok ? Tr("文件操作已完成", "File operation completed") : Error(event.result.value("error", "unknown")), !ok);
+      if (ok) {
+        panes_[operation.remote].directories.clear();
+        Navigate(operation.remote, operation.folder);
+      }
+      continue;
+    }
     if (!event.id) {
       const bool ok = event.result.value("ok", false);
+      const auto message = event.result.value("message", "");
       if (!ok || !window_->get_notice_error())
-        Notice(ok ? event.result.value("message", "") == "cancelling"
+        Notice(ok ? message == "cancelling"
                     ? Tr("正在取消传输…", "Cancelling transfer…")
+                    : message == "transfer_controlled"
+                    ? Tr("传输设置已更新", "Transfer settings updated")
                     : Tr("已加入传输队列", "Added to transfer queue")
                   : Error(event.result.value("error", "unknown")), !ok);
-      if (ok) refresh_at_ = now + std::chrono::seconds(1);
+      if (ok && message != "transfer_controlled") refresh_at_ = now + std::chrono::seconds(1);
       continue;
     }
     const auto found = requests_.find(event.id);
@@ -538,6 +598,10 @@ bool FileBrowserWindow::Tick() {
     } else {
       try {
         const auto path = event.result.at("path").get<std::string>();
+        if (!request.tree) {
+          pane.mutations = event.result.value("mutation_version", FileBrowser::Json{}) == 1;
+          pane.trash = event.result.value("trash_supported", FileBrowser::Json{}) == true;
+        }
         const auto& entries = event.result.at("entries");
         if (!entries.is_array()) throw std::runtime_error("invalid");
         std::vector<ui::BrowserEntry> rows;
@@ -587,7 +651,7 @@ bool FileBrowserWindow::Tick() {
   }
   bool new_tasks = false;
   for (const auto& task : transfers_.BrowserTransfers(remote_)) {
-    new_tasks = new_tasks || (!task.receiving && !history_.count(task.file_id));
+    new_tasks = new_tasks || !history_.count(task.file_id);
     history_[task.file_id] = task;
   }
   if (new_tasks) window_->set_tasks_expanded(true);
@@ -596,9 +660,9 @@ bool FileBrowserWindow::Tick() {
     const auto& [id, task] = *it;
     if (task.status == Status::Completed && completed_.insert(id).second)
       refresh_at_ = now + std::chrono::milliseconds(500);
-    // Received files still trigger directory refresh, but only this computer's
-    // outgoing transfers appear in the task list and progress notifications.
-    if (task.receiving || dismissed_.count(id)) continue;
+    // The browser lists both directions. Separate progress notifications remain
+    // send-only and retain their own dismissal/auto-close policy.
+    if (dismissed_.count(id)) continue;
     ui::BrowserTask row{};
     row.id = static_cast<int>(id); row.name = S(task.file_name); row.receiving = task.receiving;
     row.size = S(Size(task.file_size));
@@ -607,6 +671,8 @@ bool FileBrowserWindow::Tick() {
     row.can_cancel = task.status == Status::Queued || task.status == Status::Sending || task.status == Status::Receiving;
     row.can_control = !task.clipboard && task.flow_supported &&
         (task.status == Status::Sending || task.status == Status::Receiving);
+    row.paused = task.paused;
+    row.rate_limit = int(task.bytes_per_second);
     row.progress = task.status == Status::Completed ? 1.f : task.file_size ? std::clamp(float(task.sent_bytes) / task.file_size, 0.f, 1.f) : 0.f;
     const auto detail = Tr("已传输 ", "Transferred ") + Size(task.sent_bytes) +
         (task.rate_bps ? "  ·  " + Size(task.rate_bps / 8) + "/s" : "");
@@ -620,6 +686,7 @@ bool FileBrowserWindow::Tick() {
       case Status::Cancelling: row.status = S(Tr("正在取消", "Cancelling")); break;
       case Status::Cancelled: row.status = S(Tr("已取消", "Cancelled")); break;
     }
+    if (row.can_control && task.paused) row.status = S(Tr("已暂停", "Paused"));
     rows.push_back(row);
   }
   const auto active = std::count_if(rows.begin(), rows.end(), [](const auto& task) { return task.active; });

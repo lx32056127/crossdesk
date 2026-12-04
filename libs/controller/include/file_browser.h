@@ -32,14 +32,21 @@ class FileBrowser {
   using Enqueue = std::function<bool(const std::string&, const std::string&, uint32_t)>;
   using Reserve = std::function<bool(const std::string&, uint32_t, const std::filesystem::path&)>;
   using Cancel = std::function<bool(const std::string&, uint32_t)>;
+  using Trash = std::function<bool(const std::filesystem::path&)>;
+  using Authorize = std::function<bool(const std::string&)>;
+  using TransferControl = std::function<bool(const std::string&, uint32_t, bool, uint64_t)>;
   struct Event { uint32_t id; Json result; };
-  FileBrowser(Send send, Enqueue enqueue, Reserve reserve, Cancel cancel = {});
+  FileBrowser(Send send, Enqueue enqueue, Reserve reserve, Cancel cancel = {},
+              Trash trash = {}, Authorize authorize = {}, TransferControl transfer_control = {});
   ~FileBrowser();
   uint32_t List(const std::string& peer, const std::string& path, bool local);
   void CancelList(const std::string& peer, uint32_t id);
   void Copy(const std::string& peer, const std::vector<std::string>& paths,
-            const std::string& destination, bool download);
+            const std::string& destination, bool download, const std::string& transfer_id = {});
   void CancelTransfer(const std::string& peer, uint32_t id);
+  void ControlTransfer(const std::string& peer, uint32_t id, bool paused, uint64_t bytes_per_second);
+  uint32_t Mutate(const std::string& peer, const std::string& operation,
+                  const std::string& path, const std::string& name, bool local);
   void Handle(const std::string& peer, Json message);
   void Disconnect(const std::string& peer);
   uint64_t Generation(const std::string& peer);
@@ -75,7 +82,7 @@ class FileBrowser {
     bool notify_peer = false;
     std::string transfer_id;
   };
-  void Post(const std::string& peer, std::function<void()> work);
+  bool Post(const std::string& peer, std::function<void()> work);
   void Run();
   void Request(const std::string& peer, Json message,
                std::function<void(const Json&)> complete);
@@ -85,6 +92,8 @@ class FileBrowser {
   void FinishList(const std::shared_ptr<Listing>& listing, Json result);
   void ReleaseList(const std::string& peer, const std::string& cursor);
   Json DirectoryPage(const std::string& peer, const Json& message);
+  Json MutateLocal(const Json& message);
+  void AddCapabilities(Json& listing) const;
   void Upload(const std::string& peer, const std::vector<std::string>& paths,
               const std::string& destination, bool notify_peer = false,
               const std::string& transfer_id = {});
@@ -92,11 +101,14 @@ class FileBrowser {
   bool Current(const std::string& peer, uint64_t generation);
   void Report(const std::string& peer, Json result, bool notify_peer,
               const std::string& transfer_id = {});
-  bool SendMessage(const std::string& peer, Json message);
+  bool SendPacket(const std::string& peer, Json message);
   Send send_;
   Enqueue enqueue_;
   Reserve reserve_;
   Cancel cancel_;
+  Trash trash_;
+  Authorize authorize_;
+  TransferControl transfer_control_;
   std::mutex mutex_;
   std::condition_variable wake_;
   bool stopping_ = false;

@@ -15,6 +15,7 @@ export struct BrowserTreeEntry {
 export struct BrowserTask {
     id: int, name: string, size: string, detail: string, status: string,
     progress: float, active: bool, failed: bool, can-cancel: bool, receiving: bool,
+    can-control: bool, paused: bool, rate-limit: int,
 }
 
 component BrowserButton inherits WorkbenchButton {
@@ -178,6 +179,8 @@ component BrowserPane inherits WorkbenchCard {
     in property <int> selected-count;
     in property <bool> destination;
     in property <bool> transfer-ready;
+    in property <bool> mutations;
+    in property <bool> trash-supported;
     in property <int> selection-revision;
     in property <int> drag-count;
     in property <bool> dragging;
@@ -200,6 +203,7 @@ component BrowserPane inherits WorkbenchCard {
     callback filter(string);
     callback toggle-hidden;
     callback sort(int);
+    callback begin-mutation(int);
     pure callback drag-data(string, int) -> data-transfer;
     callback drag-start(data-transfer, BrowserEntry);
     callback drag-move(length, length);
@@ -237,6 +241,25 @@ component BrowserPane inherits WorkbenchCard {
                 edited => { root.filter(self.text); }
                 accepted => { self.clear-focus(); }
             }
+        }
+        HorizontalLayout {
+            height: 26px; spacing: 6px;
+            BrowserButton {
+                text: root.chinese ? "新建文件夹" : "New folder"; height: 26px;
+                enabled: root.enabled && root.mutations && !root.busy && !root.dragging;
+                clicked => { root.begin-mutation(0); }
+            }
+            BrowserButton {
+                text: root.chinese ? "重命名" : "Rename"; height: 26px;
+                enabled: root.enabled && root.mutations && root.selected-count == 1 && !root.busy && !root.dragging;
+                clicked => { root.begin-mutation(1); }
+            }
+            BrowserButton {
+                text: root.chinese ? "移入回收站" : "Move to trash"; height: 26px;
+                enabled: root.enabled && root.mutations && root.trash-supported && root.selected-count == 1 && !root.busy && !root.dragging;
+                clicked => { root.begin-mutation(2); }
+            }
+            Rectangle { horizontal-stretch: 1; background: transparent; }
         }
         HorizontalLayout {
             height: 32px; spacing: 6px;
@@ -511,6 +534,16 @@ export component FileBrowserWindow inherits Window {
     in property <string> remote-error;
     in property <bool> local-busy;
     in property <bool> remote-busy;
+    in property <bool> local-mutations;
+    in property <bool> remote-mutations;
+    in property <bool> local-trash;
+    in property <bool> remote-trash;
+    in property <bool> mutation-pending;
+    in-out property <bool> edit-visible;
+    in property <bool> edit-needs-name;
+    in property <string> edit-title;
+    in property <string> edit-detail;
+    in-out property <string> edit-name;
     in property <bool> local-up;
     in property <bool> remote-up;
     in property <bool> local-all;
@@ -570,7 +603,10 @@ export component FileBrowserWindow inherits Window {
     callback sort(bool, int);
     callback transfer(bool);
     callback cancel-task(int);
+    callback control-task(int, bool, int);
     callback clear-finished;
+    callback begin-mutation(bool, int);
+    callback submit-mutation;
     pure callback drag-data(bool, string, int) -> data-transfer;
     callback drag-state(data-transfer, bool);
     callback can-drop(bool, data-transfer) -> bool;
@@ -605,7 +641,10 @@ export component FileBrowserWindow inherits Window {
         // from children whose dimensions adapt to the current window size.
         x: 0px; y: 0px; width: root.width; height: root.height;
         key-pressed(event) => {
-            if event.text == Key.Escape { root.cancel-drag(); return accept; }
+            if event.text == Key.Escape {
+                if root.edit-visible { root.edit-visible = false; } else { root.cancel-drag(); }
+                return accept;
+            }
             reject
         }
         focus-lost => { if root.drag-active { root.cancel-drag(); } }
@@ -633,6 +672,9 @@ export component FileBrowserWindow inherits Window {
                 local-pane := BrowserPane {
                     width: (parent.width - 12px) / 2;
                     horizontal-stretch: 1; chinese: root.chinese; heading: root.chinese ? "本机" : "Local"; subtitle: root.local-role;
+                    enabled: root.connected && !root.mutation-pending && !root.edit-visible;
+                    mutations: root.local-mutations; trash-supported: root.local-trash;
+                    begin-mutation(kind) => { root.begin-mutation(false, kind); }
                     path <=> root.local-path; status: root.local-status; error: root.local-error; busy: root.local-busy;
                     open-directory-text: root.open-directory-text;
                     open-directory(path) => { root.open-directory(false, path); }
@@ -656,7 +698,10 @@ export component FileBrowserWindow inherits Window {
                 }
                 remote-pane := BrowserPane {
                     width: (parent.width - 12px) / 2;
-                    horizontal-stretch: 1; chinese: root.chinese; heading: root.chinese ? "远端" : "Remote"; subtitle: root.remote-role; enabled: root.connected;
+                    horizontal-stretch: 1; chinese: root.chinese; heading: root.chinese ? "远端" : "Remote"; subtitle: root.remote-role;
+                    enabled: root.connected && !root.mutation-pending && !root.edit-visible;
+                    mutations: root.remote-mutations; trash-supported: root.remote-trash;
+                    begin-mutation(kind) => { root.begin-mutation(true, kind); }
                     path <=> root.remote-path; status: root.remote-status; error: root.remote-error; busy: root.remote-busy;
                     open-directory-text: root.open-directory-text;
                     open-directory(path) => { root.open-directory(true, path); }
@@ -786,6 +831,17 @@ export component FileBrowserWindow inherits Window {
                                         }
                                         Rectangle { width: root.width < 820px ? 80px : 110px; Rectangle { x: 0px; y: (parent.height - 4px) / 2; width: parent.width; height: 4px; background: WorkbenchStyle.separator; border-radius: 2px; Rectangle { x: 0px; y: 0px; width: parent.width * task.progress; height: 4px; border-radius: 2px; background: task.failed ? UiSurface.error : WorkbenchStyle.accent; } } }
                                         Text { width: root.width < 820px ? 92px : 110px; text: task.status; color: task.failed ? UiSurface.error : WorkbenchStyle.muted; font-size: ImGuiFontStyle.body; vertical-alignment: center; horizontal-alignment: right; }
+                                        if task.can-control: BrowserButton {
+                                            width: 54px; height: 26px; quiet: true;
+                                            text: task.paused ? (root.chinese ? "恢复" : "Resume") : (root.chinese ? "暂停" : "Pause");
+                                            clicked => { root.control-task(task.id, !task.paused, task.rate-limit); }
+                                        }
+                                        if task.can-control: BrowserButton {
+                                            width: 76px; height: 26px; quiet: true;
+                                            text: task.rate-limit == 0 ? (root.chinese ? "不限速" : "No limit") : "\{task.rate-limit / 1048576} MiB/s";
+                                            clicked => { root.control-task(task.id, task.paused,
+                                                task.rate-limit == 0 ? 1048576 : task.rate-limit == 1048576 ? 5242880 : task.rate-limit == 5242880 ? 10485760 : 0); }
+                                        }
                                         Rectangle { width: 56px; if task.can-cancel: BrowserButton { y: (parent.height - self.height) / 2; width: 56px; height: 26px; text: root.chinese ? "取消" : "Cancel"; text-size: ImGuiFontStyle.body; quiet: true; clicked => { root.cancel-task(task.id); } } }
                                     }
                                 }
@@ -794,6 +850,46 @@ export component FileBrowserWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+    if root.edit-visible: Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height; z: 110;
+        background: #0005;
+        TouchArea { }
+        edit-focus := FocusScope {
+            width: parent.width; height: parent.height;
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.edit-visible = false; return accept; }
+                reject
+            }
+            Timer {
+                interval: 1ms; running: true;
+                triggered => { self.running = false; edit-focus.focus(); }
+            }
+        WorkbenchCard {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: min(460px, parent.width - 40px); height: root.edit-needs-name ? 216px : 180px;
+            VerticalLayout {
+                padding: 18px; spacing: 12px;
+                Text { text: root.edit-title; font-size: ImGuiFontStyle.prominent; font-weight: 600; color: WorkbenchStyle.text; }
+                Text { text: root.edit-detail; wrap: word-wrap; overflow: elide; color: WorkbenchStyle.muted; }
+                if root.edit-needs-name: RoundedLineEdit {
+                    text <=> root.edit-name; height: 32px;
+                    placeholder-text: root.chinese ? "输入名称" : "Enter a name";
+                    accepted => { if root.connected && !root.mutation-pending && root.edit-name != "" { root.submit-mutation(); } }
+                }
+                HorizontalLayout {
+                    height: 32px; spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    BrowserButton { text: root.chinese ? "取消" : "Cancel"; clicked => { root.edit-visible = false; } }
+                    BrowserButton {
+                        text: root.chinese ? "确认" : "Confirm";
+                        enabled: root.connected && !root.mutation-pending && (!root.edit-needs-name || root.edit-name != "");
+                        clicked => { root.submit-mutation(); }
+                    }
+                }
+            }
+        }
         }
     }
     // Visual only: pointer capture and drop validation stay with the source row.

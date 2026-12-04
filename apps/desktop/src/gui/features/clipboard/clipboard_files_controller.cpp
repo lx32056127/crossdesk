@@ -100,12 +100,30 @@ void ClipboardController::SetFileSupport(const std::string& remote, PeerEventHan
             }
             if (previous) if (const auto old = previous->session.lock())
               old->transfer->CancelReceive(previous->token);
-          }, ClipboardFileTransfer::Progress{},
-          [this, weak, token = uint32_t{}, id = uint64_t{}]
+          }, [this, remote, weak](uint32_t id, const std::string& name, uint64_t total,
+                                  uint64_t bytes, file_transfer::Status status) {
+            if (status == file_transfer::Status::Idle) return;
+            using Status = gui_detail::FileTransferState::FileTransferStatus;
+            const bool active = status == file_transfer::Status::Sending;
+            const auto state = active ? Status::Sending : status == file_transfer::Status::Completed
+                ? Status::Completed : status == file_transfer::Status::Cancelled ? Status::Cancelled : Status::Failed;
+            owner_.transfers_.ClipboardProgress(remote, id, name, total, bytes, false, state);
+            {
+              std::lock_guard lock(file_progress_mutex_);
+              if (active) file_senders_[id] = weak;
+              else file_senders_.erase(id);
+            }
+            WakeProgress(!active);
+          },
+          [this, remote, weak, token = uint32_t{}, id = uint64_t{}]
               (const ClipboardFileTransfer::ReceiveProgress& progress) mutable {
             if (token != progress.token) {
-              token = progress.token; id = ++next_file_progress_id_;
+              token = progress.token; id = file_transfer::Session::NextFileId();
             }
+            using Status = gui_detail::FileTransferState::FileTransferStatus;
+            const bool active = progress.status == file_transfer::ReceiveStatus::Receiving;
+            const auto state = active ? Status::Receiving : progress.status == file_transfer::ReceiveStatus::Completed
+                ? Status::Completed : progress.status == file_transfer::ReceiveStatus::Cancelled ? Status::Cancelled : Status::Failed;
             owner_.transfers_.ClipboardProgress(remote, static_cast<uint32_t>(id), progress.name,
                 progress.total, progress.received, true, state);
             WakeProgress(!active);
@@ -207,7 +225,7 @@ void ClipboardController::ApplyPendingFiles() {
       std::lock_guard lock(file_progress_mutex_);
       const auto now = std::chrono::steady_clock::now();
       FileReceiveProgress notice;
-      notice.id = ++next_file_progress_id_;
+      notice.id = file_transfer::Session::NextFileId();
       notice.transfer.token = pending->token;
       notice.transfer.status = file_transfer::ReceiveStatus::Failed;
       notice.started = notice.updated = now;
@@ -278,9 +296,10 @@ void ClipboardController::CancelFileReceive(uint64_t id) {
   uint32_t token = 0;
   {
     std::lock_guard lock(file_progress_mutex_);
-    if (!file_progress_ || file_progress_->id != id ||
-        file_progress_->transfer.status != file_transfer::ReceiveStatus::Receiving) return;
-    session = file_progress_session_.lock(); token = file_progress_->transfer.token;
+    const auto found = file_receivers_.find(static_cast<uint32_t>(id));
+    if (found == file_receivers_.end()) return;
+    session = found->second.first.lock();
+    token = found->second.second;
   }
   if (session) session->transfer->CancelReceive(token);
 }

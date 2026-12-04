@@ -33,7 +33,7 @@ final class SessionDocuments {
                 }
                 name=safeName(name);
                 Files.createDirectories(directory.toPath());
-                staged=File.createTempFile("sending-",".part",directory);
+                staged=Files.createTempDirectory(directory.toPath(),"sending-").resolve(name).toFile();
                 try(InputStream input=context.getContentResolver().openInputStream(uri);OutputStream output=new FileOutputStream(staged)){
                     if(input==null)throw new IOException("No input");
                     copy(input,output);

@@ -8,6 +8,7 @@
 #define _FILE_TRANSFER_CORE_H_
 
 #include <file_transfer_format.h>
+#include <file_transfer_flow.h>
 #include <stream_names.h>
 #include <algorithm>
 #include <array>
@@ -31,6 +32,7 @@ struct Options {
   bool remove_source = false;
   bool receive_subdirectory = false;
   size_t max_incoming = 0;
+  bool flow_control = false;
 };
 
 enum class Status { Idle, Sending, Completed, Failed, Cancelled };
@@ -38,6 +40,8 @@ struct SendState {
   uint32_t id = 0;
   uint64_t total = 0, acknowledged = 0;
   Status status = Status::Idle;
+  bool paused = false;
+  uint64_t bytes_per_second = 0;
 };
 
 enum class ReceiveStatus { Receiving, Completed, Failed, Cancelled };
@@ -46,6 +50,9 @@ struct ReceiveState {
   std::string name;
   uint64_t total = 0, received = 0;
   ReceiveStatus status = ReceiveStatus::Receiving;
+  bool paused = false;
+  uint64_t bytes_per_second = 0;
+  std::string path;  // Published path only; incomplete staging files stay private.
 };
 
 class Session {
@@ -102,10 +109,21 @@ class Session {
     return true;
   }
 
+  bool SetFlow(bool paused, uint64_t bytes_per_second, Clock::time_point now = Clock::now()) {
+    std::lock_guard lock(mutex_);
+    if (!outgoing_ || !options_.flow_control || bytes_per_second > kMaximumFileRate ||
+        (bytes_per_second && bytes_per_second < 16384)) return false;
+    auto& file = *outgoing_;
+    state_.paused = paused; state_.bytes_per_second = bytes_per_second;
+    file.credit = 0; file.credit_at = now; file.flow_dirty = true;
+    return true;
+  }
+
   // At most one chunk per pump; bound queued but unacknowledged bytes to 1 MiB.
   bool Pump(Clock::time_point now = Clock::now()) {
     std::vector<FileTransferAck> expired;
     std::vector<char> chunk;
+    std::optional<std::array<char, 35>> flow;
     uint32_t id = 0;
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -123,28 +141,47 @@ class Session {
       }
       if (outgoing_) {
         auto& file = *outgoing_;
+        if (options_.flow_control && file.acked && (file.flow_dirty || now >= file.flow_at)) {
+          flow = EncodeFlow({file.id, file.total, ++file.flow_sequence, state_.bytes_per_second, state_.paused});
+          file.flow_dirty = false; file.flow_at = now + std::chrono::seconds(5);
+        }
         if (now - file.updated >= timeout_) FinishSend(false);
-        else if (!file.last && file.sent - file.acked < 1024 * 1024) {
+        else if (!file.last && (!state_.paused || !file.sent) && file.sent - file.acked < 1024 * 1024) {
           std::array<char, kFileChunkSize> payload{};
-          const auto size = static_cast<uint32_t>((std::min<uint64_t>)(payload.size(), file.total - file.sent));
-          if (size) file.input.read(payload.data(), size);
-          if (size && file.input.gcount() != size) FinishSend(false);
-          else {
-            const bool first = file.sent == 0;
-            const bool last = file.sent + size == file.total;
-            chunk = EncodeFileChunk(file.id, file.sent, file.total, payload.data(), size,
-                                    first ? &file.name : nullptr, first, last);
-            if (chunk.empty()) FinishSend(false);
+          uint64_t budget = payload.size();
+          if (state_.bytes_per_second) {
+            const double elapsed = (std::max)(0.0, std::chrono::duration<double>(now - file.credit_at).count());
+            file.credit = (std::min)(double(kFileChunkSize), file.credit + elapsed * state_.bytes_per_second);
+            file.credit_at = now; budget = uint64_t(file.credit);
+          }
+          const auto size = static_cast<uint32_t>((std::min<uint64_t>)(budget, file.total - file.sent));
+          if (!size && file.total) {
+            // A rate-limited file waits without filling the transport queue.
+          } else {
+            if (size) file.input.read(payload.data(), size);
+            if (size && file.input.gcount() != size) FinishSend(false);
             else {
-              id = file.id;
-              // Reserve before calling transport: an ACK can arrive before Send returns.
-              file.sent += size; file.last = last;
+              const bool first = file.sent == 0;
+              const bool last = file.sent + size == file.total;
+              chunk = EncodeFileChunk(file.id, file.sent, file.total, payload.data(), size,
+                                      first ? &file.name : nullptr, first, last);
+              if (chunk.empty()) FinishSend(false);
+              else {
+                id = file.id;
+                // Reserve before calling transport: an ACK can arrive before Send returns.
+                file.sent += size; file.last = last;
+                if (state_.bytes_per_second) file.credit -= size;
+              }
             }
           }
         }
       }
     }
     for (const auto& ack : expired) SendAck(ack);
+    if (flow && send_(kFileStream, flow->data(), flow->size()) != 0) {
+      std::lock_guard lock(mutex_);
+      if (outgoing_) FinishSend(false);
+    }
     if (!chunk.empty() && send_(kFileStream, chunk.data(), chunk.size()) != 0) {
       std::lock_guard<std::mutex> lock(mutex_);
       if (outgoing_ && outgoing_->id == id) FinishSend(false);
@@ -167,6 +204,7 @@ class Session {
       }
       return;
     }
+    if (options_.flow_control && ack.acked_offset == file.acked) file.updated = now;
     if (ack.acked_offset <= file.acked) return;
     file.acked = ack.acked_offset; file.updated = now;
     state_.acknowledged = file.acked;
@@ -174,6 +212,23 @@ class Session {
   }
 
   bool Receive(const char* data, size_t size, Clock::time_point now = Clock::now()) {
+    if (IsFlow(data, size)) {
+      FlowState flow;
+      if (!DecodeFlow(data, size, &flow)) return false;
+      FileTransferAck ack{};
+      {
+        std::lock_guard lock(mutex_);
+        const auto found = incoming_.find(flow.id);
+        if (closed_ || found == incoming_.end() || found->second.total != flow.total) return false;
+        auto& file = found->second;
+        if (flow.sequence <= file.flow_sequence) return true;
+        file.flow_sequence = flow.sequence; file.paused = flow.paused; file.bytes_per_second = flow.bytes_per_second;
+        file.updated = now;
+        NotifyReceive(flow.id, file, ReceiveStatus::Receiving);
+        ack = {kFileAckMagic, flow.id, file.received, file.total, 0};
+      }
+      SendAck(ack); return true;
+    }
     FileChunkView chunk;
     if (!DecodeFileChunk(data, size, &chunk)) return false;
     FileTransferAck ack;
@@ -234,6 +289,10 @@ class Session {
     bool last = false;
     int percent = -1;
     Clock::time_point updated;
+    Clock::time_point credit_at{}, flow_at{};
+    double credit = 0;
+    uint64_t flow_sequence = 0;
+    bool flow_dirty = true;
   };
   struct Incoming {
     std::string name;
@@ -244,10 +303,18 @@ class Session {
     std::map<uint64_t, uint64_t> ranges;
     int percent = -1;
     Clock::time_point updated;
+    uint64_t flow_sequence = 0, bytes_per_second = 0;
+    bool paused = false;
   };
   void NotifyReceive(uint32_t id, const Incoming& file, ReceiveStatus status) {
-    if (receive_progress_)
-      receive_progress_({id, file.name, file.total, file.received, status});
+    if (receive_progress_) {
+      std::string path;
+      if (status == ReceiveStatus::Completed) {
+        const auto value = file.path.u8string(); path.assign(value.begin(), value.end());
+      }
+      receive_progress_({id, file.name, file.total, file.received, status, file.paused, file.bytes_per_second,
+                         std::move(path)});
+    }
   }
   FileTransferAck ReceiveLocked(const FileChunkView& chunk, size_t size, Clock::time_point now) {
     const auto& h = chunk.header;
@@ -452,7 +519,7 @@ class Session {
   void FinishSend(bool success, bool cancelled = false) {
     state_.status = success ? Status::Completed
         : cancelled ? Status::Cancelled : Status::Failed;
-    Notify(outgoing_->name, success ? 1 : -1, true, "");
+    const auto name = outgoing_->name;
     RemoveSource();
   }
   void Clear() {

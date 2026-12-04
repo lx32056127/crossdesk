@@ -1477,6 +1477,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
     const size_t y_size = static_cast<size_t>(source_width) * source_height;
     const size_t required_size = y_size + y_size / 2U;
     bool should_upload = true;
+    bool rgb_uploaded = false;
     bool hdr_uploaded = false;
 #if defined(_WIN32)
     GLuint d3d_texture = 0;
@@ -1695,12 +1696,13 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
 #endif
       }
     }
-    bool updated = should_upload && upload_succeeded;
+    bool updated = (should_upload && upload_succeeded) || rgb_uploaded || hdr_uploaded;
 #if defined(_WIN32)
     updated |= d3d_texture != 0;
     if (updated) impl_->displayed_d3d_texture = d3d_texture;
 #endif
     if (updated) {
+      impl_->displayed_cpu_rgb = rgb_uploaded;
       impl_->displayed_hdr = hdr_uploaded;
       impl_->texture_width = source_width;
       impl_->texture_height = source_height;

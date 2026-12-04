@@ -74,6 +74,52 @@ final class NativeSession implements AutoCloseable {
     private Surface surface;
     private volatile AudioPlayer audio;
     private final SessionDocuments documents;
+    private final RemoteFiles remoteFiles = new RemoteFiles();
+    RemoteFiles files() { return remoteFiles; }
+    void filesVisible(boolean value) { filesVisible = value; ++filesUiGeneration; }
+    void fileOperation(JSONObject request, long epoch, java.util.function.LongConsumer done) {
+        long generation = filesUiGeneration, requestedAt = android.os.SystemClock.elapsedRealtime();
+        byte[] bytes = request.toString().getBytes(StandardCharsets.UTF_8);
+        execute(() -> {
+            long result = connected && handle != 0 && filesVisible && generation == filesUiGeneration &&
+                epoch == remoteFiles.epoch && android.os.SystemClock.elapsedRealtime() - requestedAt <= 5000
+                ? nFileBrowserOperation(handle, epoch, bytes) : 0;
+            ui(() -> {
+                if (!filesVisible || generation != filesUiGeneration || epoch != remoteFiles.epoch) return;
+                done.accept(result);
+                if (result == 0) listener.controlFeedback(L10n.tr("操作不可用或权限已变化，请刷新后重试"));
+            });
+        });
+    }
+    void browseFiles(String path) {
+        if (!remoteFiles.ready || !filesVisible) return;
+        remoteFiles.loading = true; remoteFiles.error = "";
+        remoteFiles.listingId = 0; ++remoteFiles.viewRevision;
+        final long navigation = ++fileNavigation;
+        try {
+            fileOperation(new JSONObject().put("op", "list").put("path", path), remoteFiles.epoch, id -> {
+                if (navigation != fileNavigation) return;
+                remoteFiles.listingId = id; if (id == 0) remoteFiles.loading = false;
+                listener.filesChanged();
+            });
+        } catch (org.json.JSONException impossible) { throw new IllegalStateException(impossible); }
+        ui(() -> listener.filesChanged());
+    }
+    private void refreshFiles() {
+        byte[] bytes = nFileBrowserTick(handle, remoteFiles.revision);
+        if (bytes == null) return;
+        try {
+            JSONObject state = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+            ui(() -> {
+                remoteFiles.apply(state, android.os.SystemClock.elapsedRealtime());
+                if (remoteFiles.uploadFailed) { sendingFile = false; remoteFiles.uploadFailed = false; }
+                if (remoteFiles.refreshNeeded && filesVisible && !remoteFiles.loading) {
+                    remoteFiles.refreshNeeded = false; browseFiles(remoteFiles.path);
+                }
+                listener.filesChanged();
+            });
+        } catch (org.json.JSONException ignored) { }
+    }
     private boolean sendingFile;
     private volatile boolean clipboardSendEnabled = true, clipboardReceiveEnabled = true;
     private String clipboardPreferenceKey() { return "clipboard:" + scope + ":" + remote; }
@@ -491,12 +537,15 @@ final class NativeSession implements AutoCloseable {
         ui(()->listener.controlFeedback(sent?L10n.tr("已发送 Ctrl+Alt+Del"):L10n.tr("指令发送失败，请重试")));
     });}
     void sendFile(android.net.Uri uri){
-        if(closed)return;
+        sendFile(uri, "", remoteFiles.epoch);
+    }
+    void sendFile(android.net.Uri uri, String destination, long epoch){
+        if(closed || !connected || epoch != remoteFiles.epoch || !remoteFiles.ready)return;
         if(sendingFile){listener.controlFeedback(L10n.tr("请等待当前文件发送完成"));return;}
         sendingFile=true;listener.fileTransfer(L10n.tr("正在读取所选文件…"),0,true,null);
         documents.prepare(uri,new SessionDocuments.Prepared(){
-            public void ready(File file,String name){execute(()->{
-                if(!connected||!nSendFile(handle,file.getAbsolutePath(),name.getBytes(StandardCharsets.UTF_8))){
+            public void ready(File file,String name){RTC.execute(()->{
+                if(closed||!connected||epoch!=remoteFiles.epoch||!nSendFile(handle,file.getAbsolutePath(),name.getBytes(StandardCharsets.UTF_8),destination.getBytes(StandardCharsets.UTF_8),epoch)){
                     file.delete();ui(()->{sendingFile=false;listener.fileTransfer(name,-1,true,null);});
                 }
             });}
@@ -555,8 +604,10 @@ final class NativeSession implements AutoCloseable {
     private static native boolean nSecureAttention(long handle);
     private static native boolean nPrivacy(long handle,int flag,boolean blockLocalInput);
     private static native void nFileDirectory(long handle,String directory);
-    private static native boolean nSendFile(long handle,String path,byte[] name);
+    private static native boolean nSendFile(long handle,String path,byte[] name,byte[] destination,long epoch);
     private static native boolean nPumpFiles(long handle);
+    private static native byte[] nFileBrowserTick(long handle, long revision);
+    private static native long nFileBrowserOperation(long handle, long epoch, byte[] request);
     private static native void nSurface(long handle, Surface surface);
     private static native void nVerifySignaling(long handle);
     private static native void nDestroy(long handle);

@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "filesystem_utf8.h"
+#include "file_trash.h"
 #include "rd_log.h"
 #include "runtime/gui_runtime.h"
 
@@ -30,6 +31,9 @@ FileTransferManager::FileTransferManager(GuiRuntime& owner)
           for (const auto& info : BrowserTransfers(remote))
             if (!info.receiving && info.file_id == id) return CancelSend(id);
           return false;
+        }, MoveFileToTrash, [this](const auto& remote) { return BrowserConnected(remote); },
+        [this](const auto& remote, uint32_t id, bool paused, uint64_t rate) {
+          return ControlSend(remote, id, paused, rate);
         }) {}
 FileTransferManager::~FileTransferManager() { Shutdown(); }
 
@@ -119,6 +123,8 @@ void FileTransferManager::ProcessQueue(std::shared_ptr<RemoteSession> props) {
       events = owner_.ControllerEvents(file.remote_id);
       peer = events ? events->DirectPeer() : nullptr;
     }
+    file_transfer::Options options;
+    options.flow_control = BrowserFlowSupported(file.remote_id);
     auto session = std::make_shared<file_transfer::Session>(
         [this, peer, events, file, props](const char*, const char* data, size_t size) {
           if (!peer || !events || (props && props->closing_) ||
@@ -129,7 +135,7 @@ void FileTransferManager::ProcessQueue(std::shared_ptr<RemoteSession> props) {
           return PeerSendReliableDataFrameToPeer(
               peer, data, size, file.file_label.c_str(),
               wire_id.data(), wire_id.size());
-        }, file_transfer::Session::Progress{});
+        }, file_transfer::Session::Progress{}, options);
     state.file_sent_bytes_ = 0; state.file_total_bytes_ = 0; state.file_send_rate_bps_ = 0;
     state.current_file_id_ = id;
     const auto started_at = std::chrono::steady_clock::now();
@@ -146,6 +152,7 @@ void FileTransferManager::ProcessQueue(std::shared_ptr<RemoteSession> props) {
         if (info.file_id == id) {
           cancelled = info.status == FileTransferState::FileTransferStatus::Cancelled;
           if (!cancelled) info.status = FileTransferState::FileTransferStatus::Sending;
+          info.flow_supported = options.flow_control;
           info.file_id = id; info.sent_bytes = 0;
           break;
         }
@@ -166,6 +173,8 @@ void FileTransferManager::ProcessQueue(std::shared_ptr<RemoteSession> props) {
       }
     }
     uint64_t previous = UINT64_MAX;
+    bool previous_paused = false;
+    uint64_t previous_limit = 0;
     auto progress = file_transfer::SendState{id, 0, 0,
         cancelled ? file_transfer::Status::Cancelled : file_transfer::Status::Failed};
     if (cancelled && peer && events && (!props || !props->closing_) &&
@@ -195,10 +204,12 @@ void FileTransferManager::ProcessQueue(std::shared_ptr<RemoteSession> props) {
         progress = session->Snapshot();
         const auto now = std::chrono::steady_clock::now();
         const bool rate_due = now >= next_rate_update;
-        if (progress.acknowledged != previous || rate_due ||
+        if (progress.acknowledged != previous || progress.paused != previous_paused ||
+            progress.bytes_per_second != previous_limit || rate_due ||
             progress.status != file_transfer::Status::Sending) {
           UpdateProgress(state, progress, now);
           previous = progress.acknowledged;
+          previous_paused = progress.paused; previous_limit = progress.bytes_per_second;
           if (rate_due) next_rate_update = now + std::chrono::seconds(1);
         }
         if (progress.status != file_transfer::Status::Sending) break;
@@ -263,6 +274,7 @@ void FileTransferManager::UpdateProgress(FileTransferState& state,
   std::lock_guard lock(state.file_transfer_list_mutex_);
   for (auto& info : state.file_transfer_list_) if (info.file_id == progress.id) {
     info.sent_bytes = progress.acknowledged; info.file_size = progress.total; info.rate_bps = rate;
+    info.paused = progress.paused; info.bytes_per_second = progress.bytes_per_second;
     break;
   }
 }
@@ -290,6 +302,39 @@ bool FileTransferManager::CancelSend(uint32_t file_id) {
   }
   if (cancelled) wake_.notify_all();
   return cancelled;
+}
+
+void FileTransferManager::ClipboardProgress(const std::string& remote, uint32_t id,
+    const std::string& name, uint64_t total, uint64_t bytes, bool receiving,
+    FileTransferState::FileTransferStatus status) {
+  using Status = FileTransferState::FileTransferStatus;
+  const bool active = status == Status::Sending || status == Status::Receiving;
+  auto& state = receiving ? received_state_ : global_state_;
+  auto& samples = receiving ? clipboard_receive_samples_ : clipboard_send_samples_;
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard lock(state.file_transfer_list_mutex_);
+  auto found = std::find_if(state.file_transfer_list_.begin(), state.file_transfer_list_.end(),
+                          [id](const auto& info) { return info.file_id == id; });
+  if (found == state.file_transfer_list_.end()) {
+    if (!active) return;
+    FileTransferState::FileTransferInfo info;
+    info.file_id = id; info.remote_id = remote; info.receiving = receiving; info.clipboard = true;
+    state.file_transfer_list_.push_back(std::move(info));
+    found = std::prev(state.file_transfer_list_.end());
+    samples.emplace(id, ReceiveRateSample{now, 0});
+  }
+  found->file_name = name; found->file_size = total; found->sent_bytes = bytes; found->status = status;
+  if (!active) { found->rate_bps = 0; samples.erase(id); }
+  else {
+    auto& sample = samples[id];
+    const double seconds = std::chrono::duration<double>(now - sample.updated).count();
+    if (seconds >= 0.5) {
+      const auto delta = bytes >= sample.bytes ? bytes - sample.bytes : 0;
+      found->rate_bps = static_cast<uint32_t>((std::min)(delta * 8.0 / seconds,
+          static_cast<double>((std::numeric_limits<uint32_t>::max)())));
+      sample = {now, bytes};
+    }
+  }
 }
 
 void FileTransferManager::HandleAck(const char* data, size_t size,
@@ -332,6 +377,7 @@ void FileTransferManager::UpdateReceiveProgress(
   info.file_name = progress.name;
   info.file_size = progress.total;
   info.sent_bytes = progress.received;
+  info.paused = progress.paused; info.bytes_per_second = progress.bytes_per_second;
   switch (progress.status) {
     case file_transfer::ReceiveStatus::Receiving: info.status = Status::Receiving; break;
     case file_transfer::ReceiveStatus::Completed: info.status = Status::Completed; break;
@@ -418,6 +464,7 @@ void FileTransferManager::Cancel(PeerEventHandler* handler, const std::string& r
         browser_.Disconnect(it->first);
         browser_opened_.erase(it->first);
         browser_supported_.erase(it->first);
+        browser_flow_supported_.erase(it->first);
         it = browser_peers_.erase(it);
       } else ++it;
     }
@@ -447,18 +494,20 @@ void FileTransferManager::Poll() {
   }
   for (const auto& receiver : receivers) receiver->Poll();
   const auto now = std::chrono::steady_clock::now();
-  std::lock_guard lock(received_state_.file_transfer_list_mutex_);
-  for (auto& info : received_state_.file_transfer_list_) {
-    const auto sample = receive_rate_samples_.find(info.file_id);
-    if (sample == receive_rate_samples_.end()) continue;
-    const auto elapsed = now - sample->second.updated;
-    if (elapsed < std::chrono::seconds(1)) continue;
-    const double seconds = std::chrono::duration<double>(elapsed).count();
-    const auto bytes = info.sent_bytes >= sample->second.bytes
-        ? info.sent_bytes - sample->second.bytes : 0;
-    info.rate_bps = static_cast<uint32_t>((std::min)(bytes * 8.0 / seconds,
-        static_cast<double>((std::numeric_limits<uint32_t>::max)())));
-    sample->second = {now, info.sent_bytes};
+  const auto sample_rates = [now](auto& state, auto& samples) {
+    for (auto& info : state.file_transfer_list_) {
+      const auto sample = samples.find(info.file_id);
+      if (sample == samples.end()) continue;
+      const auto elapsed = now - sample->second.updated;
+      if (elapsed < std::chrono::seconds(1)) continue;
+      const double seconds = std::chrono::duration<double>(elapsed).count();
+      const auto bytes = info.sent_bytes >= sample->second.bytes
+          ? info.sent_bytes - sample->second.bytes : 0;
+      info.rate_bps = static_cast<uint32_t>((std::min)(bytes * 8.0 / seconds,
+          static_cast<double>((std::numeric_limits<uint32_t>::max)())));
+      sample->second = {now, info.sent_bytes};
+    }
+  };
   {
     std::lock_guard lock(received_state_.file_transfer_list_mutex_);
     sample_rates(received_state_, receive_rate_samples_);
@@ -480,6 +529,7 @@ void FileTransferManager::SetBrowserSupport(PeerEventHandler* handler,
       previous != browser_peers_.end() && previous->second != events) {
     browser_.Disconnect(remote);
     browser_opened_.erase(remote);
+    browser_flow_supported_.erase(remote);
   }
   browser_peers_[remote] = events;
   if (supported) browser_supported_.insert(remote);
@@ -503,6 +553,7 @@ bool FileTransferManager::OpenBrowser(const std::string& remote) {
     browser_.Disconnect(remote);
     browser_opened_.erase(remote);
     browser_supported_.erase(remote);
+    browser_flow_supported_.erase(remote);
   }
   browser_peers_[remote] = events;
   // Opening the legacy file picker authorizes a send, not disk browsing.
@@ -518,6 +569,35 @@ void FileTransferManager::CancelBrowserTransfer(const std::string& remote, uint3
     else CancelSend(file_id);
     return;
   }
+}
+
+bool FileTransferManager::BrowserFlowSupported(const std::string& remote) {
+  std::lock_guard lock(browser_mutex_);
+  return browser_flow_supported_.count(remote) != 0;
+}
+bool FileTransferManager::ControlSend(const std::string& remote, uint32_t id, bool paused, uint64_t rate) {
+  if (!BrowserConnected(remote)) return false;
+  std::shared_ptr<file_transfer::Session> session;
+  {
+    std::lock_guard lock(sessions_mutex_);
+    const auto found = senders_.find(id);
+    if (found == senders_.end() || found->second.remote != remote || !found->second.handler->DataAllowed()) return false;
+    session = found->second.session;
+  }
+  const bool changed = session->SetFlow(paused, rate);
+  if (changed) wake_.notify_all();
+  return changed;
+}
+bool FileTransferManager::ControlBrowserTransfer(const std::string& remote, uint32_t id, bool paused, uint64_t rate) {
+  if (!BrowserConnected(remote) || !BrowserFlowSupported(remote)) return false;
+  for (const auto& info : BrowserTransfers(remote)) {
+    if (info.file_id != id || info.clipboard) continue;
+    using Status = FileTransferState::FileTransferStatus;
+    if (info.status != Status::Sending && info.status != Status::Receiving) return false;
+    if (info.receiving) { browser_.ControlTransfer(remote, info.wire_file_id, paused, rate); return true; }
+    return ControlSend(remote, id, paused, rate);
+  }
+  return false;
 }
 
 bool FileTransferManager::BrowserConnected(const std::string& remote) {
@@ -561,6 +641,12 @@ bool FileTransferManager::HandleBrowser(const char* data, size_t size,
   bool opened;
   {
     std::lock_guard lock(browser_mutex_);
+    if (const auto previous = browser_peers_.find(remote);
+        previous != browser_peers_.end() && previous->second != events) {
+      browser_.Disconnect(remote);
+      browser_opened_.erase(remote);
+      browser_flow_supported_.erase(remote);
+    }
     browser_peers_[remote] = events;
     if (message.value("op", FileBrowser::Json{}) == "presentation") {
       // Older browser builds synchronized window visibility. Ignore that
@@ -578,6 +664,10 @@ bool FileTransferManager::HandleBrowser(const char* data, size_t size,
          {"version", 1}, {"ok", false}, {"error", "browser_not_open"}});
     return true;
   }
+  if (message.value("transfer_control_version", FileBrowser::Json{}) == 1) {
+    std::lock_guard lock(browser_mutex_);
+    browser_flow_supported_.insert(remote);
+  }
   browser_.Handle(remote, std::move(message));
   return true;
 }
@@ -585,6 +675,9 @@ bool FileTransferManager::HandleBrowser(const char* data, size_t size,
 std::vector<FileTransferManager::FileTransferState::FileTransferInfo>
 FileTransferManager::BrowserTransfers(const std::string& remote) {
   std::vector<FileTransferState::FileTransferInfo> result;
+  // Snapshot capability before taking a transfer-state lock. The listing can
+  // negotiate flow control after a reception has already begun.
+  const bool flow_supported = BrowserFlowSupported(remote);
   const auto collect = [&](auto& state) {
     std::lock_guard lock(state.file_transfer_list_mutex_);
     for (const auto& info : state.file_transfer_list_)

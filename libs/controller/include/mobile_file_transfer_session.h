@@ -15,8 +15,8 @@ namespace crossdesk::mobile_controller {
 // their existing per-transfer directories. The transfer engine is shared with PC.
 class FileTransferSession : public file_transfer::Session {
  public:
-  FileTransferSession(Send send, Progress progress)
-      : Session(std::move(send), std::move(progress), {true, true, 4}) {}
+  FileTransferSession(Send send, Progress progress, ReceiveProgress receive_progress = {}, bool flow_control = false)
+      : Session(std::move(send), std::move(progress), {true, true, 4, flow_control}, std::move(receive_progress)) {}
 };
 
 }  // namespace crossdesk::mobile_controller

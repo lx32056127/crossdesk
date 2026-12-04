@@ -38,11 +38,13 @@ class ClipboardFileTransfer {
   ClipboardFileTransfer(Send send, Begin begin, Offer offer, Progress progress = {},
                         OnReceiveProgress receive_progress = {});
   ~ClipboardFileTransfer();
-  void Copy(std::vector<std::string> paths);
+  void Copy(std::vector<std::string> paths, bool tree = false, bool paged = false);
   void Receive(const char* data, size_t size);
   void Paste(uint32_t token);
   void CancelReceive(uint32_t token);
+  void CancelSend(uint32_t id);
   bool Current(uint32_t token) const { return current_receive_token_.load() == token; }
+  uint32_t CurrentReceiveToken() const { return current_receive_token_.load(); }
   void Stop();
 
  private:
@@ -51,9 +53,13 @@ class ClipboardFileTransfer {
     std::string path, name;
     uint64_t size;
     file_transfer::Status status = file_transfer::Status::Idle;
+    uint64_t acknowledged = 0;
   };
   void Run();
-  void StartCopy(const std::vector<std::string>& paths);
+  void StartCopy(const std::vector<std::string>& paths, bool tree, bool paged);
+  bool BeginOffer(uint32_t token);
+  void ApplyOffer(uint32_t token, const char* data, size_t size, bool tree, bool paged, uint64_t revision);
+  void PumpManifest();
   void Handle(const std::string& packet);
   bool SendPacket(uint8_t type, uint32_t token, const char* data = nullptr, size_t size = 0);
   void ResetIncoming();
@@ -62,6 +68,7 @@ class ClipboardFileTransfer {
   void StartNext();
   void StartReceive(uint32_t token);
   void FinishApplied();
+  void ResolveIncoming();
   void FinishReceive(file_transfer::ReceiveStatus status);
   Send send_;
   Begin begin_;
@@ -74,7 +81,9 @@ class ClipboardFileTransfer {
   size_t queued_bytes_ = 0;
   std::deque<std::string> packets_;
   std::deque<uint32_t> cancellations_;
-  std::optional<std::vector<std::string>> copy_;
+  std::deque<uint32_t> send_cancellations_;
+  struct CopyJob { std::vector<std::string> paths; bool tree = false, paged = false; };
+  std::optional<CopyJob> copy_;
   uint32_t paste_ = 0;
   std::thread worker_;
   std::atomic<uint32_t> current_receive_token_{0};
@@ -90,11 +99,24 @@ class ClipboardFileTransfer {
   std::map<uint32_t, std::string> received_;
   std::map<uint32_t, uint64_t> received_bytes_;
   std::optional<ReceiveProgress> receiving_;
-  std::vector<uint32_t> order_;
   uint32_t completed_id_ = 0;
   std::shared_ptr<Files> files_;
   std::shared_ptr<ClipboardFilePromise> offered_;
   std::chrono::steady_clock::time_point send_activity_, receive_activity_;
+  struct SendingManifest {
+    std::string bytes;
+    size_t sent = 0, acknowledged = 0;
+    bool accepted = false;
+  };
+  struct ReceivingManifest {
+    uint32_t token;
+    size_t total;
+    uint64_t revision;
+    std::string bytes;
+    std::chrono::steady_clock::time_point activity;
+  };
+  std::optional<SendingManifest> sending_manifest_;
+  std::optional<ReceivingManifest> receiving_manifest_;
 };
 
 }  // namespace crossdesk

@@ -7,11 +7,15 @@
 #ifndef _TRANSFER_NOTIFICATION_STATE_H_
 #define _TRANSFER_NOTIFICATION_STATE_H_
 
+#include <chrono>
+#include <optional>
+
 namespace crossdesk::transfer_notification {
 
 struct Presentation {
   bool dismissed = false;
   bool result_seen = false;
+  std::optional<std::chrono::steady_clock::time_point> finished_at;
 
   bool ShowNotification(bool browser_visible, bool result_presented) {
     // Hiding an active transfer is temporary. A result already presented in

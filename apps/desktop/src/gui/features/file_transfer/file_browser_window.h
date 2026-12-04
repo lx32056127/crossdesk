@@ -38,6 +38,7 @@ class FileBrowserWindow {
   struct Pane {
     std::string path, parent, home, filter, error, loading;
     bool loaded = false, busy = false, show_hidden = false;
+    bool mutations = false, trash = false;
     uint32_t request = 0;
     SortColumn sort_column = SortColumn::Name;
     bool sort_descending = false;
@@ -75,6 +76,15 @@ class FileBrowserWindow {
   bool QueueTransfer(bool download, const std::vector<std::string>& paths,
                      const std::string& destination);
   void Transfer(bool download);
+  void BeginMutation(bool remote, int kind);
+  void SubmitMutation();
+  struct Mutation {
+    bool remote;
+    int kind;
+    std::string folder, source;
+    uint32_t request = 0;
+  };
+  std::optional<Mutation> mutation_;
   void Notice(const std::string& message, bool error);
   std::string Error(const std::string& code) const;
   std::string Tr(const char* chinese, const char* english) const;

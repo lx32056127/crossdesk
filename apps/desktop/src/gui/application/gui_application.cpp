@@ -5580,7 +5580,8 @@ void GuiApplication::SyncFileTransferNotifications() {
     const auto browser = ui_->file_browsers.find(info.remote_id);
     const bool in_browser = browser != ui_->file_browsers.end() && browser->second->PresentsTransfers();
     const bool result_presented = in_browser && browser->second->PresentsResult(id, info.status);
-    if (!notification.presentation.ShowNotification(in_browser, result_presented) ||
+    if (!notification.presentation.ShowNotification(in_browser, result_presented,
+            completed || failed || info.status == Status::Cancelled) ||
         slot >= layout.capacity()) {
       if (notification.window) {
         (*notification.window)->hide();
