@@ -565,7 +565,7 @@ jobs:
           CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         run: |
           $configureLog = Join-Path $env:RUNNER_TEMP 'crossdesk-configure.log'
-          xmake f -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --USE_CUDA=true -y 2>&1 | Tee-Object -FilePath $configureLog
+          xmake f -vD -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --USE_CUDA=true -y 2>&1 | Tee-Object -FilePath $configureLog
           $code = $LASTEXITCODE
           if ($code -ne 0) {
             Select-String -Path $configureLog -Pattern '\berror:|\.\. failed' |
@@ -585,6 +585,20 @@ jobs:
               throw "Xmake completed without producing $target.exe in the Windows x64 release directory."
             }
           }
+
+      - name: Upload Windows build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/crossdesk-configure.log
+            ${{ runner.temp }}/crossdesk-build.log
+            ${{ runner.temp }}/crossdesk-cli-build.log
+            D:/xmake_global/.xmake/cache/packages/**/logs/*.txt
+            D:/xmake_global/.xmake/cache/packages/**/meson-logs/meson-log.txt
+          include-hidden-files: true
+          if-no-files-found: error
 
       - uses: actions/setup-node@v4
         with:
