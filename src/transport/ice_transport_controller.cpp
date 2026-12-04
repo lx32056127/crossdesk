@@ -1,5 +1,6 @@
 #include "ice_transport_controller.h"
 #include "video_frame_rate.h"
+#include "video_latency_budget.h"
 
 #include <algorithm>
 #include <chrono>
@@ -34,7 +35,6 @@ namespace minirtc {
 namespace {
 
 constexpr int64_t kDesktopPacerQueueLimitMs = 100;
-constexpr int64_t kDesktopFrameAdmissionQueueMs = 80;
 // Rolling window shared by the encode queue delay and the encode stage timings
 // below. File scope so the capture-side copy, which is measured before the
 // frame reaches the encode queue, can use the same window.
@@ -895,12 +895,14 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
     }
     if (media_config_.video_content_type == MiniRtcVideoContentType::ScreenContent &&
         paced_sender_) {
+      const auto budget = VideoLatencyBudget::For(media_config_.video_content_type,
+          media_config_.video_degradation_preference, media_config_.max_frame_rate);
       const auto expected_queue = paced_sender_->ExpectedQueueTime();
       const auto oldest_wait = paced_sender_->OldestPacketWaitTime();
       const bool expected_queue_full =
-          expected_queue >= TimeDelta::Millis(kDesktopFrameAdmissionQueueMs);
+          expected_queue >= TimeDelta::Millis(budget.admission_ms);
       const bool oldest_packet_expired =
-          oldest_wait >= TimeDelta::Millis(kDesktopPacerQueueLimitMs);
+          oldest_wait >= TimeDelta::Millis(budget.oldest_packet_ms);
       context->video_send_diagnostics.OnAdmission(
           clock_->CurrentTimeMs(), expected_queue_full || oldest_packet_expired,
           expected_queue.ms(), oldest_wait.ms());
@@ -1041,6 +1043,8 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
     }
 #endif
     const uint64_t settings_generation = context->video_settings_generation;
+    const auto latency_budget = VideoLatencyBudget::For(media_config_.video_content_type,
+        media_config_.video_degradation_preference, media_config_.max_frame_rate);
     // Clamp even the first frame and any stale adaptation target after a
     // display/viewport change. Scaling happens once, on the encode queue.
     const auto target_resolution = FitVideoResolution(
@@ -1049,7 +1053,7 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
         context->target_height.value_or(source_height), {},
         resolution_adapter_->GetMaxPixelsForQuality());
     encode_queue->PostTask([weak_self, weak_context, encode_queue, channel_name,
-                            force_i_frame, target_resolution, settings_generation,
+                            force_i_frame, target_resolution, settings_generation, latency_budget,
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
                             sample_timings, timing_generation = context->encode_timing_generation,
 #endif
@@ -1069,6 +1073,15 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
       // Restore the request consumed above so the next frame can resync.
       if (!self->media_transport_ready_.load()) {
         self->FullIntraRequest(channel_name);
+        return;
+      }
+
+      // A frame accepted during a slow encode/settings operation may already
+      // be obsolete when it runs. Drop before codec input, retaining any FIR;
+      // encoded reference chains and recovery frames remain intact.
+      if (latency_budget.EncodeExpired(encode_queue->CurrentTaskQueueDelayMs())) {
+        context->encode_queue_dropped_frame_total.fetch_add(1, std::memory_order_relaxed);
+        if (force_i_frame) self->FullIntraRequest(channel_name);
         return;
       }
 
@@ -2298,9 +2311,11 @@ int IceTransportController::OnVideoEncoded(
           context->source_width, context->source_height);
       at_floor = static_cast<int>(encoded_frame.EncodedWidth()) <= floor_width ||
                  static_cast<int>(encoded_frame.EncodedHeight()) <= floor_height;
+      const auto latency_budget = VideoLatencyBudget::For(media_config_.video_content_type,
+          media_config_.video_degradation_preference, media_config_.max_frame_rate);
       if (at_floor && paced_sender_ &&
-          paced_sender_->ExpectedQueueTime() < TimeDelta::Millis(kDesktopFrameAdmissionQueueMs) &&
-          paced_sender_->OldestPacketWaitTime() < TimeDelta::Millis(kDesktopPacerQueueLimitMs)) {
+          paced_sender_->ExpectedQueueTime() < TimeDelta::Millis(latency_budget.admission_ms) &&
+          paced_sender_->OldestPacketWaitTime() < TimeDelta::Millis(latency_budget.oldest_packet_ms)) {
         // Charge a bounded recovery frame to the frame dropper and let
         // normal queue admission pause captures while the pacer drains.
         budget = std::max(budget, context->recovery_keyframe_budget_bytes);

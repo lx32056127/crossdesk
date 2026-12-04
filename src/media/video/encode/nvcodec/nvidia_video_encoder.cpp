@@ -3,6 +3,7 @@
 #include <chrono>
 
 #include "log.h"
+#include "nvenc_rate_control.h"
 #include "video_encoder_factory.h"
 #ifdef _WIN32
 #include "nv_encoder_d3d11.h"
@@ -193,11 +194,7 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
     encodeConfig.rcParams.maxQP.qpInterB = 40;
 
     encodeConfig.rcParams.averageBitRate = average_bitrate_;
-    // use the default VBV buffer size
-    encodeConfig.rcParams.vbvBufferSize = 0;
     encodeConfig.rcParams.maxBitRate = average_bitrate_;
-    // use the default VBV initial delay
-    encodeConfig.rcParams.vbvInitialDelay = 0;
     encodeConfig.rcParams.enableLookahead = 0;
     if (codec_ == VideoCodecType::AV1) {
       // Bound the sequence's advertised maximum dimensions and level to this
@@ -236,6 +233,11 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
       h264.repeatSPSPPS = 1;
     }
 
+    ApplyNvencLatencyBudget(encodeConfig.rcParams, config.video_content_type,
+                            config.video_degradation_preference, average_bitrate_, max_fps_);
+    LOG_INFO("{} rate-control buffer={} bits, initial={} bits, zero_reorder={}, fps={}",
+             GetEncoderName(), encodeConfig.rcParams.vbvBufferSize,
+             encodeConfig.rcParams.vbvInitialDelay, unsigned(encodeConfig.rcParams.zeroReorderDelay), max_fps_);
     encoder_->CreateEncoder(&init_params);
   } catch (const NVENCException& exception) {
     LOG_ERROR("NVENC encoder init failed, status=[{}]: {}",
@@ -509,6 +511,8 @@ int NvidiaVideoEncoder::SetTargetBitrate(int bitrate) {
   init_params.frameRateNum = init_params.frameRateDen * max_fps_;
   init_params.encodeConfig->rcParams.averageBitRate = target_bitrate;
   init_params.encodeConfig->rcParams.maxBitRate = target_bitrate;
+  ApplyNvencLatencyBudget(init_params.encodeConfig->rcParams, initial_config_.video_content_type,
+                          initial_config_.video_degradation_preference, target_bitrate, max_fps_);
   reconfig_params.reInitEncodeParams = init_params;
   reconfig_params.forceIDR = 0;
   try {
