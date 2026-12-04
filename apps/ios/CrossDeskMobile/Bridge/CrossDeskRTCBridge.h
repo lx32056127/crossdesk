@@ -3,6 +3,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// Called on the serial RTC queue; implementations must protect their PCM queue.
+@protocol CrossDeskMicrophoneSource <NSObject>
+- (BOOL)startCapture;
+
 typedef NS_ENUM(NSInteger, CrossDeskSignalState) {
   CrossDeskSignalStateConnecting = 0,
   CrossDeskSignalStateConnected,
@@ -112,6 +116,7 @@ typedef struct {
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveVideoSubscription:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceivePowerStatus:(NSData *)message;
+- (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveMicrophoneStatus:(NSData *)message;
     didFailDisplayResolutionRequest:(uint32_t)requestID;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveAnnouncementMessage:(NSData *)message;
@@ -169,6 +174,8 @@ typedef struct {
 + (nullable NSDictionary<NSString *, NSString *> *)deviceTrustInfoForDeviceID:(NSString *)deviceID;
 
 @property(nonatomic, weak, nullable) id<CrossDeskRTCBridgeDelegate> delegate;
+@property(nonatomic, strong, nullable) id<CrossDeskMicrophoneSource> microphoneSource;
+- (void)setMicrophoneEnabled:(BOOL)enabled epoch:(uint64_t)epoch;
 
 // Uses the same release/patch ordering as the desktop controller.
 + (nullable NSString *)availableUpdateForAppVersion:(NSString *)appVersion

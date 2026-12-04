@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <limits>
@@ -25,6 +24,7 @@
 #include <stream_names.h>
 #include "minirtc.h"
 #include "runtime/desktop_power_control.h"
+#include "runtime/desktop_microphone.h"
 #include "../../../../libs/controller/include/mobile_game_input.h"
 #include "../../../../libs/controller/include/mobile_controller_protocol.h"
 #include "../../../../libs/controller/include/mobile_device_trust.h"
@@ -66,9 +66,35 @@ struct PresenceRequest {
   bool subscription;
 };
 
+class IosMicrophone final : public crossdesk::MicrophoneDevices {
+ public:
+  explicit IosMicrophone(CrossDeskRTCBridge *owner) : owner_(owner) {}
+  std::vector<Device> Inputs() override { return {{1, "iOS microphone"}}; }
+  std::vector<Device> CableOutputs() override { return {}; }
+  bool Capture(uint32_t input) override {
+    id<CrossDeskMicrophoneSource> source = owner_.microphoneSource;
+    return input == 1 && source && [source startCapture];
+  }
+  void StopCapture() override { [owner_.microphoneSource stopCapture]; }
+  size_t Read(char* output, size_t size) override {
+    if (!output || size != 960) return 0;
+    NSData *pcm = [owner_.microphoneSource readCapture];
+    if (pcm.length != size) return 0;
+    std::memcpy(output, pcm.bytes, size);
+    return size;
+  }
+  bool Play(uint32_t) override { return false; }
+  bool Push(const char*, size_t) override { return false; }
+  void StopPlayback() override {}
+ private:
+  __weak CrossDeskRTCBridge *owner_;
+};
 struct RTCState {
   // Controller only. No local power executor is linked into the iOS app.
   crossdesk::DesktopPowerControl power{false, {}};
+  std::unique_ptr<crossdesk::DesktopMicrophone> microphone;
+  std::atomic<uint64_t> microphone_request_epoch{1};
+  std::string last_microphone_status;
   std::string last_power_status;
   crossdesk::DesktopPowerControl::Link PowerLink() const {
     return {pending_remote_id, "ios-power-" + std::to_string(tools_epoch.load()), false};
@@ -78,6 +104,24 @@ struct RTCState {
     return [this](const auto& link, std::string_view bytes) {
       return link == PowerLink() && ToolsReady() &&
           MiniRtcSendReliableDataFrame(controller_peer, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
+  crossdesk::DesktopMicrophone::Link MicrophoneLink() const {
+    return {pending_remote_id, "ios-microphone-" + std::to_string(tools_epoch.load()), false};
+  }
+  crossdesk::DesktopMicrophone::Send MicrophoneControl() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == MicrophoneLink() && ToolsReady() &&
+          MiniRtcSendReliableDataFrame(controller_peer, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
+  crossdesk::DesktopMicrophone::Send MicrophoneAudio() {
+    return [this](const auto& link, std::string_view pcm) {
+      if (link != MicrophoneLink() || !ToolsReady() || !tools_foreground.load() || pcm.size() != 960) return false;
+      MiniRtcAudioFrame frame{};
+      frame.data = pcm.data(); frame.size = pcm.size();
+      frame.captured_timestamp = MiniRtcGetSystemTimeMicros(controller_peer);
+      return MiniRtcSendAudioFrame(controller_peer, &frame, crossdesk::kMicrophoneAudioStream) == 0;
     };
   }
   crossdesk::ClipboardPolicyState clipboard_policy;
@@ -398,7 +442,7 @@ void DispatchMain(dispatch_block_t block) {
 - (void)resetVideoDelivery;
 - (void)notifyVideoSettings:(crossdesk::VideoSettings)settings
                 generation:(uint64_t)generation;
-- (void)handleAudio:(const char *)data size:(size_t)size;
+- (void)handleAudio:(const char *)data size:(size_t)size generation:(uint64_t)generation;
 - (void)handleData:(const char *)data
               size:(size_t)size
           sourceID:(const char *)sourceID
@@ -436,12 +480,13 @@ void OnVideoFrame(const MiniRtcVideoFrame *frame, const char *, size_t,
 }
 
 void OnAudioBuffer(const char *data, size_t size, const char *, size_t,
-                   const char *, size_t, void *user_data) {
+                   const char *source, size_t source_size, void *user_data) {
   auto *context = static_cast<CallbackContext *>(user_data);
   CrossDeskRTCBridge *owner = context ? context->owner : nil;
   if (owner && context->role == PeerRole::Controller && data && size > 0 &&
+      source && std::string_view(source, source_size) == kAudioStream &&
       [owner isControllerGenerationActive:context->generation]) {
-    [owner handleAudio:data size:size];
+    [owner handleAudio:data size:size generation:context->generation];
   }
 }
 
@@ -616,6 +661,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   self = [super init];
   if (self) {
     _state = std::make_unique<RTCState>();
+    _state->microphone = std::make_unique<crossdesk::DesktopMicrophone>(std::make_unique<IosMicrophone>(self));
     _state->identity_context.owner = self;
     _state->identity_context.role = PeerRole::Identity;
     _state->controller_context.owner = self;
@@ -626,6 +672,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     dispatch_queue_set_specific(_rtcQueue, &kRTCQueueSpecificKey,
                                 _state.get(), nullptr);
     _toolsTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _rtcQueue);
+    __weak CrossDeskRTCBridge *toolsOwner = self;
     dispatch_source_set_timer(_toolsTimer, dispatch_time(DISPATCH_TIME_NOW, 0),
                              200 * NSEC_PER_MSEC, 20 * NSEC_PER_MSEC);
     dispatch_source_set_event_handler(_toolsTimer, ^{ [toolsOwner tickRemoteTools]; });
@@ -1385,11 +1432,37 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   std::vector<crossdesk::DesktopPowerControl::Link> links;
   if (active) links.push_back(_state->PowerLink());
   _state->power.Tick(links, _state->PowerSend());
+  std::vector<crossdesk::DesktopMicrophone::Link> microphone_links;
+  if (active) microphone_links.push_back(_state->MicrophoneLink());
+  if (!_state->tools_foreground.load()) {
+    const auto mic = _state->microphone->Snapshot(_state->MicrophoneLink());
+    if (mic.sending || mic.starting) _state->microphone->Stop(_state->MicrophoneLink(), _state->MicrophoneControl());
+  }
+  _state->microphone->Tick(microphone_links, _state->MicrophoneControl(), _state->MicrophoneAudio());
+  const auto mic = _state->microphone->Snapshot(_state->MicrophoneLink());
+  const int interval = !rules.empty() || mic.sending || mic.starting || pad.sending || pad.starting ||
+      (active && _state->files && _state->files->Sending()) ? 5 :
+      _state->terminal_visible.load() ? 20 : 200;
   if (interval != _state->tools_timer_ms) {
     _state->tools_timer_ms = interval;
     // A 200 ms power poll must not become the forwarding data pump interval.
     dispatch_source_set_timer(_toolsTimer, dispatch_time(DISPATCH_TIME_NOW, 0),
                              interval * NSEC_PER_MSEC, (interval == 5 ? 1 : 5) * NSEC_PER_MSEC);
+  }
+  if (![self isControllerGenerationActive:generation]) return;
+  const uint64_t epoch = _state->tools_epoch.load();
+  const std::string mic_packet = nlohmann::json({{"known", mic.known}, {"available", mic.available},
+      {"allowed", mic.allowed}, {"sending", mic.sending}, {"starting", mic.starting},
+      {"waiting", mic.waiting}, {"error", mic.error}, {"epoch", active ? epoch : 0}}).dump();
+  if (mic_packet != _state->last_microphone_status) {
+    _state->last_microphone_status = mic_packet;
+    NSData *message = [NSData dataWithBytes:mic_packet.data() length:mic_packet.size()];
+    DispatchMain(^{
+      if (![self isControllerGenerationActive:generation] || self->_state->tools_epoch.load() != epoch) return;
+      id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
+      if ([delegate respondsToSelector:@selector(rtcBridge:didReceiveMicrophoneStatus:)])
+        [delegate rtcBridge:self didReceiveMicrophoneStatus:message];
+    });
   }
   const auto status = _state->power.Snapshot(_state->PowerLink());
   if (packet == _state->last_power_status) return;
@@ -1485,6 +1558,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     [self tickRemoteTools];
   });
 }
+
 - (void)setTerminalVisible:(BOOL)visible selectedTab:(uint64_t)tab {
   _state->terminal_visible.store(visible);
   const uint64_t view_epoch = ++_state->terminal_ui_epoch;
@@ -1580,6 +1654,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   // This native iOS peer is controller-only and does not publish a local
   // display. Remote display receivers are created from the host's SDP.
   MiniRtcAddAudioStream(_state->controller_peer, kAudioStream);
+  MiniRtcAddAudioStream(_state->controller_peer, crossdesk::kMicrophoneAudioStream);
   MiniRtcAddDataStream(_state->controller_peer, kDataStream, false);
   MiniRtcAddDataStream(_state->controller_peer, kMouseStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kKeyboardStream, true);
@@ -1640,6 +1715,10 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 - (void)destroyControllerPeer {
+  ++_state->microphone_request_epoch;
+  _state->microphone->Stop(_state->MicrophoneLink(), _state->MicrophoneControl());
+  _state->microphone->Tick({}, _state->MicrophoneControl(), _state->MicrophoneAudio());
+  _state->last_microphone_status.clear();
   _state->power.Tick({}, _state->PowerSend());
   _state->last_power_status.clear();
   _state->GameEvent(crossdesk::mobile_controller::GameControl::reset);
@@ -1884,6 +1963,31 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   if (state != CrossDeskConnectionStateFailed &&
       ![self isControllerGenerationActive:generation]) return;
   const std::string remote_copy = remoteID;
+  dispatch_async(_rtcQueue, ^{
+    if (![self isControllerGenerationCurrent:generation]) return;
+    const bool connected = state == CrossDeskConnectionStateConnected;
+    if (connected != self->_state->tools_connected) {
+      ++self->_state->tools_epoch;
+      self->_state->terminal_revision = 0;
+      self->_state->last_terminal_status.clear();
+    }
+    self->_state->tools_connected = connected;
+    if (!self->_state->tools_connected) {
+      self->_state->tools_secure = false;
+      self->_state->power.Tick({}, self->_state->PowerSend());
+      self->_state->tcp_forward.Tick({}, self->_state->TcpSend());
+      self->_state->terminal.Tick({}, self->_state->TerminalSend());
+      ++self->_state->gamepad_request_epoch;
+      self->_state->gamepad->Tick({}, self->_state->GamepadControl(), self->_state->GamepadInput());
+      self->_state->last_gamepad_status.clear();
+      ++self->_state->microphone_request_epoch;
+      self->_state->microphone->Tick({}, self->_state->MicrophoneControl(), self->_state->MicrophoneAudio());
+      self->_state->last_microphone_status.clear();
+      self->_state->last_power_status.clear();
+      self->_state->last_tcp_status.clear();
+      self->_state->tcp_error.clear();
+    }
+  });
   if (state == CrossDeskConnectionStateConnected) {
     dispatch_async(_rtcQueue, ^{
       if (![self isControllerGenerationActive:generation] ||
@@ -2164,10 +2268,11 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   if (pending_buffer) CVPixelBufferRelease(pending_buffer);
 }
 
-- (void)handleAudio:(const char *)data size:(size_t)size {
+- (void)handleAudio:(const char *)data size:(size_t)size generation:(uint64_t)generation {
   if (!data || size < sizeof(int16_t) || size % sizeof(int16_t) != 0) return;
   NSData *pcm = [NSData dataWithBytes:data length:size];
   DispatchMain(^{
+    if (![self isControllerGenerationActive:generation]) return;
     id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
     if ([delegate respondsToSelector:
             @selector(rtcBridge:didReceiveAudioPCM:)]) {

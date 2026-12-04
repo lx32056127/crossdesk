@@ -296,6 +296,28 @@ void PeerEventHandler::OnReceiveAudioBuffer(
   auto callback = handler->EnterCallback();
   if (!callback || !handler->DataAllowed()) return;
   GuiRuntime* runtime = &handler->owner_;
+  if (src_id && std::string_view(src_id, src_id_size) == kMicrophoneAudioStream) {
+    if (!data || !size || size > 9600 || (size & 1)) return;
+    const auto remote = handler->ConnectionKey(user_id, user_id_size);
+    if (!runtime->IsAuthorizedController(remote) || runtime->ControllerEvents(remote).get() != handler) return;
+#ifdef _WIN32
+    if (runtime->unattended_host_) {
+      if (!runtime->local_gui_ready_ || runtime->LabSessionKey(remote).empty()) return;
+      uint64_t epoch = 0;
+      {
+        std::lock_guard lock(runtime->local_host_state_mutex_);
+        const auto found = runtime->local_controller_info_.find(remote);
+        if (found == runtime->local_controller_info_.end() || !found->second.contains("epoch")) return;
+        epoch = found->second.at("epoch").get<uint64_t>();
+      }
+      runtime->SendLocalHostCommand({{"op", "microphone_pcm"}, {"id", remote}, {"epoch", epoch},
+          {"bytes", nlohmann::json::binary(std::vector<uint8_t>(data, data + size))}});
+      return;
+    }
+#endif
+    if (auto link = runtime->TcpLink(remote, true)) runtime->microphone_.ReceivePcm(*link, data, size);
+    return;
+  }
   if (runtime->unattended_host_) {
     return;
   }

@@ -446,6 +446,12 @@ void GuiApplication::TickLocalHost() {
           trusted_devices_->Replace(current);
           local_host_status_.trusted_dirty = false;
         }
+      } else if (op == "microphone_pcm") {
+        const auto id = message.at("id").get<std::string>();
+        if (!ensure_mirror(id, message.at("epoch"))) continue;
+        const auto& pcm = message.at("bytes").get_binary();
+        if (auto link = TcpLink(id, true))
+          microphone_.ReceivePcm(*link, reinterpret_cast<const char*>(pcm.data()), pcm.size());
       } else if (op == "data") {
         const auto id = message.at("id").get<std::string>();
         if (!ensure_mirror(id, message.at("epoch"))) continue;

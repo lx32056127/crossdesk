@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <sys/system_properties.h>
 #include "runtime/enrollment_qr.h"
+#include "runtime/desktop_microphone.h"
 #include "runtime/desktop_power_control.h"
 #include <array>
 #include <atomic>
@@ -55,6 +56,72 @@ std::string String(JNIEnv* env, jstring value) {
   if (bytes) env->ReleaseStringUTFChars(value, bytes);
   return result;
 }
+// JNI's modified UTF-8 encodes supplementary characters as surrogate pairs.
+// Filesystem paths need standard UTF-8, including emoji picked by the user.
+std::string PathString(JNIEnv* env, jstring value) {
+  if (!value) return {};
+  const auto length = env->GetStringLength(value);
+  const auto* chars = env->GetStringChars(value, nullptr);
+  if (!chars) return {};
+  std::string result;
+  for (jsize i = 0; i < length; ++i) {
+    uint32_t code = chars[i];
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < length && chars[i + 1] >= 0xdc00 && chars[i + 1] <= 0xdfff)
+      code = 0x10000 + ((code - 0xd800) << 10) + (chars[++i] - 0xdc00);
+    else if (!code || (code >= 0xd800 && code <= 0xdfff)) { result.clear(); break; }
+    if (code < 0x80) result.push_back(char(code));
+    else if (code < 0x800) { result.push_back(char(0xc0 | (code >> 6))); result.push_back(char(0x80 | (code & 63))); }
+    else if (code < 0x10000) { result.push_back(char(0xe0 | (code >> 12))); result.push_back(char(0x80 | ((code >> 6) & 63))); result.push_back(char(0x80 | (code & 63))); }
+    else { result.push_back(char(0xf0 | (code >> 18))); result.push_back(char(0x80 | ((code >> 12) & 63))); result.push_back(char(0x80 | ((code >> 6) & 63))); result.push_back(char(0x80 | (code & 63))); }
+  }
+  env->ReleaseStringChars(value, chars); return result;
+}
+// Methods are invoked on the serialized Java RTC executor. The session owns
+// the global Java reference and destroys this provider before releasing it.
+class JavaMicrophone final : public MicrophoneDevices {
+ public:
+  JavaMicrophone(JNIEnv* env, jobject owner) : owner_(owner) {
+    auto cls = env->GetObjectClass(owner);
+    start_ = env->GetMethodID(cls, "onMicrophoneStart", "()Z");
+    stop_ = env->GetMethodID(cls, "onMicrophoneStop", "()V");
+    read_ = env->GetMethodID(cls, "onMicrophoneRead", "()[B");
+    env->DeleteLocalRef(cls);
+  }
+  std::vector<Device> Inputs() override { return {{1, "Android microphone"}}; }
+  std::vector<Device> CableOutputs() override { return {}; }
+  bool Capture(uint32_t device) override {
+    Environment scope;
+    if (device != 1 || !scope.env) return false;
+    const bool result = scope.env->CallBooleanMethod(owner_, start_);
+    if (scope.env->ExceptionCheck()) { scope.env->ExceptionClear(); return false; }
+    return result;
+  }
+  void StopCapture() override {
+    Environment scope;
+    if (!scope.env) return;
+    scope.env->CallVoidMethod(owner_, stop_);
+    if (scope.env->ExceptionCheck()) scope.env->ExceptionClear();
+  }
+  size_t Read(char* pcm, size_t size) override {
+    Environment scope;
+    if (!scope.env || size != 960) return 0;
+    auto bytes = static_cast<jbyteArray>(scope.env->CallObjectMethod(owner_, read_));
+    size_t copied = 0;
+    if (!scope.env->ExceptionCheck() && bytes && scope.env->GetArrayLength(bytes) == 960) {
+      scope.env->GetByteArrayRegion(bytes, 0, 960, reinterpret_cast<jbyte*>(pcm));
+      copied = 960;
+    }
+    if (scope.env->ExceptionCheck()) { scope.env->ExceptionClear(); copied = 0; }
+    if (bytes) scope.env->DeleteLocalRef(bytes);
+    return copied;
+  }
+  bool Play(uint32_t) override { return false; }
+  bool Push(const char*, size_t) override { return false; }
+  void StopPlayback() override {}
+ private:
+  jobject owner_;
+  jmethodID start_, stop_, read_;
+};
 struct Session;
 using android_controller::VideoPicture;
 void RenderVideo(Session* s, VideoPicture picture);
@@ -74,6 +141,7 @@ struct Session {
   std::atomic<bool> stopping{false}, secure_control{false};
   std::atomic<bool> controller_connected{false};
   std::atomic<bool> controller_ready{false};
+  std::unique_ptr<DesktopMicrophone> microphone;
   // Android is only a power controller. It never executes host power actions.
   DesktopPowerControl power{false, {}};
   DesktopPowerControl::Send PowerControl() {
@@ -88,6 +156,25 @@ struct Session {
     if (controller_ready && controller_connected && secure_control && !stopping)
       links.push_back(PowerLink());
     power.Tick(links, PowerControl());
+  }
+  DesktopMicrophone::Link MicrophoneLink() const { return {remote, "android-controller", false}; }
+  DesktopMicrophone::Send MicrophoneControl() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == MicrophoneLink() && controller && !stopping && controller_connected &&
+          MiniRtcSendReliableDataFrame(controller, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
+  void TickMicrophone() {
+    if (!microphone) return;
+    std::vector<DesktopMicrophone::Link> links;
+    if (controller_ready && controller_connected) links.push_back(MicrophoneLink());
+    microphone->Tick(links, MicrophoneControl(), [this](const auto& link, std::string_view pcm) {
+      if (link != MicrophoneLink() || !controller || stopping || !controller_connected || pcm.size() != 960) return false;
+      MiniRtcAudioFrame frame{};
+      frame.data = pcm.data(); frame.size = pcm.size();
+      frame.captured_timestamp = MiniRtcGetSystemTimeMicros(controller);
+      return MiniRtcSendAudioFrame(controller, &frame, kMicrophoneAudioStream) == 0;
+    });
   }
   std::mutex otp_mutex;
   std::string otp_nonce;
@@ -199,6 +286,11 @@ struct Session {
     // delivered input even when queued Java key-up events were cancelled.
     if (file_browser) file_browser->Stop();
     terminal.Shutdown();
+    if (microphone) {
+      if (microphone->Snapshot(MicrophoneLink()).sending || microphone->Snapshot(MicrophoneLink()).starting)
+        microphone->Stop(MicrophoneLink(), MicrophoneControl());
+      microphone->Shutdown();
+    }
     if (controller) {
       GameEvent(static_cast<int>(mobile_controller::GameControl::reset), 0, 0, 0);
       for (int key : pressed_keys) {
@@ -227,6 +319,7 @@ struct Session {
       MiniRtcDestroyPeer(&controller);
     }
     if (identity) MiniRtcDestroyPeer(&identity);
+    microphone.reset();
     Environment scope;
     Surface(scope.env, nullptr);
     if (scope.env) scope.env->DeleteGlobalRef(owner);
@@ -328,6 +421,11 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
         ctx->owner->power.Receive(ctx->owner->PowerLink(), data, size);
       return;
     }
+    if (DesktopMicrophone::IsFrame(data, size)) {
+      if (ctx->owner->microphone)
+        ctx->owner->microphone->Receive(ctx->owner->MicrophoneLink(), data, size);
+      return;
+    }
     if (auto proof = ctx->owner->trust->ChallengeResponse(std::string_view(data, size),
             ctx->owner->controller_login.substr(2), "CrossDesk Android")) {
       ctx->owner->Send(kControlStream, *proof);
@@ -375,7 +473,8 @@ void Audio(const char* data, size_t size, const char*, size_t,
            const char* stream, size_t stream_size, void* user) {
   auto* ctx = static_cast<CallbackContext*>(user);
   auto* s = ctx->owner;
-  if (!ctx->controller || s->stopping || !data || !size || size > 23040) return;
+  if (!ctx->controller || s->stopping || !data || !size || size > 23040 ||
+      !stream || std::string_view(stream, stream_size) != kAudioStream) return;
   Environment scope;
   if (!scope.env) return;
   auto bytes = scope.env->NewByteArray(size);
@@ -532,6 +631,7 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     s->audio_method = env->GetMethodID(cls, "onNativeAudio", "([B)V");
     s->frame_method = env->GetMethodID(cls, "onNativeVideoFrame", "(JDII)V");
     env->DeleteLocalRef(cls);
+    s->microphone = std::make_unique<DesktopMicrophone>(std::make_unique<JavaMicrophone>(env, s->owner));
     s->host = String(env, host); s->port = port;
     s->identity_login = String(env, identity); s->log_path = String(env, log_path);
     auto seed = String(env, trust_key);
@@ -579,6 +679,7 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
   s->controller = MiniRtcCreatePeer(&params);
   if (!s->controller) return false;
   MiniRtcAddAudioStream(s->controller, kAudioStream);
+  MiniRtcAddAudioStream(s->controller, kMicrophoneAudioStream);
   MiniRtcAddDataStream(s->controller, kDataStream, false);
   for (const char* name : {kMouseStream, kKeyboardStream, kControlStream,
                           kClipboardStream, kClipboardPolicyStream, kFileStream, kFileFeedbackStream, kTerminalStream}) MiniRtcAddDataStream(s->controller, name, true);
@@ -607,6 +708,26 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong 
   s->Send(kControlStream, mobile_controller::DeviceTrustIdentity::Advertise(action.to_json()));
   FreeRemoteAction(action);
 }
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nMicrophoneTick)(JNIEnv* env, jclass, jlong handle) {
+  auto* s = From(handle);
+  if (!s || !s->microphone) return nullptr;
+  s->TickMicrophone();
+  const auto status = s->microphone->Snapshot(s->MicrophoneLink());
+  const auto report = json{{"known", status.known}, {"available", status.available},
+      {"allowed", status.allowed}, {"sending", status.sending}, {"starting", status.starting},
+      {"waiting", status.waiting}, {"error", status.error}}.dump();
+  return env->NewStringUTF(report.c_str());
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nMicrophoneStart)(JNIEnv*, jclass, jlong handle) {
+  auto* s = From(handle);
+  return s && s->microphone && s->controller_ready && s->controller_connected &&
+      s->microphone->Start(s->MicrophoneLink(), 1, s->MicrophoneControl());
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nMicrophoneStop)(JNIEnv*, jclass, jlong handle) {
+  auto* s = From(handle);
+  if (!s || !s->microphone) return;
+  const auto status = s->microphone->Snapshot(s->MicrophoneLink());
+  if (status.sending || status.starting) s->microphone->Stop(s->MicrophoneLink(), s->MicrophoneControl());
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nTouch)(
     JNIEnv* env, jclass, jlong handle, jint display, jfloatArray values) {

@@ -81,9 +81,7 @@ final class RemotePictureInPicture: NSObject, AVPictureInPictureControllerDelega
         // PiP needs an active playback session even when the remote is muted.
         // There is no generated audio: only received desktop audio is played.
         do {
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
-            try audio.setActive(true)
+            try RemoteAudioSession.beginPlayback()
         } catch {
             NSLog("CrossDesk could not activate Picture in Picture audio session: %@", error.localizedDescription)
         }

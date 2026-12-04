@@ -18,6 +18,7 @@ final class SessionControls extends FrameLayout {
         default void displayResolution(RemoteDisplayResolutions.Mode mode) { }
         void sendFile(); void saveFile(); void secureAttention();
         default void togglePrivacy() { }
+        default void microphone() { }
         default void power() { }
     }
     private final MobileUi ui;
@@ -55,6 +56,17 @@ final class SessionControls extends FrameLayout {
     private TextView transferLabel,saveFileButton;
     private String transferStatus="";
     private boolean hasReceivedFile;
+    private RemoteMicrophone microphone = new RemoteMicrophone();
+    private TextView microphoneFeedback, microphoneButton;
+    void microphone(RemoteMicrophone value) { microphone = value; renderMicrophone(); }
+    private void renderMicrophone() {
+        if (microphoneFeedback == null || microphoneButton == null) return;
+        microphoneFeedback.setText(microphone.message());
+        microphoneButton.setText(microphone.active() ? L10n.tr("关闭麦克风") : L10n.tr("开启麦克风"));
+        boolean enabled = microphone.active() || microphone.canStart();
+        microphoneButton.setEnabled(enabled);
+        microphoneButton.setAlpha(enabled ? 1f : .45f);
+    }
     private String menuPage="controls";
     private RemoteNetworkStatistics.Snapshot network=new RemoteNetworkStatistics().snapshot(0);
     private RemoteVideoSettings settings=new RemoteVideoSettings(1);
@@ -235,7 +247,7 @@ final class SessionControls extends FrameLayout {
     private void closeMenu(boolean openingAnother){if(resolutionDialog!=null){resolutionDialog.dismiss();resolutionDialog=null;}resolutionButton=resolutionFeedback=null;bitrateRow=null;bitrateButton=null;if(menu!=null){removeView(menu);menu=null;menuScroll=null;}if(shield!=null){removeView(shield);shield=null;}videoFeedback=transferLabel=saveFileButton=null;privacyFeedback=privacyCaption=null;privacyButton=null;privacyIcon=null;trafficCells=null;trafficRows=null;networkDetails=null;encryptionLock=encryptionOpen=null;settingRows.clear();orb.setContentDescription(L10n.tr("展开远程控制菜单"));updateOrbIdleTimer();actions.gamepadMenuChanged(openingAnother);}
     private void openMenu(String page){
         cancelMouseInput();
-        closeMenu();menuPage=page;
+        closeMenu(true);menuPage=page;microphoneFeedback=microphoneButton=null;
         shield=new View(getContext()) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 // Let touches starting on the exposed bar reach its own buttons.
@@ -253,7 +265,7 @@ final class SessionControls extends FrameLayout {
         menu.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout header=ui.row();
         if(!page.equals("controls"))header.addView(ui.iconButton("back",L10n.tr("返回控制栏"),()->openMenu("controls")),ui.size(28,32));
-        TextView title=ui.text(page.equals("controls")?L10n.tr("●  已连接"):page.equals("video")?L10n.tr("画面设置"):L10n.tr("网络状态"),14,true);
+        TextView title=ui.text(page.equals("controls")?L10n.tr("●  已连接"):page.equals("video")?L10n.tr("画面设置"):page.equals("microphone")?L10n.tr("麦克风"):L10n.tr("网络状态"),14,true);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));header.addView(ui.iconButton("close",L10n.tr("关闭控制栏"),this::closeMenu),ui.size(30,32));menu.addView(header);ui.gap(menu,9);
         if(page.equals("video")){videoFeedback=ui.text("",12,false);videoFeedback.setTextColor(SECONDARY);videoFeedback.setPadding(0,0,0,ui.dp(9));menu.addView(videoFeedback);}
         ScrollView scroll=new ScrollView(getContext());menuScroll=scroll;menu.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout body=ui.column();scroll.addView(body);
@@ -287,6 +299,10 @@ final class SessionControls extends FrameLayout {
             privacyFeedback=ui.text("",11,false);privacyFeedback.setTextColor(SECONDARY);privacyFeedback.setPadding(0,ui.dp(7),0,0);privacyFeedback.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(privacyFeedback);renderPrivacy();
             ui.gap(body,7);transferLabel=ui.text(transferStatus,11,false);transferLabel.setTextColor(SECONDARY);transferLabel.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(transferLabel);
             saveFileButton=ui.action(L10n.tr("保存收到的文件"),BLUE,actions::saveFile);body.addView(saveFileButton);renderFileStatus();
+        }else if(page.equals("microphone")){
+            microphoneFeedback=ui.text("",13,false);microphoneFeedback.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(microphoneFeedback);ui.gap(body,12);
+            microphoneButton=ui.action("",BLUE,actions::microphone);body.addView(microphoneButton);ui.gap(body,12);
+            TextView help=ui.text(L10n.tr("声音只发送到当前会话；退到后台或进入画中画会停止录音，返回后需手动开启。"),12,false);help.setTextColor(SECONDARY);body.addView(help);renderMicrophone();
         }else if(page.equals("network")){
             networkPage(body);
         }else{

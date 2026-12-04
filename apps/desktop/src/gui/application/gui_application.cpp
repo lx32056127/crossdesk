@@ -1145,6 +1145,7 @@ struct GuiApplication::SlintUi {
   std::vector<DesktopTcpForward::Link> tcp_peers;
   std::vector<std::string> tcp_rows;
   std::vector<int> tcp_rule_ids;
+  std::vector<MicrophoneDevices::Device> mic_inputs, mic_outputs;
   std::chrono::steady_clock::time_point gallery_network_synced{};
   std::shared_ptr<slint::VectorModel<ui::GalleryNetworkDevice>> gallery_network_model =
       std::make_shared<slint::VectorModel<ui::GalleryNetworkDevice>>();
@@ -1895,6 +1896,43 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
+  main->on_mic_refresh([this, main] {
+    ui_->mic_inputs = microphone_.Inputs(); ui_->mic_outputs = microphone_.Outputs();
+    std::vector<slint::SharedString> inputs, outputs;
+    for (const auto& device : ui_->mic_inputs) inputs.push_back(UiText(device.name));
+    for (const auto& device : ui_->mic_outputs) outputs.push_back(UiText(device.name));
+    for (auto window : {ui_->main, ui_->wall}) {
+      window->set_mic_inputs(std::make_shared<slint::VectorModel<slint::SharedString>>(inputs));
+      window->set_mic_outputs(std::make_shared<slint::VectorModel<slint::SharedString>>(outputs));
+      window->set_mic_device(0);
+    }
+  });
+  main->on_mic_grant([this, main](bool allowed) {
+    const int peer = main->get_mic_selected(), device = main->get_mic_device();
+    if (peer < 0 || static_cast<size_t>(peer) >= ui_->tcp_peers.size()) return;
+    const auto link = ui_->tcp_peers[peer];
+    if (!link.host || TcpLink(link.peer, true) != link) return;
+    if (allowed && (device < 0 || static_cast<size_t>(device) >= ui_->mic_outputs.size())) return;
+    if (allowed && !tool_access_deadlines_.CanGrant(link)) { main->set_mic_error("此会话的工具授权已暂停，请在敏感工具权限中解除暂停"); return; }
+    if (!microphone_.Grant(link, allowed, allowed ? ui_->mic_outputs[device].id : 0))
+      main->set_mic_error("无法使用所选虚拟麦克风，请刷新设备后重试");
+    else main->set_mic_error("");
+    TickTcpForward();
+  });
+  main->on_mic_toggle([this, main] {
+    const int peer = main->get_mic_selected(), device = main->get_mic_device();
+    if (peer < 0 || static_cast<size_t>(peer) >= ui_->tcp_peers.size()) return;
+    const auto link = ui_->tcp_peers[peer];
+    if (link.host || TcpLink(link.peer, false) != link) return;
+    const auto send = [this](const auto& target, auto data) { return SendTcpFrame(target, data); };
+    const auto status = microphone_.Snapshot(link);
+    if (status.sending || status.starting) microphone_.Stop(link, send);
+    else if (device < 0 || static_cast<size_t>(device) >= ui_->mic_inputs.size() ||
+             !microphone_.Start(link, ui_->mic_inputs[device].id, send))
+      main->set_mic_error("无法开启麦克风，请确认录音权限、对端授权，且其他会话未占用麦克风");
+    else main->set_mic_error("");
+    TickTcpForward();
+  });
   main->on_power_grant([this, main](bool allowed) {
     const int index = main->get_power_selected();
     if (index < 0 || static_cast<size_t>(index) >= ui_->tcp_peers.size()) return;
@@ -6582,7 +6620,33 @@ void GuiApplication::TickTcpForward() {
     window->set_tcp_hosting(std::make_shared<slint::VectorModel<bool>>(hosting));
     window->set_tcp_selected(0);
     ui_->tcp_peers = links;
+    const int mic_selected = window->get_mic_selected();
+    const bool mic_valid = mic_selected >= 0 && static_cast<size_t>(mic_selected) < links.size();
+    const auto mic = mic_valid ? microphone_.Snapshot(links[mic_selected]) : DesktopMicrophone::Status{};
+    const bool mic_host = mic_valid && links[mic_selected].host;
+    window->set_mic_hosting(mic_host);
+    window->set_mic_allowed(mic.allowed);
+    window->set_mic_available(mic.available);
+    window->set_mic_active(mic_host ? mic.receiving : (mic.sending || mic.starting));
+    window->set_mic_waiting(mic.waiting);
+    window->set_mic_transmitting(std::any_of(links.begin(), links.end(), [this](const auto& link) {
+      const auto state = microphone_.Snapshot(link); return state.sending || state.starting;
+    }));
+    std::string mic_status;
+    if (mic_valid) {
+      if (!mic.known) mic_status = mic.error == "timeout" ? "对端未响应或不支持麦克风上行" : "正在查询麦克风能力…";
+      else if (mic_host && ui_->mic_outputs.empty()) mic_status = "未检测到 VB-CABLE 的 CABLE Input 端点，请安装后刷新设备";
+      else if (!mic_host && !mic.available) mic_status = "被控端未提供可用的 VB-CABLE 端点";
+      else if (!mic.allowed) mic_status = mic_host ? "当前未授权，控制端无法输入声音" : "需要被控端授权当前会话使用虚拟麦克风";
+      else if (!mic.error.empty()) mic_status = "麦克风已停止或未能开启，请检查音频设备和权限";
+      else if (mic.starting) mic_status = "正在等待对端开启虚拟麦克风…";
+      else if (mic.sending) mic_status = "正在向所选设备发送本机麦克风声音";
+      else if (mic.receiving) mic_status = "正在接收控制端声音并输入到虚拟麦克风";
+      else mic_status = "已授权，麦克风尚未开启";
+    }
+    window->set_mic_status(UiText(mic_status));
     const int selected = window->get_power_selected();
+    const bool valid = selected >= 0 && static_cast<size_t>(selected) < links.size();
     const auto power = valid ? power_control_.Snapshot(links[selected]) : DesktopPowerControl::Status{};
     window->set_power_hosting(valid && links[selected].host);
     window->set_power_supported(power.known && power.supported);

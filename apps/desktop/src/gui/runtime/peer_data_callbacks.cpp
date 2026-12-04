@@ -147,6 +147,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
 #endif
     if (!trusted) return;
   }
+  if (source_id == runtime->control_data_label_ && DesktopMicrophone::IsFrame(data, size)) {
+    if (!runtime->unattended_host_) {
+      if (auto link = runtime->TcpLink(remote_id, !viewer))
+        runtime->microphone_.Receive(*link, data, size);
+    }
+    return;
+  }
   if (source_id == runtime->control_data_label_ && DesktopPowerControl::IsFrame(data, size)) {
     if (!runtime->unattended_host_) {
       if (auto link = runtime->TcpLink(remote_id, !viewer))

@@ -902,6 +902,24 @@ export component MainWindow inherits Window {
     callback wake-delete(int);
     callback wake-grant(bool);
     callback wake-send();
+    in-out property <bool> mic-open;
+    in-out property <int> mic-selected;
+    in-out property <int> mic-device;
+    in property <[string]> mic-inputs;
+    in property <[string]> mic-outputs;
+    in property <bool> mic-hosting;
+    in property <bool> mic-allowed;
+    in property <bool> mic-available;
+    in property <bool> mic-active;
+    in property <bool> mic-waiting;
+    in property <bool> mic-transmitting;
+    in-out property <string> mic-status;
+    in-out property <string> mic-error;
+    callback mic-refresh;
+    callback mic-grant(bool);
+    callback mic-toggle;
+    changed mic-open => { if root.mic-open { root.mic-error = ""; root.mic-refresh(); } }
+    changed mic-selected => { root.mic-device = 0; root.mic-error = ""; }
     changed power-selected => { root.power-confirm = ""; root.power-error = ""; }
     changed power-open => { root.power-confirm = ""; root.power-error = ""; }
     changed wake-open => { root.wake-error = ""; if root.wake-open { root.wake-refresh(); } }
@@ -1051,7 +1069,7 @@ export component MainWindow inherits Window {
     // Automatic prompts must not interrupt another dialog or menu.
     private property <bool> main-unobstructed: !root.gallery-mode
         && !root.controller-panel-open && !root.menu-open && !root.settings-open
-        && !root.tcp-open && !root.account-open && root.otp-target == "" && !root.self-host-settings-open && !root.about-open && !root.feedback-open
+        && !root.tcp-open && !root.power-open && !root.wake-open && !root.tool-access-open && !root.mic-open && !root.gamepad-open && !root.account-open && root.otp-target == "" && !root.self-host-settings-open && !root.about-open && !root.feedback-open
         && !root.update-dialog-visible && !root.messages-open
         && !root.confirm-registration && !root.update-confirm-open
         && !root.reset-password-open && !root.alias-open
@@ -1551,7 +1569,7 @@ export component MainWindow inherits Window {
             z: 8;
             clicked => { root.open-gallery(); }
         }
-        WorkbenchButton {
+        forwarding-button := WorkbenchButton {
             visible: !root.gallery-mode;
             x: open-gallery-button.x + open-gallery-button.width + 6px; y: open-gallery-button.y;
             width: 82px; height: 28px; text: "TCP 转发"; z: 8;
@@ -3543,6 +3561,7 @@ export component MainWindow inherits Window {
                 request(op, a, b, c) => { root.account-action(op, a, b, c); }
                 configure => { root.self-host-settings-open = true; }
                 open-forwarding => { root.tcp-error = ""; root.tcp-open = true; }
+                open-microphone => { root.mic-open = true; }
                 open-wake => { root.wake-open = true; }
                 if root.settings-tab == 3: SettingsGroup {
                     title: GalleryStrings.texts[120];
@@ -3689,6 +3708,61 @@ export component MainWindow inherits Window {
         }
     }
 
+    if root.mic-open: Rectangle {
+        z: 54; background: #15223850;
+        TouchArea {}
+        mic-focus := FocusScope {
+            width: parent.width; height: parent.height;
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.mic-open = false; return accept; }
+                reject
+            }
+            Timer { interval: 1ms; running: true; triggered => { self.running = false; mic-focus.focus(); } }
+            SettingsDialog {
+                x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+                width: min(530px, parent.width - 16px); height: min(380px, parent.height - 16px);
+                title: "远程麦克风"; close-label: "关闭"; close => { root.mic-open = false; }
+                VerticalLayout {
+                    x: 22px; y: parent.content-top; width: parent.width - 44px;
+                    height: parent.height - self.y - 16px; spacing: 12px;
+                    if root.power-peers.length == 0: Text {
+                        text: "连接设备后，可发送麦克风声音或授权控制端输入。"; wrap: word-wrap; color: WorkbenchStyle.muted;
+                    }
+                    if root.power-peers.length > 0: GroupFilter {
+                        height: 32px; model: root.power-peers; system-count: 0; current-index <=> root.mic-selected;
+                    }
+                    Text { text: root.mic-status; color: WorkbenchStyle.text; wrap: word-wrap; }
+                    if root.mic-error != "": Text { text: root.mic-error; color: #b42318; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: root.mic-hosting ? "虚拟麦克风端点" : "本机录音设备"; color: WorkbenchStyle.muted; vertical-alignment: center; }
+                        SettingsButton { text: "刷新设备"; clicked => { root.mic-refresh(); } }
+                    }
+                    if (root.mic-hosting ? root.mic-outputs.length : root.mic-inputs.length) > 0: GroupFilter {
+                        height: 32px; model: root.mic-hosting ? root.mic-outputs : root.mic-inputs;
+                        system-count: 0; current-index <=> root.mic-device; enabled: !root.mic-active;
+                    }
+                    if root.power-peers.length > 0 && root.mic-hosting: SettingsButton {
+                        width: parent.width;
+                        text: root.mic-allowed ? "撤销此会话的麦克风输入权限" : "允许此会话输入到所选虚拟麦克风";
+                        enabled: root.mic-allowed || root.mic-outputs.length > 0;
+                        clicked => { root.mic-grant(!root.mic-allowed); }
+                    }
+                    if root.power-peers.length > 0 && !root.mic-hosting: SettingsButton {
+                        width: parent.width; primary: !root.mic-active;
+                        text: root.mic-active ? "停止发送麦克风" : "向所选设备发送麦克风";
+                        enabled: root.mic-active || (!root.mic-waiting && root.mic-allowed && root.mic-available && root.mic-inputs.length > 0);
+                        clicked => { root.mic-toggle(); }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    Text {
+                        text: "被控端需安装 VB-CABLE，并在目标应用中选择 CABLE Output 作为麦克风。断线自动停止，关闭此窗口不会停止已开启的麦克风。";
+                        font-size: 11px; color: WorkbenchStyle.muted; wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
     if root.wake-open: Rectangle {
         z: 54; background: #15223850;
         TouchArea {}

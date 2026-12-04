@@ -113,6 +113,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <string>${MACOS_MIN_VERSION}</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>CrossDesk sends microphone audio to the remote device only when you enable remote microphone sharing.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>应用需要发送 Apple 事件</string>
     <key>NSScreenCaptureUsageDescription</key>

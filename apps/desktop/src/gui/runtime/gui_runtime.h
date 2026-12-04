@@ -39,6 +39,7 @@
 #include "runtime/desktop_tcp_forward.h"
 #include "runtime/desktop_power_control.h"
 #include "runtime/desktop_wake_on_lan.h"
+#include "runtime/desktop_microphone.h"
 #include "runtime/display_subscriptions.h"
 #ifdef __APPLE__
 #include "platform/macos/gui/runtime/mac_permission_migration.h"
@@ -68,7 +69,9 @@ class GuiRuntime : protected gui_detail::GuiState {
   DesktopTcpForward tcp_forward_;
   DesktopPowerControl power_control_{NativePowerSupported(), ExecuteNativePower};
   DesktopWakeOnLan wake_on_lan_{NativeWakeSupported(), ExecuteNativeWake};
+  DesktopMicrophone microphone_{CreateMicrophoneDevices()};
   DisplaySubscriptions display_subscriptions_;
+  bool SendMicrophoneAudio(const DesktopTcpForward::Link&, std::string_view);
   std::optional<DesktopTcpForward::Link> TcpLink(const std::string& peer, bool host);
   bool SendTcpFrame(const DesktopTcpForward::Link& link, std::string_view data);
   std::mutex account_mutex_;

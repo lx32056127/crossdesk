@@ -287,6 +287,15 @@ function setup_targets()
         add_files("apps/desktop/tests/file_transfer_flow_test.cpp", "libs/wire/src/file_transfer.cpp")
     target_end()
 
+    target("microphone_session_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_packages("nlohmann_json")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/microphone_session_test.cpp",
+            "apps/desktop/src/gui/runtime/desktop_microphone.cpp")
+
     target("power_control_test")
         set_kind("binary")
         set_default(false)

@@ -219,7 +219,7 @@ private final class RemoteAudioPlayer {
             self.player.stop()
             self.engine.stop()
             self.queuedBuffers = 0
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            RemoteAudioSession.endPlayback()
         }
     }
 
@@ -258,10 +258,7 @@ private final class RemoteAudioPlayer {
     private func startIfNeeded() {
         guard enabled, !engine.isRunning else { return }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .moviePlayback,
-                                    options: [.mixWithOthers])
-            try session.setActive(true)
+            try RemoteAudioSession.beginPlayback()
             try engine.start()
             player.play()
         } catch {
@@ -322,6 +319,10 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var displayResolutions = RemoteDisplayResolutionState()
     @Published var privacyScreen = RemotePrivacyScreen() {
         didSet {
+            if privacyScreen.unlockNotice && !oldValue.unlockNotice {
+                stopGamepad()
+                stopMicrophone()
+            }
             let warning = privacyScreen.sessionWarning(at: privacyClock)
             if warning != lastPrivacyWarning {
                 lastPrivacyWarning = warning
@@ -378,7 +379,15 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var connectionFailureMessage: String?
     @Published private(set) var remoteUpdateMessage: String?
     @Published private(set) var remotePlatform: RemoteHostPlatform = .unknown
+
     @Published private(set) var remotePower = RemotePowerState()
+    @Published private(set) var remoteMicrophone = RemoteMicrophoneState()
+    @Published private(set) var microphonePermissionPending = false
+    @Published private(set) var microphonePermissionDenied = false
+    private var microphoneRequestGeneration: UInt64 = 0
+    private let microphoneCapture = RemoteMicrophoneCapture()
+    @Published private(set) var remoteGamepad = RemoteGamepadState()
+    private var controlMenuVisible = false
 
     let bridge = CrossDeskRTCBridge()
     private let networkPath = NWPathMonitor()
@@ -1264,6 +1273,38 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         remotePower = status
     }
 
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveMicrophoneStatus message: Data) {
+        guard hasNetworkConsent, isConnected, let value = RemoteMicrophoneState.read(message) else { return }
+        remoteMicrophone = value
+    }
+
+    func startMicrophone() {
+        guard hasNetworkConsent, isConnected, appIsActive, !pictureInPicture.isRendering,
+              !privacyScreen.unlockNotice, remoteMicrophone.canStart, !microphonePermissionPending else { return }
+        microphoneRequestGeneration &+= 1
+        let request = microphoneRequestGeneration
+        let epoch = remoteMicrophone.epoch
+        microphonePermissionPending = true
+        microphonePermissionDenied = false
+        AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self, self.microphoneRequestGeneration == request else { return }
+                self.microphonePermissionPending = false
+                self.microphonePermissionDenied = !granted
+                guard granted, self.hasNetworkConsent, self.isConnected, self.appIsActive,
+                      !self.pictureInPicture.isRendering, !self.privacyScreen.unlockNotice,
+                      self.remoteMicrophone.epoch == epoch, self.remoteMicrophone.canStart else { return }
+                self.bridge.setMicrophoneEnabled(true, epoch: epoch)
+            }
+        }
+    }
+
+    func stopMicrophone() {
+        microphoneRequestGeneration &+= 1
+        microphonePermissionPending = false
+        bridge.setMicrophoneEnabled(false, epoch: remoteMicrophone.epoch)
+    }
+
     func requestPower(_ action: String, delay: Int, epoch: UInt64) {
         guard hasNetworkConsent, appIsActive, isConnected, !privacyScreen.unlockNotice,
               remotePower.begin(action, delay: delay, epoch: epoch) else { return }
@@ -1273,6 +1314,14 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     var powerTargetName: String { activeDisplayName.isEmpty ? activeRemoteID : activeDisplayName }
 
     private func resetVideoSettings() {
+        stopGamepad()
+        remoteGamepad = RemoteGamepadState()
+        stopMicrophone()
+        remoteMicrophone = RemoteMicrophoneState()
+        microphonePermissionDenied = false
+        remotePower = RemotePowerState()
+        remoteTcpForward = RemoteTcpForwardState()
+        tcpPresets = []
         displayResolutionTimeoutTask?.cancel(); displayResolutionTimeoutTask = nil
         displayResolutions = RemoteDisplayResolutionState()
         privacyTimer?.invalidate(); privacyTimer = nil
@@ -1523,6 +1572,14 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         }
         isConnected = state.rawValue == 1
         if !isConnected {
+            stopGamepad()
+            remoteGamepad = RemoteGamepadState()
+            stopMicrophone()
+            remoteMicrophone = RemoteMicrophoneState()
+            remotePower = RemotePowerState()
+            remoteTcpForward = RemoteTcpForwardState()
+            remoteTerminal = RemoteTerminalState()
+            terminalHistory = ""
             cancelVideoRecovery()
         }
         isConnecting = [0, 2].contains(state.rawValue)

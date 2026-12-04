@@ -596,6 +596,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void disconnect(){confirmDisconnect();}public void display(){selectDisplay();}public void clipboard(){MainActivity.this.clipboard();}
             public void sendFile(){chooseFile();}public void saveFile(){saveReceivedFile();}public void secureAttention(){MainActivity.this.secureAttention();}
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
+            public void microphone(){toggleMicrophone();}
             public void power(){openPowerDialog();}
             public void files(){openFilesDialog();}
             public void transfers(){openFileTransfers(false);}
@@ -608,6 +609,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void videoSettings(int field,int value){RemoteVideoSettings.Values old=MainActivity.this.videoSettings.selection;updateVideoSettings(field==2?loadVideoProfile(value):new RemoteVideoSettings.Values(field==0?value:old.quality,field==1?value:old.frameRate,old.preference,field==3?value:old.bitrateMbps));}
         });controls.setHostPlatform(hostPlatform);controls.setRelative(preferences.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.attachGamePad(session,video);
+        microphoneChanged();
         video.videoBottomChanged = controls::videoBottomChanged;
         controls.attachMouseBar(safeArea,safeArea.indexOfChild(root),new VirtualMouseBar(ui,video.mouseInput));
         privacyChanged();
@@ -1004,9 +1006,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void controlFeedback(String message){
         toast(message);
     }
+    @Override public void microphoneChanged() {
+        if (controls != null && session != null) controls.microphone(session.microphone());
+    }
     @Override public void powerChanged() {
         if (powerDialog != null) powerDialog.refresh();
     }
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == 44) controlFeedback(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+                ? L10n.tr("已允许录音，请再次点击开启麦克风")
+                : L10n.tr("未授予录音权限，麦克风保持关闭"));
     }
     private void clipboard() {
         NativeSession target = session;
@@ -1439,6 +1449,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!entered){setPictureInPictureUi(false);prepareBackgroundSession(false);}
     }
     private void setPictureInPictureUi(boolean value){
+        if (value && session != null) { session.setMicrophoneForeground(false); session.setGamepadForeground(false); }
         pictureInPictureUi=value;
         if(value){releaseKeys();hideKeyboard();pageHost.finish();if(disconnectDialog!=null)disconnectDialog.dismiss();if(remoteUpdateDialog!=null)remoteUpdateDialog.dismiss();}
         if(controls!=null)controls.setPictureInPicture(value);

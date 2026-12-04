@@ -74,23 +74,6 @@ void SessionDeviceManager::SetNativeCursorPolicy(bool default_enabled, bool curr
 }
 #endif
 
-bool SessionDeviceManager::ShouldSendCapturedFrame(
-    std::chrono::steady_clock::time_point now, int fps) {
-  const auto interval =
-      std::chrono::nanoseconds(std::chrono::seconds(1)) / (fps > 0 ? fps : 1);
-  if (next_frame_deadline_ == std::chrono::steady_clock::time_point{}) {
-    next_frame_deadline_ = now;
-  }
-  if (now + kFrameDeadlineTolerance < next_frame_deadline_) {
-    return false;
-  }
-  next_frame_deadline_ += interval;
-  if (next_frame_deadline_ <= now) {
-    next_frame_deadline_ = now + interval;
-  }
-  return true;
-}
-
 void SessionDeviceManager::ResetCaptureMetrics() {
   std::lock_guard<std::mutex> lock(capture_metrics_mutex_);
   ++capture_metrics_generation_;

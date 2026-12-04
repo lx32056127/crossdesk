@@ -32,6 +32,7 @@ final class NativeSession implements AutoCloseable {
         default void fileTransfer(String name,double progress,boolean sending,File received) { }
         default void controlFeedback(String message) { }
         default void privacyChanged() { }
+        default void microphoneChanged() { }
         default void powerChanged() { }
         default void filesChanged() { }
         default void displayResolutionFailed(long requestId) { }
@@ -74,8 +75,13 @@ final class NativeSession implements AutoCloseable {
     private volatile boolean closed;
     private Surface surface;
     private volatile AudioPlayer audio;
+    private final MicrophoneRecorder microphoneRecorder = new MicrophoneRecorder();
+    private volatile boolean microphoneForeground;
+    private volatile RemoteMicrophone microphone = new RemoteMicrophone();
+    private String microphoneReport = "";
     private volatile RemotePower power = new RemotePower();
     private String powerReport = "";
+    private final java.util.concurrent.atomic.AtomicBoolean gamepadInputQueued = new java.util.concurrent.atomic.AtomicBoolean();
     RemotePower power() { return power; }
     void requestPower(String action, int delaySeconds, long epoch) {
         final long requestedAt = android.os.SystemClock.elapsedRealtime();
@@ -104,8 +110,56 @@ final class NativeSession implements AutoCloseable {
             if (!closed) main.postDelayed(this, 250);
         });
     }};
+    RemoteMicrophone microphone() { return microphone; }
+    void setMicrophoneForeground(boolean value) {
+        microphoneForeground = value;
+        if (!value) execute(() -> {
+            if (handle != 0) { nMicrophoneStop(handle); refreshMicrophone(); }
+            microphoneRecorder.close();
+        });
+    }
+    void toggleMicrophone() {
+        execute(() -> {
+            if (!connected || handle == 0) return;
+            boolean failed = false;
+            if (microphone.active()) nMicrophoneStop(handle);
+            else if (microphoneForeground) failed = !nMicrophoneStart(handle);
+            refreshMicrophone();
+            if (failed) ui(() -> listener.controlFeedback(microphone.message()));
+        });
+    }
+    private void refreshMicrophone() {
+        if (handle == 0) return;
+        String report = nMicrophoneTick(handle);
+        if (report == null || report.equals(microphoneReport)) return;
+        try {
+            microphone = new RemoteMicrophone(new JSONObject(report));
+            microphoneReport = report;
+            ui(() -> listener.microphoneChanged());
+        } catch (org.json.JSONException ignored) { }
+    }
+    private final Runnable microphoneTick = new Runnable() { public void run() {
+        execute(() -> {
+            if (connected && handle != 0) {
+                if (!microphoneForeground) nMicrophoneStop(handle);
+                refreshMicrophone();
+            }
+            if (!closed) main.postDelayed(this, microphone.active() ? 10 : 250);
+        });
+    }};
+    @SuppressWarnings("unused") private boolean onMicrophoneStart() {
+        return !closed && connected && microphoneForeground && microphoneRecorder.start(context);
+    }
+    @SuppressWarnings("unused") private void onMicrophoneStop() { microphoneRecorder.close(); }
+    @SuppressWarnings("unused") private byte[] onMicrophoneRead() {
+        return !closed && connected && microphoneForeground ? microphoneRecorder.poll() : null;
+    }
     private final SessionDocuments documents;
     private final RemoteFiles remoteFiles = new RemoteFiles();
+    private volatile long filesUiGeneration;
+    private volatile boolean filesVisible;
+    private long nextFilesUi;
+    private long fileNavigation;
     RemoteFiles files() { return remoteFiles; }
     void filesVisible(boolean value) { filesVisible = value; ++filesUiGeneration; }
     void fileOperation(JSONObject request, long epoch, java.util.function.LongConsumer done) {
@@ -595,6 +649,7 @@ final class NativeSession implements AutoCloseable {
             if (audio != null) { audio.close(); audio = null; }
             password = "";
             if (handle != 0) { nDestroy(handle); handle = 0; }
+            microphoneRecorder.close();
             documents.close();
             surface = null;
         });
@@ -639,8 +694,11 @@ final class NativeSession implements AutoCloseable {
     private static native boolean nPumpFiles(long handle);
     private static native byte[] nFileBrowserTick(long handle, long revision);
     private static native long nFileBrowserOperation(long handle, long epoch, byte[] request);
+    private static native String nMicrophoneTick(long handle);
     private static native String nPowerTick(long handle);
     private static native boolean nPowerRequest(long handle, String action, int delaySeconds, long epoch);
+    private static native boolean nMicrophoneStart(long handle);
+    private static native void nMicrophoneStop(long handle);
     private static native void nSurface(long handle, Surface surface);
     private static native void nVerifySignaling(long handle);
     private static native void nDestroy(long handle);

@@ -14,6 +14,7 @@ void GuiRuntime::RegisterStreams(MiniRtcPeerPtr* peer, size_t displays) {
     MiniRtcAddVideoStream(peer, id.c_str());
   }
   MiniRtcAddAudioStream(peer, audio_label_.c_str());
+  MiniRtcAddAudioStream(peer, kMicrophoneAudioStream);
   MiniRtcAddDataStream(peer, data_label_.c_str(), false);
   for (const auto& label :
        {mouse_label_, keyboard_label_, control_data_label_, file_label_,
@@ -275,6 +276,20 @@ bool GuiRuntime::SendTcpFrame(const DesktopTcpForward::Link& link, std::string_v
       control_data_label_.c_str(), wire.data(), wire.size()) == 0;
 }
 
+bool GuiRuntime::SendMicrophoneAudio(const DesktopTcpForward::Link& link, std::string_view pcm) {
+  if (link.host || pcm.size() != 960 || TcpLink(link.peer, false) != link) return false;
+  const auto remote = FindRemoteSession(link.peer);
+  if (!remote) return false;
+  std::shared_lock lock(remote_sessions_mutex_);
+  if (std::to_string(remote->instance_id_) != link.session || remote->closing_ ||
+      !remote->peer_ || !remote->peer_events_) return false;
+  const auto wire = remote->peer_events_->WireId(link.peer);
+  MiniRtcAudioFrame frame{};
+  frame.data = pcm.data(); frame.size = pcm.size();
+  frame.captured_timestamp = MiniRtcGetSystemTimeMicros(remote->peer_);
+  return MiniRtcSendAudioFrameToPeer(remote->peer_, &frame, kMicrophoneAudioStream,
+      wire.data(), wire.size()) == 0;
+}
 
 void GuiRuntime::BeginShutdown() {
   if (stopping_) return;
