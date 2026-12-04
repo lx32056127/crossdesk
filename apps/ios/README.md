@@ -20,6 +20,56 @@ Open **Game mode** in the floating session menu. The stick defaults to WASD and 
 
 Tap the gear, then tap a button or the stick to select it. A yellow outline and percentage mark the selection. Drag it to move it, or pinch with two fingers to resize from 50% to 300%. Lift either finger to save. Tap the selected control again to change its bindings, enter a precise size or remove an action button. Each profile remembers the size of each control. Use **+** to add keyboard or mouse buttons. The **Layout profiles** menu lets you duplicate, name and switch profiles. The device saves up to 12 profiles with up to 12 action buttons each.
 
+## Session tools
+
+The floating menu includes **Power management**, **Port forwarding**, **Remote terminal**,
+**Microphone**, and **Physical gamepad**. Each uses the desktop session protocol and
+requires the corresponding permission on the controlled computer.
+
+Power actions include lock, restart, shutdown, a delay of 0–1440 minutes, and cancellation.
+Confirmations name the target device and expire with the connection. Disconnecting or
+revoking permission cancels that connection's scheduled operation.
+
+Port forwarding listens only on `127.0.0.1`; the computer chooses the shared service's
+actual target. Save up to 32 port presets per server/device. Selecting a saved preset fills
+the form; it does not open a listener. iOS closes listeners on backgrounding, so forwarding
+requires the app to remain in the foreground and must be restarted manually after return.
+
+The full-screen terminal supports up to five PowerShell/CMD sessions, color and Unicode,
+resize, common special keys, explicit text/Enter submission, and selectable history.
+The desktop must run with administrator rights and grant terminal access. Closing the
+panel retains the terminal; ending a tab or disconnecting closes it. Pending input expires
+on changing tabs, closing the panel, backgrounding, or reconnecting.
+
+Microphone capture starts only after the user's tap, system recording permission, and
+remote authorization. The desktop needs VB-CABLE; the app does not install that driver.
+Audio is sent only to the selected session. Backgrounding, PiP, disconnecting, revoked
+permission, and device interruptions stop capture; it never restarts automatically.
+
+Connect a compatible controller through iOS settings, select it under **Physical gamepad**,
+and enable it. The Windows host needs ViGEmBus and gamepad authorization. Close the
+control menu to play. Opening controls or the terminal and losing app focus neutralizes
+input; backgrounding/PiP/disconnecting stops it until explicitly enabled again. Rumble
+uses the selected controller's supported haptic engines, never the phone's vibration motor.
+
+These tool integrations have local Swift state/queue tests and shared native protocol
+regressions. The latest additions still require an Apple SDK build and device testing.
+
+## File transfers
+
+Send one file at a time using the system document picker. The sender yields between
+chunks and bounds unacknowledged file data to 1 MiB, so sending a large file no longer
+runs a whole-file loop on the queue used for remote controls. Progress follows accepted
+bytes. The original picked file is retained, and document-provider access is released
+when the transfer ends or the session disconnects.
+
+Completed downloads remain in `Documents/Received` and can be managed through Files.
+Incomplete downloads use staging directories, are not published as completed files,
+and are removed on disconnect. Conflicting names never overwrite an existing file.
+The shared engine has native regression coverage; the updated iOS bridge still requires
+an Apple SDK build and a device transfer test. A remote file browser and transfer-task
+controls equivalent to the Android additions are not yet present in this target.
+
 ## Trusted device authentication
 
 Open **Settings → This device’s pairing info** to view the fingerprint and copy the public pairing information. Import it under **Manage trusted devices → Add a trusted device** on the controlled desktop and compare fingerprints. Once trusted, this iPhone or iPad can connect with **Only allow trusted devices** enabled. The connection password is still required.
