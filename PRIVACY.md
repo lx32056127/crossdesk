@@ -1,12 +1,12 @@
 # CrossDesk Privacy Policy
 
-Last updated: October 15, 2026
+Last updated: December 4, 2026
 
 [中文](#中文) | [English](#english)
 
 ## 中文
 
-更新日期：2026 年 10 月 15 日
+更新日期：2026 年 12 月 4 日
 
 CrossDesk 重视您的个人信息与隐私保护。本政策说明我们在提供远程桌面服务时如何处理相关信息，以及您可以如何管理授权、保存的内容和数据请求。请在使用前阅读并了解本政策。
 
@@ -46,6 +46,8 @@ Android 中的设备身份及您选择保存的访问密码使用 Android Keysto
 
 **接收的文件。** iOS 接收文件保存在本应用的文件目录中，您可通过系统“文件”应用管理或删除。清除画面预览不会删除接收文件或最近连接记录。
 
+Android 远程文件管理仅在您主动操作时浏览或修改已连接电脑的目录和文件。手机接收的文件及发送暂存副本保存在应用私有会话缓存中，会话关闭后清理。请在会话结束前通过系统文件选择器保存需要保留的接收文件；关闭进度窗口只隐藏窗口，不取消传输或删除文件。电脑不能通过此入口浏览或修改手机文件库。
+
 **服务端记录。** 为支持再次连接、服务运维和安全排查，设备身份、状态、关联记录及运行日志可能在连接结束后继续保存。保存范围和期限受服务运行需要、部署规则及适用的保留要求约束。您可以通过下述联系方式查询与您设备相关的信息及保存期限，或提出删除请求。撤回隐私授权、删除本地记录或卸载客户端，不会自动删除已产生的服务端记录；日志、备份和快照需分别核查和处理。
 
 iOS 通过系统钥匙串和文件保护机制保护相应本地数据，默认信令连接进行 TLS 证书校验。请妥善保管设备和连接凭据，避免向无关人员共享访问密码。
@@ -60,9 +62,11 @@ Android 与鸿蒙移动端默认信令连接同样进行 TLS 证书校验。
 
 **撤回同意。** 您可以在“设置 → 隐私 → 隐私与授权”中查看隐私政策、授权状态或撤回授权。客户端将停止远程会话、信令连接和版本检查，关闭并清除本地画面预览。再次使用连接功能前需重新同意；重新同意不会自动开启画面预览保存。撤回不影响撤回前已经发生的信息处理，也不等同于删除服务端数据。
 
-**系统权限与会话功能。** iOS 客户端作为控制端接收远程电脑的画面与音频，不采集本机屏幕、摄像头或麦克风。局域网访问权限用于连接本地网络中的设备，您可在系统设置中管理。发送文件通过系统文件选择器选择，不要求开放整个文件库。当前 iOS 界面不读取或发送本机剪贴板文本；远端发送的剪贴板文本可在会话中写入本机剪贴板。
+**系统权限与会话功能。** iOS 客户端作为控制端接收远程电脑的画面与音频，不采集本机屏幕或摄像头。只有您手动开启远程麦克风、授予系统录音权限且被控端授权后，才采集本机麦克风并向当前电脑发送声音；后台、画中画、断线或撤权后停止，返回前台不自动开启，不将录音保存为本地文件。局域网访问权限用于连接本地网络中的设备，您可在系统设置中管理。发送文件通过系统文件选择器选择，不要求开放整个文件库。您主动发送剪贴板时读取本机文本；远端发送的文本可在会话中写入本机剪贴板，两个方向均可单独关闭。
 
-Android 客户端同样作为控制端接收远程画面与音频，不采集本机屏幕、摄像头或麦克风。发送及保存文件通过系统文件选择器完成，不要求开放整个文件库。剪贴板文本仅在您主动发送或复制远端文本时传输或写入本机，会话结束时清除应用内缓存的远端剪贴板文本。
+Android 客户端同样作为控制端接收远程画面与音频，不采集本机屏幕或摄像头。远程麦克风仅在您手动开启、授予系统录音权限且被控端授权后向当前电脑发送声音；后台、画中画、断线或撤权后停止，返回前台不自动开启，不将录音保存为本地文件。发送及保存文件通过系统文件选择器完成，不要求开放整个文件库。剪贴板文本仅在您主动发送或复制远端文本时传输或写入本机，会话结束时清除应用内缓存的远端剪贴板文本。
+
+iOS 和 Android 的实体手柄仅向您开启的当前会话传输输入，震动回传仅作用于所选手柄。远程终端命令由您主动发送，输出历史保留在内存中，复制需主动操作。端口映射仅在您手动启动后转发被控端已共享的服务；保存的规则是本地配置，不保存会话授权，载入规则不会自动开启转发。
 
 Android 远程会话优先使用系统画中画在切换应用后继续显示画面。画中画不可用时，通过前台服务和连接通知保持您已建立的远程连接；后台暂停本地画面渲染和音频播放，不申请悬浮窗权限。通知权限用于提供返回及断开入口，CPU 唤醒锁用于会话后台期间维持连接，返回前台或会话结束时释放。您可以在应用或连接通知中断开，移除应用任务也会结束会话及保活服务。
 
@@ -90,7 +94,7 @@ Android 远程会话优先使用系统画中画在切换应用后继续显示画
 
 ## English
 
-Updated: October 15, 2026
+Updated: December 4, 2026
 
 CrossDesk respects your privacy. This policy explains how information is processed when we provide remote desktop services and how you can manage consent, locally saved content and data requests. Please read this policy before using the software.
 
@@ -130,6 +134,8 @@ On Android, device identities and access passwords you choose to save are encryp
 
 **Received files.** Received files on iOS are stored in the app's file directory and can be managed or deleted through Files. Clearing previews does not delete received files or recent-connection records.
 
+Android remote file management browses or modifies files and folders on the connected computer only when you request an operation. Received files and temporary upload copies remain in private session cache, which is cleared when the session closes. Save received files you want to keep through the system document picker before ending the session. Closing the progress window only hides it; it does not cancel transfers or delete files. The computer cannot use this feature to browse or modify the phone's file library.
+
 **Server records.** Device identities, presence, associations and operational logs may remain after a connection ends to support reconnection, service operation and security troubleshooting. Their scope and retention depend on operational needs, deployment rules and applicable retention requirements. You can contact us below to ask about records and retention periods related to your device or request deletion. Withdrawing network consent, deleting local records or uninstalling the client does not automatically delete existing server records. Logs, backups and snapshots require separate review and handling.
 
 On iOS, the system Keychain and file protection mechanisms protect the relevant local data, and default signaling connections validate TLS certificates. Keep your devices and connection credentials secure and avoid sharing access passwords with unrelated people.
@@ -144,9 +150,11 @@ HarmonyOS mobile uses the system Asset Store to encrypt device identities and sa
 
 **Withdrawal.** You can review the privacy policy and your authorization status or withdraw consent in Settings → Privacy → Privacy and Authorization. The client stops remote sessions, signaling and version checks, disables preview saving and clears local previews. Consent is required again before reconnecting. Agreeing again does not automatically enable preview saving. Withdrawal does not undo processing that already occurred or delete server data.
 
-**System permissions and session features.** The iOS client receives remote computer screens and audio as a controller; it does not capture the local screen, camera or microphone. Local network access supports connections to devices on your network and can be managed in system settings. File sending uses the system document picker without requiring access to the entire file library. The current iOS interface does not read or send local clipboard text. Text sent by the remote device may be written to the local clipboard during a session.
+**System permissions and session features.** The iOS client receives remote computer screens and audio as a controller; it does not capture the local screen or camera. Microphone audio is captured and sent only to the current computer after you manually enable it, grant system recording permission, and obtain the remote computer's authorization. Backgrounding, Picture in Picture, disconnecting, or revocation stops capture; returning to the foreground does not restart it. Audio is not saved as a local recording. Local network access supports connections to devices on your network and can be managed in system settings. File sending uses the system document picker without requiring access to the entire file library. Local clipboard text is read when you choose to send it; remote text can be written to the local clipboard during a session. Either direction can be disabled independently.
 
-The Android client also receives remote screens and audio as a controller and does not capture the local screen, camera or microphone. Sending and saving files uses the system document picker without requiring access to the entire file library. Clipboard text is transmitted or written locally only when you explicitly send text or copy remote text. The app clears cached remote clipboard text when the session ends.
+The Android client also receives remote screens and audio as a controller and does not capture the local screen or camera. Microphone audio is sent only to the current computer after you manually enable it, grant system recording permission, and obtain the remote computer's authorization. Capture stops on backgrounding, Picture in Picture, disconnecting, or revocation and never restarts automatically or saves a local recording. Sending and saving files uses the system document picker without requiring access to the entire file library. Clipboard text is transmitted or written locally only when you explicitly send text or copy remote text. The app clears cached remote clipboard text when the session ends.
+
+On iOS and Android, physical gamepad input is sent only to the session you enable, and rumble feedback uses only the selected controller. Terminal commands are sent by your explicit action; output history stays in memory and copying requires a user action. Port forwarding starts manually and uses services shared by the remote computer. Saved rules contain local configuration, do not persist session grants, and do not automatically start forwarding when loaded.
 
 Android remote sessions prefer system picture-in-picture to continue displaying video when you switch apps. If picture-in-picture is unavailable, a foreground service and connection notification maintain the remote connection you have established. Local video rendering and audio playback pause in the background; no overlay permission is requested. Notification permission provides return and disconnect actions. A CPU wake lock helps maintain the connection while the session is backgrounded and is released on foreground return or session end. You can disconnect in the app or its connection notification; removing the app task also ends the session and its foreground service.
 

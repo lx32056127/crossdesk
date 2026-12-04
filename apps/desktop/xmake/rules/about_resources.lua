@@ -56,6 +56,18 @@ rule("crossdesk.about_resources")
             documents = {{title = "GNU LGPL v3", text = read("deps/submodules/minirtc/LICENSE")},
                          {title = "GNU GPL v3", text = read("LICENSE")}}
         }}
+        if target:is_plat("windows") then
+            table.insert(components, {
+                id = "vigem-client", name = "ViGEmClient", version = "b66d02d57e32 + callback lifetime fix",
+                license = "MIT", sourceURL = "https://github.com/nefarius/ViGEmClient/tree/b66d02d57e32cc8595369c53418b843e958649b4",
+                documents = {{title = "MIT", text = read("deps/thirdparty/vigem-client/LICENSE")}}
+            })
+        end
+        table.insert(components, {
+            id = "libvterm", name = "libvterm", version = "0.3.3",
+            license = "MIT", sourceURL = "https://github.com/neovim/libvterm/tree/9d6d2112335080312ef8c36667fa717ded4f7daf",
+            documents = {{title = "MIT", text = read("deps/thirdparty/libvterm/LICENSE")}}
+        })
         if target:is_plat("macosx") then
             table.insert(components, {
                 id = "snug", name = "Snug (virtual display)", version = "2.8.0",
@@ -108,6 +120,10 @@ rule("crossdesk.about_resources")
                     end
                     if name == "slint" then
                         table.insert(item.documents, {title = "GNU GPL v3", text = read("LICENSE")})
+                    end
+                    if name == "picoquic" then
+                        item.sourceURL = "https://github.com/private-octopus/picoquic/tree/353b1f611bb884b0055695557407349be87e0457"
+                        assert(#item.documents >= 5, "QUIC dependency notices are missing; reinstall picoquic")
                     end
                     table.insert(components, item)
                 end

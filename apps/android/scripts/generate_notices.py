@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from urllib.parse import quote
 
@@ -75,6 +76,11 @@ def write_pages(output, catalog, additional, revision, minirtc):
         ('原生构建脚本', ANDROID / 'scripts/build_native.py'),
         ('SVT-AV1 构建配方', ROOT / 'deps/submodules/minirtc/thirdparty/svt-av1/xmake.lua'),
     ]
+    if any(component['id'] == 'picoquic' for component in additional):
+        bundled += [
+            ('QUIC 构建配方', MINIRTC / 'thirdparty/picoquic/xmake.lua'),
+            ('QUIC 内存私钥补丁', MINIRTC / 'thirdparty/picoquic/patches/memory_private_key.patch'),
+        ]
     build_documents = []
     for index, (title, path) in enumerate(bundled):
         asset = f'about/build/{index}.txt'
@@ -83,7 +89,7 @@ def write_pages(output, catalog, additional, revision, minirtc):
         target.write_text(path.read_text(), encoding='utf-8')
         build_documents.append({'title': title, 'asset': asset})
     for component in components:
-        if component['id'] in {'minirtc', 'glib', 'libnice', 'openfec', 'openh264', 'openssl3', 'svt-av1'}:
+        if component['id'] in {'minirtc', 'glib', 'libnice', 'openfec', 'openh264', 'openssl3', 'svt-av1', 'picoquic'}:
             component['buildDocuments'] = build_documents[1:]
         documents = []
         for index, document in enumerate(component['documents']):
@@ -117,6 +123,10 @@ def write_pages(output, catalog, additional, revision, minirtc):
 
 def main():
     output = ANDROID / 'app/build/generated/notices'
+    # This directory is exclusively generated. Remove assets for dependencies
+    # disabled since the previous build as well as their catalog entries.
+    if output.exists():
+        shutil.rmtree(output)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'PRIVACY.md').write_text((ROOT / 'PRIVACY.md').read_text(encoding='utf-8'), encoding='utf-8')
     catalog = json.loads((ROOT / 'apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json').read_text())
@@ -140,6 +150,13 @@ def main():
         for document in component['documents']:
             parts.extend([document['title'], document['text']])
     additional = json.loads((ANDROID / 'licenses/additional-notices.json').read_text())
+    runtime = json.loads((ANDROID / '.native/runtime-notices.json').read_text())
+    additional.extend(runtime['components'])
+    additional.append({
+        'id': 'libvterm', 'name': 'libvterm', 'version': '0.3.3', 'license': 'MIT',
+        'sourceURL': 'https://github.com/neovim/libvterm/tree/9d6d2112335080312ef8c36667fa717ded4f7daf',
+        'documents': [{'title': 'MIT', 'text': (ROOT / 'deps/thirdparty/libvterm/LICENSE').read_text()}],
+    })
     additional.append({
         'id': 'qrcodegen', 'name': 'QR Code generator', 'version': '1.8.0', 'license': 'MIT',
         'sourceURL': 'https://github.com/nayuki/QR-Code-generator/tree/v1.8.0',

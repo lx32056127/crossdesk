@@ -629,6 +629,22 @@
       "notice_prefixes": [
         "zlib.h"
       ]
+    },
+    {
+      "id": "libvterm",
+      "name": "libvterm",
+      "version": "0.3.3",
+      "license": "MIT",
+      "source": {
+        "kind": "repository",
+        "url": "https://github.com/neovim/libvterm",
+        "revision": "9d6d2112335080312ef8c36667fa717ded4f7daf"
+      },
+      "documents": [
+        {
+          "path": "deps/thirdparty/libvterm/LICENSE"
+        }
+      ]
     }
   ],
   "toolchain": {
