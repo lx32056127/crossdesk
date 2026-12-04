@@ -333,6 +333,14 @@ void PeerEventHandler::OnReceiveDataBuffer(
       std::lock_guard lock(props->video_settings_mutex_);
       if (!props->video_settings_supported_ ||
           (remote_action.vs.frame_rate > 60 && !props->high_frame_rate_supported_)) return;
+      if (remote_action.vs.request_id == props->video_settings_.request_id &&
+          props->video_settings_.color_settings &&
+          (!remote_action.vs.color_settings ||
+           remote_action.vs.full_chroma != props->video_settings_.full_chroma)) remote_action.vs.accepted = false;
+      if (remote_action.vs.request_id == props->video_settings_.request_id &&
+          props->video_settings_.hdr_settings &&
+          (!remote_action.vs.hdr_settings || remote_action.vs.hdr_video != props->video_settings_.hdr_video))
+        remote_action.vs.accepted = false;
       if (remote_action.vs.accepted &&
           (!props->applied_video_settings_.accepted ||
            static_cast<int32_t>(remote_action.vs.request_id -
@@ -363,11 +371,21 @@ void PeerEventHandler::OnReceiveDataBuffer(
         !runtime->IsAuthorizedController(remote_id))
       return;
     const auto& settings = remote_action.vs;
-    remote_action.vs.accepted =
+    const bool color_allowed = (!settings.full_chroma ||
+        (settings.color_settings && runtime->devices_.SupportsFullChroma())) &&
+        (!settings.hdr_video || (settings.hdr_settings && runtime->devices_.SupportsHdr()));
+    const auto reservation = color_allowed ? runtime->devices_.ReserveVideoColors(remote_id,
+        settings.color_settings ? int(settings.full_chroma) : -1,
+        settings.hdr_settings ? int(settings.hdr_video) : -1) : std::nullopt;
+    remote_action.vs.accepted = reservation &&
         (settings.frame_rate <= 60 || ScreenCapturer::kSupportsHighFrameRate) &&
         MiniRtcUpdateVideoAdvancedSettings(bound_peer, wire_id.data(), wire_id.size(),
             static_cast<MiniRtcVideoQuality>(settings.quality), settings.frame_rate,
-            static_cast<MiniRtcVideoDegradationPreference>(settings.preference)) == 0;
+            static_cast<MiniRtcVideoDegradationPreference>(settings.preference),
+            reservation->mode.full_chroma, reservation->mode.hdr) == 0;
+    remote_action.vs.accepted = remote_action.vs.accepted && runtime->IsAuthorizedController(remote_id);
+    if (reservation && !runtime->devices_.CompleteVideoColors(*reservation, remote_action.vs.accepted))
+      remote_action.vs.accepted = false;
     if (remote_action.vs.accepted)
       runtime->preview_subscriptions_.SetVideoFrameRate(remote_id, settings.frame_rate);
     LOG_INFO(
@@ -534,6 +552,12 @@ void PeerEventHandler::OnReceiveDataBuffer(
         }
         props->preview_fps15_supported_ = remote_action.i.supports_deskhub_fps15;
         props->preview_bandwidth_supported_ = remote_action.i.supports_deskhub_bandwidth;
+        props->full_chroma_supported_ = remote_action.i.supports_full_chroma && MiniRtcSupportsFullChroma(false);
+        props->hdr_video_supported_ = remote_action.i.supports_hdr_video && MiniRtcSupportsHdr(false);
+        props->video_settings_.hdr_settings = props->hdr_video_supported_;
+        if (!props->hdr_video_supported_) props->video_settings_.hdr_video = false;
+        props->video_settings_.color_settings = props->full_chroma_supported_ || props->hdr_video_supported_;
+        if (!props->full_chroma_supported_) props->video_settings_.full_chroma = false;
         props->video_settings_supported_ =
             remote_action.i.supports_video_settings;
         if (first_advertisement && props->video_settings_supported_) {

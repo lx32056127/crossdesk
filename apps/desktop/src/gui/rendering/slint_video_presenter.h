@@ -35,6 +35,7 @@ class SlintVideoPresenter {
 public:
   struct Frame {
     std::shared_ptr<std::vector<unsigned char>> nv12;
+    std::shared_ptr<std::vector<unsigned char>> bgra;
     int width = 0;
     int height = 0;
     uint64_t sequence = 0;

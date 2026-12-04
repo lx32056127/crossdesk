@@ -74,6 +74,13 @@ inline const MiniRtcNativeVideoFrame *GetOpenGlNativeFrame(
       native->height > static_cast<uint32_t>(std::numeric_limits<int>::max())) {
     return nullptr;
   }
+  if (native->type == MiniRtcNativeVideoFrameCpuBgra)
+    return native->payload.cpu_bgra.pixels && native->width <= UINT32_MAX / 4 &&
+                   native->payload.cpu_bgra.stride >= native->width * 4 ? native : nullptr;
+  if (native->type == MiniRtcNativeVideoFrameCpuP010)
+    return native->payload.cpu_p010.pixels && native->width <= UINT32_MAX / 2 &&
+                   !(native->payload.cpu_p010.stride & 1U) &&
+                   native->payload.cpu_p010.stride >= native->width * 2 ? native : nullptr;
   if (native->type == MiniRtcNativeVideoFrameCpuNv12) {
     return native->payload.cpu_nv12.y_plane &&
                    native->payload.cpu_nv12.uv_plane &&

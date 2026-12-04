@@ -8,6 +8,8 @@
 #define _SCREEN_CAPTURER_FACTORY_H_
 
 #include "screen_capturer.h"
+#include <atomic>
+#include <memory>
 
 namespace crossdesk {
 
@@ -17,6 +19,11 @@ class ScreenCapturerFactory {
 
  public:
   ScreenCapturer* Create();
+#ifdef _WIN32
+  std::unique_ptr<ScreenCapturer> CreateSupplementary(const std::atomic<int>* frame_rate);
+#else
+  std::unique_ptr<ScreenCapturer> CreateSupplementary(const std::atomic<int>*) { return {}; }
+#endif
 };
 }  // namespace crossdesk
 #endif

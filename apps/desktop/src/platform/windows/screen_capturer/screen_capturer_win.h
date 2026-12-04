@@ -43,6 +43,11 @@ class ScreenCapturerWin : public ScreenCapturer {
   int Start(bool show_cursor) override;
   int Stop() override;
   void SetCaptureFrameRate(int fps) override;
+  bool SetFullChroma(bool enabled);
+  bool SupportsFullChroma();
+  bool SupportsHdr();
+  bool SetHdr(bool enabled);
+
   // Applied on the capture-management thread, including secure-desktop capture.
   void SetCursorCapture(bool enabled) {
     show_cursor_.store(enabled, std::memory_order_relaxed);
@@ -68,10 +73,19 @@ class ScreenCapturerWin : public ScreenCapturer {
   // Query synchronously inside the frame callback, on the delivering thread.
   // This describes the actual frame, independently of service status polling.
   static bool CurrentFrameIsFromSecureDesktop();
+  // Polled by supplemental DXGI outputs. Do not run WTS/pipe queries on the
+  // per-frame path; the existing capture worker publishes desktop transitions.
+  bool CanCaptureAdditionalDisplays() const {
+    return running_.load(std::memory_order_relaxed) &&
+        !secure_desktop_capture_active_.load(std::memory_order_relaxed) &&
+        !post_secure_desktop_waiting_for_frame_.load(std::memory_order_relaxed);
+  }
 
  private:
   // Outlives each backend, including replacement sessions after fallback.
   std::atomic<int> capture_frame_rate_{60};
+  std::atomic<bool> full_chroma_{false};
+  std::atomic<bool> hdr_video_{false};
   std::unique_ptr<ScreenCapturer> impl_;
   // Serializes backend replacement (secure-desktop recovery runs on the
   // management thread) against the public entry points that dereference it.

@@ -9,7 +9,7 @@
 
 #include <Windows.h>
 #include <d3d11.h>
-#include <dxgi1_2.h>
+#include <dxgi1_6.h>
 #include <wrl/client.h>
 
 #include <array>
@@ -30,10 +30,16 @@ namespace crossdesk {
 class CursorFrameCompositor;
 class DxgiNv12Frames;
 class IntelCaptureDemand;
+class DxgiHdrConverter;
 
 class ScreenCapturerDxgi : public ScreenCapturer {
  public:
-  explicit ScreenCapturerDxgi(const std::atomic<int>* live_frame_rate = nullptr);
+  explicit ScreenCapturerDxgi(const std::atomic<int>* live_frame_rate = nullptr,
+                               const std::atomic<bool>* full_chroma = nullptr,
+                               const std::atomic<bool>* hdr_video = nullptr);
+  void SetFullChroma(bool enabled) { local_full_chroma_.store(enabled); }
+  void SetHdr(bool enabled) { local_hdr_.store(enabled); }
+  bool SupportsHdr();
   ~ScreenCapturerDxgi();
 
  public:
@@ -69,6 +75,7 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   struct FrameCursor;
   bool EnumerateDisplays();
   bool CreateDuplicationForMonitor(int monitor_index);
+  bool OutputUsesHdr(int monitor_index) const;
   void CaptureLoop();
   bool QueueReadback(ID3D11Texture2D* texture, bool cursor_embedded);
   HRESULT ConvertFrame(ID3D11Texture2D* staging, int frame_monitor,
@@ -110,6 +117,16 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   std::thread thread_;
   int fps_ = 60;
   const std::atomic<int>* const live_frame_rate_;
+  const std::atomic<bool>* const live_full_chroma_;
+  std::atomic<bool> local_full_chroma_{false};
+  bool full_chroma_ = false;
+  const std::atomic<bool>* const live_hdr_;
+  std::atomic<bool> local_hdr_{false};
+  bool hdr_video_ = false;
+  bool hdr_output_ = false;
+  std::unique_ptr<DxgiHdrConverter> hdr_converter_;
+  std::shared_ptr<const MiniRtcNativeVideoFrame> hdr_frame_;
+  std::vector<uint8_t> bgra_frame_;
   cb_desktop_data callback_ = nullptr;
   std::mutex switch_mutex_;
 

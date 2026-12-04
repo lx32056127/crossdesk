@@ -38,8 +38,13 @@ export global StreamStrings {
     in-out property <string> frame-rate: "Capture frame rate";
     in-out property <string> adaptation-policy: "Video preference";
     in-out property <string> game-low-latency: "Gaming";
+    in-out property <string> office-high-quality: "Office";
+    in-out property <string> video-hdr-hint: "HDR uses 10-bit color. SDR displays use tone mapping. Selecting HDR switches to 4:2:0.";
+    in-out property <string> video-chroma: "Color sampling";
+    in-out property <string> video-chroma-hint: "4:4:4 preserves fine colored text and uses more bandwidth.";
     in-out property <string> video-bitrate: "Video limit (Mbps)";
     in-out property <string> video-bitrate-hint: "0: Auto. 1–100: video ceiling; actual rate adapts to the network.";
+    in-out property <string> apply: "Apply";
     in-out property <string> quality-low: "Low";
     in-out property <string> quality-medium: "Medium";
     in-out property <string> quality-high: "High";
@@ -438,6 +443,14 @@ export component StreamWindow inherits Window {
     in-out property <int> frame-rate-index: 1;
     in-out property <int> adaptation-policy-index: 1;
     callback change-video-settings(int, int, int);
+    callback change-video-mode(int);
+    in property <bool> video-chroma-supported: false;
+    in property <bool> video-chroma-enabled: false;
+    in property <bool> video-full-chroma: false;
+    callback change-video-chroma(bool);
+    in property <bool> video-hdr-supported: false;
+    in property <bool> video-hdr-enabled: false;
+    callback change-video-hdr(bool);
     in property <bool> video-bitrate-supported: false;
     in property <bool> video-bitrate-enabled: false;
     in property <int> video-bitrate-mbps: 0;
@@ -585,6 +598,10 @@ export component StreamWindow inherits Window {
     private property <length> settings-content-height:
         (root.video-settings-enabled && root.video-settings-feedback == "" ? 182px : 220px)
         + 2 * (18px + 4px + 27px + 8px) + (root.sensitivity-error == "" ? 0px : 28px)
+        + 64px + (root.clipboard-settings-error == "" ? 0px : 28px)
+        + (root.video-chroma-supported ? 102px : 0px)
+        + (root.video-hdr-supported ? 102px : 0px)
+        + (root.video-bitrate-supported ? 104px + (root.video-bitrate-feedback == "" ? 0px : 32px) : 0px)
         + (root.remote-resolution-visible ? 57px + (root.remote-resolution-feedback == "" ? 0px : 32px) : 0px);
     private property <length> video-menu-height: min(root.settings-content-height,
         max(control.y, video.height - control.y - root.control-toolbar-height) - root.control-panel-gap);
@@ -1910,6 +1927,24 @@ export component StreamWindow inherits Window {
                         if !root.video-settings-enabled || root.video-settings-feedback != "": Text {
                             text: root.video-settings-enabled ? root.video-settings-feedback : StreamStrings.video-settings-unavailable; wrap: word-wrap;
                             color: #8b8f95; font-size: 11px;
+                        }
+                        if root.video-hdr-supported: VerticalLayout {
+                            spacing: 4px;
+                            VideoSettingRow {
+                                label: "HDR"; options: ["SDR", "HDR"];
+                                selected: root.video-hdr-enabled ? 1 : 0; enabled: root.video-chroma-enabled;
+                                choose(index) => { root.change-video-hdr(index == 1); }
+                            }
+                            Text { text: StreamStrings.video-hdr-hint; color: #8b8f95; font-size: 11px; wrap: word-wrap; height: 42px; }
+                        }
+                        if root.video-chroma-supported: VerticalLayout {
+                            spacing: 4px;
+                            VideoSettingRow {
+                                label: StreamStrings.video-chroma; options: ["4:2:0", "4:4:4"];
+                                selected: root.video-full-chroma ? 1 : 0; enabled: root.video-chroma-enabled;
+                                choose(index) => { root.change-video-chroma(index == 1); }
+                            }
+                            Text { text: StreamStrings.video-chroma-hint; color: #8b8f95; font-size: 11px; wrap: word-wrap; height: 42px; }
                         }
                         if root.video-bitrate-supported: VerticalLayout {
                             spacing: 4px;

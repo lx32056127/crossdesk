@@ -180,7 +180,7 @@ void PeerEventHandler::OnReceiveVideoBuffer(
         props->video_size_ = video_frame->size;
         // Once the native renderer owns the current stream, do not leave an
         // older CPU frame ahead of the renderer's close snapshot.
-        props->front_frame_.reset();
+        props->front_frame_.reset(); props->front_bgra_frame_.reset();
         props->back_frame_.reset();
         props->thumbnail_frame_.reset();
         props->thumbnail_width_ = 0;
@@ -261,6 +261,13 @@ void PeerEventHandler::OnReceiveVideoBuffer(
       props->video_height_ = video_frame->height;
       props->video_size_ = frame_size;
 
+      props->front_bgra_frame_.reset();
+      if (native_frame && native_frame->type == MiniRtcNativeVideoFrameCpuBgra) {
+        auto bgra = std::make_shared<std::vector<unsigned char>>(size_t(video_frame->width) * video_frame->height * 4);
+        if (libyuv::ARGBCopy(native_frame->payload.cpu_bgra.pixels, native_frame->payload.cpu_bgra.stride,
+            bgra->data(), video_frame->width * 4, video_frame->width, video_frame->height) == 0)
+          props->front_bgra_frame_ = std::move(bgra);
+      }
       props->front_frame_.swap(props->back_frame_);
       props->video_frame_timing_ = timing;
       props->thumbnail_frame_ = props->front_frame_;

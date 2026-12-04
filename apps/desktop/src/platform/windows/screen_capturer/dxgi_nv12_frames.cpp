@@ -48,7 +48,7 @@ const MiniRtcNativeVideoFrame* DxgiNv12Frame::Scale(void* owner, uint32_t width,
     slot.texture_->GetDevice(&device);
     auto& size = scaler.sizes[scaler.next];
     scaler.next = (scaler.next + 1) % scaler.sizes.size();
-    size = {width, height, std::make_unique<DxgiNv12Frames>(device.Get())};
+    size = {width, height, std::make_unique<DxgiNv12Frames>(device.Get(), slot.frame_.type == MiniRtcNativeVideoFrameD3D11Bgra)};
     outputs = size.outputs.get();
   }
   if (slot.key_->AcquireSync(0, 100) != S_OK) return nullptr;
@@ -65,11 +65,11 @@ ULONG DxgiNv12Frame::Release() {
 
 bool DxgiNv12Frame::Init(ID3D11Device* device, ID3D11VideoDevice* video,
                          ID3D11VideoProcessorEnumerator* enumerator, UINT width,
-                         UINT height) {
+                         UINT height, bool bgra) {
   D3D11_TEXTURE2D_DESC desc{};
   desc.Width = width;
   desc.Height = height;
-  desc.Format = DXGI_FORMAT_NV12;
+  desc.Format = bgra ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_NV12;
   desc.ArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
   desc.BindFlags = D3D11_BIND_RENDER_TARGET;
   desc.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
@@ -84,10 +84,10 @@ bool DxgiNv12Frame::Init(ID3D11Device* device, ID3D11VideoDevice* video,
                                                    &view, &output_)))
     return false;
   frame_.struct_size = sizeof(frame_);
-  frame_.type = MiniRtcNativeVideoFrameD3D11Nv12;
+  frame_.type = bgra ? MiniRtcNativeVideoFrameD3D11Bgra : MiniRtcNativeVideoFrameD3D11Nv12;
   frame_.width = width;
   frame_.height = height;
-  frame_.payload.d3d11_nv12 = {texture_.Get(), handle};
+  frame_.payload.d3d11_nv12 = {texture_.Get(), handle, nullptr, bgra ? &ReadbackBgra : nullptr};
   frame_.owner = this;
   frame_.retain = [](void* p) { static_cast<DxgiNv12Frame*>(p)->AddRef(); };
   frame_.release = [](void* p) { static_cast<DxgiNv12Frame*>(p)->Release(); };
@@ -97,11 +97,19 @@ bool DxgiNv12Frame::Init(ID3D11Device* device, ID3D11VideoDevice* video,
 }
 
 int DxgiNv12Frame::Readback(void* owner, uint8_t* destination, size_t size) {
-  auto& slot = *static_cast<DxgiNv12Frame*>(owner);
+  return static_cast<DxgiNv12Frame*>(owner)->CopyPixels(destination, size, false);
+}
+int DxgiNv12Frame::ReadbackBgra(void* owner, uint8_t* destination, size_t size) {
+  return static_cast<DxgiNv12Frame*>(owner)->CopyPixels(destination, size, true);
+}
+int DxgiNv12Frame::CopyPixels(uint8_t* destination, size_t size, bool bgra) {
+  auto& slot = *this;
   const UINT w = slot.frame_.width, h = slot.frame_.height;
   const size_t pixels = static_cast<size_t>(w) * h;
-  if (!destination || size < pixels + pixels / 2) return -1;
-  if (slot.feedback_) slot.feedback_->RequestCpuFrames();
+  if (!destination || size < (bgra ? pixels * 4 : pixels + pixels / 2)) return -1;
+  const bool source_bgra = slot.frame_.type == MiniRtcNativeVideoFrameD3D11Bgra;
+  if (bgra && !source_bgra) return -1;
+  if (slot.feedback_ && !source_bgra) slot.feedback_->RequestCpuFrames();
   std::lock_guard lock(slot.readback_mutex_);
   ComPtr<ID3D11Device> device;
   ComPtr<ID3D11DeviceContext> context;
@@ -123,9 +131,11 @@ int DxgiNv12Frame::Readback(void* owner, uint8_t* destination, size_t size) {
   if (FAILED(context->Map(slot.staging_.Get(), 0, D3D11_MAP_READ, 0, &map)))
     return -1;
   const auto* y = static_cast<const uint8_t*>(map.pData);
-  const int result = libyuv::NV12Copy(
-      y, map.RowPitch, y + size_t(map.RowPitch) * h, map.RowPitch, destination,
-      w, destination + pixels, w, w, h);
+  const int result = bgra
+      ? libyuv::ARGBCopy(y, map.RowPitch, destination, w * 4, w, h)
+      : source_bgra ? libyuv::ARGBToNV12(y, map.RowPitch, destination, w, destination + pixels, w, w, h)
+      : libyuv::NV12Copy(y, map.RowPitch, y + size_t(map.RowPitch) * h, map.RowPitch,
+                        destination, w, destination + pixels, w, w, h);
   context->Unmap(slot.staging_.Get(), 0);
   return result;
 }
@@ -153,7 +163,7 @@ bool DxgiNv12Frames::Init(const D3D11_TEXTURE2D_DESC& desc, UINT width,
       FAILED(enumerator_->CheckVideoProcessorFormat(desc.Format, &input)) ||
       !(input & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) ||
       FAILED(
-          enumerator_->CheckVideoProcessorFormat(DXGI_FORMAT_NV12, &output)) ||
+          enumerator_->CheckVideoProcessorFormat(bgra_ ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_NV12, &output)) ||
       !(output & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT) ||
       FAILED(video_->CreateVideoProcessor(enumerator_.Get(), 0, &processor_)))
     return false;
@@ -179,7 +189,7 @@ bool DxgiNv12Frames::Init(const D3D11_TEXTURE2D_DESC& desc, UINT width,
   yuv.YCbCr_Matrix = 0;  // BT.601, matching libyuv::ARGBToNV12.
   video_context_->VideoProcessorSetStreamColorSpace(
       processor_.Get(), 0, desc.Format == DXGI_FORMAT_NV12 ? &yuv : &rgb);
-  video_context_->VideoProcessorSetOutputColorSpace(processor_.Get(), &yuv);
+  video_context_->VideoProcessorSetOutputColorSpace(processor_.Get(), bgra_ ? &rgb : &yuv);
   video_context_->VideoProcessorSetStreamFrameFormat(
       processor_.Get(), 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
   const RECT src{0, 0, static_cast<LONG>(desc.Width),
@@ -212,7 +222,7 @@ ComPtr<DxgiNv12Frame> DxgiNv12Frames::Convert(ID3D11Texture2D* texture,
   texture->GetDesc(&desc);
   if (processor_ &&
       (source_width_ != desc.Width || source_height_ != desc.Height))
-    *this = DxgiNv12Frames(device_.Get());
+    *this = DxgiNv12Frames(device_.Get(), bgra_);
   if (!processor_ && !Init(desc, width, height)) {
     disabled_ = true;
     LOG_WARN(
@@ -224,7 +234,7 @@ ComPtr<DxgiNv12Frame> DxgiNv12Frames::Convert(ID3D11Texture2D* texture,
     if (!slot) {
       slot.Attach(new DxgiNv12Frame);
       if (!slot->Init(device_.Get(), video_.Get(), enumerator_.Get(), width,
-                      height)) {
+                      height, bgra_)) {
         disabled_ = true;
         LOG_WARN("DXGI: shared NV12 output unavailable; using CPU conversion");
         return {};
@@ -253,8 +263,10 @@ ComPtr<DxgiNv12Frame> DxgiNv12Frames::Convert(ID3D11Texture2D* texture,
     D3D11_VIDEO_PROCESSOR_STREAM stream{};
     stream.Enable = TRUE;
     stream.pInputSurface = view.Get();
-    const HRESULT blt = video_context_->VideoProcessorBlt(
-        processor_.Get(), slot->output_.Get(), 0, 1, &stream);
+    HRESULT blt = S_OK;
+    if (bgra_ && desc.Width == width && desc.Height == height)
+      context_->CopyResource(slot->texture_.Get(), texture);
+    else blt = video_context_->VideoProcessorBlt(processor_.Get(), slot->output_.Get(), 0, 1, &stream);
     const HRESULT released = slot->key_->ReleaseSync(0);
     if (FAILED(blt) || FAILED(released)) {
       disabled_ = true;

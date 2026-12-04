@@ -104,6 +104,8 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_video_settings = false;
   info.supports_high_frame_rate = false;
   info.supports_video_codec_status = false;
+  info.supports_full_chroma = false;
+  info.supports_hdr_video = false;
   info.supports_text_input = false;
   info.supports_native_touch = false;
   info.supports_relative_mouse = false;
@@ -325,6 +327,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
                                   {"preference", action.vs.preference},
                                   {"request_id", action.vs.request_id},
                                   {"accepted", action.vs.accepted}};
+      if (action.vs.color_settings) object["video_settings"]["full_chroma"] = action.vs.full_chroma;
+      if (action.vs.hdr_settings) object["video_settings"]["hdr_video"] = action.vs.hdr_video;
       break;
     case ControlType::audio_capture:
       object["audio_capture"] = action.a;
@@ -375,6 +379,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_video_settings", action.i.supports_video_settings},
           {"supports_high_frame_rate", action.i.supports_high_frame_rate},
           {"supports_video_codec_status", action.i.supports_video_codec_status},
+          {"supports_full_chroma", action.i.supports_full_chroma},
+          {"supports_hdr_video", action.i.supports_hdr_video},
           {"supports_text_input", action.i.supports_text_input},
           {"supports_native_touch", action.i.supports_native_touch},
           {"supports_relative_mouse", action.i.supports_relative_mouse},
@@ -568,6 +574,16 @@ bool RemoteAction::FromJson(const std::string& json_string,
           return false;
         output.vs.request_id = request_id.get<uint32_t>();
         output.vs.accepted = settings.value("accepted", false);
+        if (settings.contains("full_chroma")) {
+          if (!settings["full_chroma"].is_boolean()) return false;
+          output.vs.color_settings = true;
+          output.vs.full_chroma = settings["full_chroma"].get<bool>();
+        }
+        if (settings.contains("hdr_video")) {
+          if (!settings["hdr_video"].is_boolean()) return false;
+          output.vs.hdr_settings = true;
+          output.vs.hdr_video = settings["hdr_video"].get<bool>();
+        }
         if (!ValidVideoSettings(output.vs)) return false;
         break;
       }
@@ -666,6 +682,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
             host_info_object.value("supports_video_settings", false);
         output.i.supports_video_codec_status =
             host_info_object.value("supports_video_codec_status", false);
+        output.i.supports_full_chroma = host_info_object.value("supports_full_chroma", false);
+        output.i.supports_hdr_video = host_info_object.value("supports_hdr_video", false);
         output.i.supports_deskhub_preview =
             host_info_object.value("supports_deskhub_preview", false);
         output.i.supports_deskhub_resolution =

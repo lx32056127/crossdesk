@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "platform/video_renderer.h"
+#include "platform/common/gui/native_video_frame_ref.h"
 
 namespace crossdesk {
 
@@ -53,7 +54,17 @@ public:
   // underlay to Slint's custom rounded window surface.
   RenderOutcome RenderLatest(std::string_view remote_id, int target_width,
                              int target_height, int top_inset_pixels,
-                             int corner_radius_pixels);
+                             int corner_radius_pixels, bool hdr_underlay = false);
+
+  NativeVideoFrameRef LatestNativeFrame(std::string_view remote_id) const;
+  struct HdrPresentation {
+    NativeVideoFrameRef frame;
+    VideoLatencyFrame timing;
+    uint64_t sequence = 0;
+  };
+  // UI/render-thread only, after RenderLatest(..., true). Slint draws its UI
+  // on transparency; the HDR compositor presents the retained frame beneath it.
+  HdrPresentation CurrentHdrPresentation() const;
 
   // Used during disconnect cleanup so thumbnail generation does not require a
   // second per-frame CPU copy during normal playback.

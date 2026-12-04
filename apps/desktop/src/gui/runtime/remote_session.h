@@ -172,6 +172,7 @@ struct RemoteSession {
   // Written by the decode callback thread and consumed by the UI thread.
   std::mutex video_frame_mutex_;
   std::shared_ptr<std::vector<unsigned char>> front_frame_;
+  std::shared_ptr<std::vector<unsigned char>> front_bgra_frame_;
   std::shared_ptr<std::vector<unsigned char>> back_frame_;
   // Retains the most recent background CPU frame across disconnect cleanup
   // so closing a background window can still update its recent-item thumbnail.
@@ -207,6 +208,8 @@ struct RemoteSession {
   ConfirmedVideoFrameRate confirmed_frame_rate_;
   // Requested and confirmed settings for this remote session only.
   VideoSettings video_settings_{2, 60, 1};
+  bool full_chroma_supported_ = false;
+  bool hdr_video_supported_ = false;
   bool video_settings_supported_ = false;
   VideoSettings applied_video_settings_{2, 60, 1, 0, false};
   std::optional<VideoSettings> video_profile_to_save_;  // Drained on the UI thread.

@@ -52,6 +52,7 @@ final class RemotePictureInPicture: NSObject, AVPictureInPictureControllerDelega
     var restoreInterface: (() -> Bool)?
     var playbackChanged: ((Bool) -> Void)?
     var failed: (() -> Void)?
+    var willStart: (() -> Void)?
 
     var isRendering: Bool {
         sessionActive && !paused && (starting || controller?.isPictureInPictureActive == true)
@@ -114,6 +115,7 @@ final class RemotePictureInPicture: NSObject, AVPictureInPictureControllerDelega
     }
 
     func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        willStart?()
         guard self.controller === controller, sessionActive else { return }
         starting = true
         requestFrame?()

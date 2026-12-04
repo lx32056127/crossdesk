@@ -302,6 +302,108 @@ function setup_targets()
         add_includedirs("apps/desktop/src/gui")
         add_files("apps/desktop/tests/video_latency_test.cpp")
 
+    target("full_chroma_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("frame", "crossdesk_wire")
+        add_packages("libyuv", "nlohmann_json")
+        add_files("apps/desktop/tests/full_chroma_test.cpp")
+
+    target("video_color_requests_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++17")
+        add_includedirs("apps/desktop/src")
+        add_files("apps/desktop/tests/video_color_requests_test.cpp")
+        if is_os("linux") then add_syslinks("pthread") end
+
+    target("hdr_color_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++17")
+        add_deps("frame")
+        add_packages("libyuv")
+        add_includedirs("deps/submodules/minirtc/src/common")
+        add_files("apps/desktop/tests/hdr_color_test.cpp")
+
+    if is_os("linux") then
+        target("opengl_full_chroma_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_deps("frame", "rd_log")
+            add_packages("libyuv")
+            add_includedirs("apps/desktop/src", "apps/desktop/src/gui")
+            add_files("apps/desktop/tests/opengl_full_chroma_test.cpp",
+                "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp")
+            add_syslinks("EGL", "GL", "dl", "pthread")
+    end
+
+    if is_os("windows") and is_config("USE_CUDA", true) then
+        target("windows_hdr_surface_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++17")
+            add_defines("NOMINMAX")
+            add_deps("frame", "rd_log")
+            add_packages("libyuv")
+            add_includedirs("apps/desktop/src/platform/windows/gui", "deps/submodules/minirtc/src/common")
+            add_files("apps/desktop/tests/windows_hdr_surface_test.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_hdr_video.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_hdr_compositor.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_hdr_surface.cpp")
+            add_syslinks("d3d11", "dxgi", "d3dcompiler", "dcomp", "user32")
+
+        target("windows_hdr_compositor_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++17")
+            add_defines("NOMINMAX")
+            add_deps("rd_log")
+            add_includedirs("apps/desktop/src/platform/windows/gui")
+            add_files("apps/desktop/tests/windows_hdr_compositor_test.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_hdr_compositor.cpp")
+            add_syslinks("d3d11", "d3dcompiler")
+
+        target("windows_hdr_capture_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++17")
+            add_defines("NOMINMAX")
+            add_deps("frame", "rd_log")
+            add_packages("libyuv")
+            add_includedirs("apps/desktop/src/platform/windows/screen_capturer",
+                "apps/desktop/src/platform/windows/gui", "deps/submodules/minirtc/src/common")
+            add_files("apps/desktop/tests/windows_hdr_capture_test.cpp",
+                "apps/desktop/src/platform/windows/screen_capturer/dxgi_hdr_converter.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_hdr_video.cpp")
+            add_syslinks("d3d11", "dxgi", "d3dcompiler", "gdi32", "user32")
+
+        target("windows_hdr_video_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++17")
+            add_defines("NOMINMAX", "USE_CUDA=1")
+            add_deps("minirtc")
+            add_packages("libyuv", "spdlog")
+            add_includedirs("deps/submodules/minirtc/src/log")
+            add_files("apps/desktop/tests/windows_hdr_video_test.cpp")
+
+        target("windows_full_chroma_test")
+            set_kind("binary")
+            set_default(false)
+            -- Match the production media library's C++17 public headers.
+            set_languages("c++17")
+            add_defines("NOMINMAX", "USE_CUDA=1")
+            add_deps("minirtc", "rd_log")
+            add_packages("libyuv", "spdlog")
+            add_includedirs("deps/submodules/minirtc/src/log", "deps/submodules/minirtc/src/shared",
+                "apps/desktop/src/platform/windows/screen_capturer")
+            add_files("apps/desktop/tests/windows_full_chroma_test.cpp",
+                "apps/desktop/src/platform/windows/screen_capturer/dxgi_nv12_frames.cpp")
+    end
+
     target("nvenc_rate_control_test")
         set_kind("binary")
         set_default(false)
@@ -335,6 +437,24 @@ function setup_targets()
                 add_files("deps/submodules/minirtc/src/media/nvcodec/NvDecoder.cpp",
                     "deps/submodules/minirtc/src/media/nvcodec/nvcodec_api.cpp")
             end
+
+        target("windows_dxgi_capture_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_deps("rd_log")
+            add_packages("libyuv")
+            add_includedirs("apps/desktop/src/common", "apps/desktop/src/screen_capturer",
+                "apps/desktop/src/platform/windows", "apps/desktop/src/platform/windows/screen_capturer",
+                "deps/submodules/minirtc/src/api", "deps/submodules/minirtc/src/frame", "deps/submodules/minirtc/src/shared", "libs/wire/include")
+            add_files("apps/desktop/tests/windows_dxgi_capture_test.cpp",
+                "apps/desktop/src/platform/windows/screen_capturer/screen_capturer_dxgi.cpp",
+                "apps/desktop/src/platform/windows/screen_capturer/dxgi_hdr_converter.cpp",
+                "apps/desktop/src/platform/windows/screen_capturer/dxgi_nv12_frames.cpp",
+                "apps/desktop/src/platform/windows/virtual_display/usbmmidd_virtual_display.cpp",
+                "apps/desktop/src/screen_capturer/captured_nv12_frame.cpp")
+            add_syslinks("d3d11", "dxgi", "d3dcompiler", "user32", "gdi32", "Setupapi", "shell32", "advapi32")
+    end
     target("crossdesk_ui")
         set_kind("static")
         set_languages("c++20")
@@ -477,9 +597,11 @@ function setup_targets()
         add_includedirs("deps/submodules/minirtc/src/shared")
         if is_os("windows") then
             add_deps("privacy")
+            add_includedirs("deps/submodules/minirtc/src/frame")
             add_packages("libyuv", "nlohmann_json")
             add_files("apps/desktop/src/screen_capturer/captured_nv12_frame.cpp")
             add_files("apps/desktop/src/platform/windows/screen_capturer/screen_capturer_dxgi.cpp",
+                "apps/desktop/src/platform/windows/screen_capturer/dxgi_hdr_converter.cpp",
                 "apps/desktop/src/platform/windows/screen_capturer/dxgi_nv12_frames.cpp",
                 "apps/desktop/src/platform/windows/screen_capturer/screen_capturer_gdi.cpp",
                 "apps/desktop/src/platform/windows/screen_capturer/screen_capturer_win.cpp",
@@ -490,7 +612,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/screen_capturer",
                 "apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/virtual_display")
-            add_syslinks("Setupapi", "RuntimeObject", {public = true})
+            add_syslinks("Setupapi", "RuntimeObject", "d3dcompiler", {public = true})
         elseif is_os("macosx") then
             add_deps("privacy")
             add_mxxflags("-fobjc-arc")
@@ -816,12 +938,15 @@ function setup_targets()
             add_files("apps/desktop/src/platform/windows/gui/application/unattended_application.cpp")
             add_files("apps/desktop/src/platform/windows/gui/application/local_host_application.cpp",
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp")
-            add_syslinks("Wtsapi32", "Shell32", "Ole32")
+            add_syslinks("Wtsapi32", "Shell32", "Ole32", "d3dcompiler", "dcomp")
             add_links("opengl32")
             add_syslinks("Comctl32", "Iphlpapi", "Ws2_32", "Advapi32", {public = true})
             add_files("apps/desktop/src/platform/windows/gui/tray/win_tray.cpp",
                 "apps/desktop/src/platform/windows/gui/slint_backend.cpp",
                 "apps/desktop/src/platform/windows/gui/d3d11_opengl_video.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_hdr_video.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_hdr_compositor.cpp",
+                "apps/desktop/src/platform/windows/gui/d3d11_hdr_surface.cpp",
                 "apps/desktop/src/platform/windows/gui/folder_dialog.cpp",
                 "apps/desktop/src/platform/windows/gui/window_icons.cpp",
                 "apps/desktop/src/platform/windows/gui/window_taskbar.cpp",

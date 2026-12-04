@@ -18,8 +18,10 @@
 #elif !defined(__OHOS__)
 #if defined(_WIN32)
 #include <windows.h>
+#include "platform/windows/gui/d3d11_hdr_surface.h"
 #endif
 #include <GL/gl.h>
+#include <GL/glext.h>
 
 #include "platform/common/gui/opengl_video_renderer.h"
 #endif
@@ -93,6 +95,14 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
   uint64_t gl_requested_sequence = 0;
   uint64_t gl_last_counted_sequence = 0;
   int gl_presented_since_sync = 0;
+#if defined(_WIN32)
+  D3D11HdrSurface hdr_surface;
+  bool hdr_mode = false, hdr_output = false;
+  HMONITOR hdr_monitor = nullptr;
+  ULONGLONG hdr_next_output_check = 0, hdr_retry_after = 0;
+  uint32_t hdr_width = 0, hdr_height = 0, hdr_top = 0, hdr_radius = 0;
+  std::vector<uint8_t> hdr_ui;
+#endif
 #endif
 
   void MarkDirty() const {
@@ -125,6 +135,59 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
           std::lock_guard lock(gl_mutex);
           auto* opengl_renderer =
               dynamic_cast<OpenGlVideoRenderer*>(renderer.get());
+#if defined(_WIN32)
+          if (state == slint::RenderingState::BeforeRendering && hdr_mode &&
+              (!stream || !(*stream)->get_native_video_enabled())) {
+            hdr_surface.Hide(); hdr_mode = false;
+          }
+          if (state == slint::RenderingState::AfterRendering && stream && hdr_mode && opengl_renderer) {
+            const auto hdr = opengl_renderer->CurrentHdrPresentation();
+            bool read = bool(hdr.frame) && hdr_width && hdr_height &&
+                hdr_width <= 16384 && hdr_height <= 16384 && uint64_t(hdr_width) * hdr_height <= 64U * 1024U * 1024U;
+            if (read) {
+              try { hdr_ui.resize(size_t(hdr_width) * hdr_height * 4); }
+              catch (const std::bad_alloc&) { read = false; }
+            }
+            if (read) {
+              GLint alignment = 0, row = 0, skip_rows = 0, skip_pixels = 0, pack_buffer = 0;
+              glGetIntegerv(GL_PACK_ALIGNMENT, &alignment); glGetIntegerv(GL_PACK_ROW_LENGTH, &row);
+              glGetIntegerv(GL_PACK_SKIP_ROWS, &skip_rows); glGetIntegerv(GL_PACK_SKIP_PIXELS, &skip_pixels);
+              glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
+              auto address = wglGetProcAddress("glBindBuffer");
+              const auto numeric = reinterpret_cast<uintptr_t>(address);
+              auto bind = numeric > 3 && address != reinterpret_cast<PROC>(-1)
+                  ? reinterpret_cast<PFNGLBINDBUFFERPROC>(address) : nullptr;
+              if (pack_buffer && !bind) read = false;
+              if (read) {
+                if (pack_buffer) bind(GL_PIXEL_PACK_BUFFER, 0);
+                glPixelStorei(GL_PACK_ALIGNMENT, 1); glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+                glPixelStorei(GL_PACK_SKIP_ROWS, 0); glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+                while (glGetError() != GL_NO_ERROR) {}
+                glReadPixels(0, 0, hdr_width, hdr_height, GL_RGBA, GL_UNSIGNED_BYTE, hdr_ui.data());
+                read = glGetError() == GL_NO_ERROR;
+                glPixelStorei(GL_PACK_ALIGNMENT, alignment); glPixelStorei(GL_PACK_ROW_LENGTH, row);
+                glPixelStorei(GL_PACK_SKIP_ROWS, skip_rows); glPixelStorei(GL_PACK_SKIP_PIXELS, skip_pixels);
+                if (pack_buffer) bind(GL_PIXEL_PACK_BUFFER, pack_buffer);
+              }
+            }
+            const auto presented = read ? hdr_surface.Present(*hdr.frame.Get(), hdr_ui.data(), hdr_width * 4,
+                hdr_width, hdr_height, hdr_top, hdr_radius) : D3D11HdrSurface::Result::failed;
+            if (presented == D3D11HdrSurface::Result::submitted) {
+              if (hdr.sequence && gl_last_counted_sequence != hdr.sequence) {
+                gl_last_counted_sequence = hdr.sequence; ++gl_presented_since_sync;
+                hdr.timing.MarkSubmitted();
+              }
+            } else if (presented == D3D11HdrSurface::Result::failed) {
+              hdr_surface.Reset(); hdr_mode = false; hdr_retry_after = GetTickCount64() + 5000;
+              LOG_WARN("HDR presentation unavailable; restoring tone-mapped SDR");
+              (*stream)->window().request_redraw_now();
+            } else {
+              (*stream)->window().request_redraw_now();
+            }
+            MarkDirty();
+            return;
+          }
+#endif
           if (state == slint::RenderingState::RenderingSetup && stream) {
             gl_use_pixel_buffers = false;
             gl_last_outcome = {};
@@ -168,9 +231,28 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
                 rounded_window ? static_cast<int>(std::lround(
                                      kStreamWindowCornerRadius * scale_factor))
                                : 0;
+            bool hdr_underlay = false;
+#if defined(_WIN32)
+            const HWND hwnd = (*stream)->window().win32_hwnd();
+            const auto monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            const auto now = GetTickCount64();
+            if (monitor != hdr_monitor || now >= hdr_next_output_check) {
+              hdr_monitor = monitor; hdr_output = D3D11HdrSurface::OutputIsHdr(hwnd);
+              hdr_next_output_check = now + 1000;
+            }
+            const auto native = opengl_renderer->LatestNativeFrame(remote_id);
+            if (hdr_output && now >= hdr_retry_after && native && native.Get()->type == MiniRtcNativeVideoFrameCpuP010) {
+              hdr_underlay = hdr_surface.Prepare(hwnd);
+              if (!hdr_underlay) hdr_retry_after = now + 5000;
+            }
+            hdr_mode = hdr_underlay;
+            if (!hdr_mode) hdr_surface.Hide();
+            hdr_width = window_size.width; hdr_height = window_size.height;
+            hdr_top = top_inset; hdr_radius = corner_radius;
+#endif
             const auto outcome = opengl_renderer->RenderLatest(
                 remote_id, static_cast<int>(window_size.width),
-                static_cast<int>(window_size.height), top_inset, corner_radius);
+                static_cast<int>(window_size.height), top_inset, corner_radius, hdr_underlay);
             if (outcome.result == VideoRenderer::RenderResult::idle) {
               return;
             }
@@ -187,7 +269,7 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
             // Several distinct frames can be drawn before Slint polls our last
             // outcome. Count them here, once per sequence, so a window repaint
             // of the same texture does not add a frame to the FPS reading.
-            if (outcome.result == VideoRenderer::RenderResult::rendered &&
+            if (!hdr_underlay && outcome.result == VideoRenderer::RenderResult::rendered &&
                 outcome.sequence && gl_last_counted_sequence != outcome.sequence) {
               gl_last_counted_sequence = outcome.sequence;
               ++gl_presented_since_sync;
@@ -235,6 +317,9 @@ struct SlintVideoPresenter::Impl : std::enable_shared_from_this<Impl> {
           }
 
           if (state == slint::RenderingState::RenderingTeardown) {
+#if defined(_WIN32)
+            hdr_surface.Reset(); hdr_mode = false; hdr_ui.clear();
+#endif
             if (opengl_renderer) {
               opengl_renderer->Teardown();
             }
@@ -350,6 +435,33 @@ SlintVideoPresenter::PresentResult SlintVideoPresenter::Present(
 #endif
   PresentResult result;
   if (!impl_->stream) {
+    return result;
+  }
+
+  if (frame.bgra && frame.width > 0 && frame.height > 0 &&
+      frame.bgra->size() >= size_t(frame.width) * frame.height * 4) {
+    if (impl_->displayed_frame_sequence == frame.sequence) return result;
+    (*impl_->stream)->set_native_video_enabled(false);
+    const auto size = (*impl_->stream)->window().size();
+    const auto fit = FitVideoToRenderArea(frame.width, frame.height, int(size.width), int(size.height));
+    int w = frame.width, h = frame.height;
+    const uint8_t* source = frame.bgra->data();
+    if (fit.width > 0 && fit.height > 0 && (fit.width != w || fit.height != h)) {
+      impl_->scaled_video_frame.resize(size_t(fit.width) * fit.height * 4);
+      if (libyuv::ARGBScale(source, w * 4, w, h, impl_->scaled_video_frame.data(), fit.width * 4,
+          fit.width, fit.height, libyuv::kFilterBox) != 0) return result;
+      source = impl_->scaled_video_frame.data(); w = fit.width; h = fit.height;
+    }
+    slint::SharedPixelBuffer<slint::Rgba8Pixel> pixels(w, h);
+    if (libyuv::ARGBToABGR(source, w * 4, reinterpret_cast<uint8_t*>(pixels.begin()),
+                          w * 4, w, h) != 0) return result;
+    (*impl_->stream)->set_frame(slint::Image(std::move(pixels)));
+    (*impl_->stream)->set_has_frame(true);
+    (*impl_->stream)->set_receiving_text("");
+    (*impl_->stream)->window().request_redraw_now();
+    frame.timing.MarkSubmitted();
+    result.width = frame.width; result.height = frame.height;
+    result.new_frames += impl_->MarkPresented(frame.sequence);
     return result;
   }
 
@@ -545,6 +657,12 @@ SlintVideoPresenter::PresentResult SlintVideoPresenter::Present(
 
 void SlintVideoPresenter::Detach() {
   impl_->renderer->SetSelectedStream({});
+#if defined(_WIN32)
+  {
+    std::lock_guard lock(impl_->gl_mutex);
+    impl_->hdr_surface.Reset(); impl_->hdr_mode = false;
+  }
+#endif
 #if defined(__APPLE__)
   if (auto* metal_renderer =
           dynamic_cast<MacMetalVideoRenderer*>(impl_->renderer.get())) {

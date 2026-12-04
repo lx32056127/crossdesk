@@ -60,10 +60,10 @@ constexpr ULONGLONG kCaptureStallTimeoutMs = 3000;
 constexpr int kSecureDesktopCaptureMinFps = 30;
 
 std::unique_ptr<ScreenCapturer> CreateCaptureBackend(
-    ScreenCaptureMethod method, const std::atomic<int>& frame_rate) {
+    ScreenCaptureMethod method, const std::atomic<int>& frame_rate, const std::atomic<bool>& full_chroma, const std::atomic<bool>& hdr_video) {
   switch (method) {
     case ScreenCaptureMethod::Dxgi:
-      return std::make_unique<ScreenCapturerDxgi>(&frame_rate);
+      return std::make_unique<ScreenCapturerDxgi>(&frame_rate, &full_chroma, &hdr_video);
     case ScreenCaptureMethod::Wgc: return WgcPluginCapturer::Create(&frame_rate);
     case ScreenCaptureMethod::Gdi: return std::make_unique<ScreenCapturerGdi>(&frame_rate);
     default: return nullptr;
@@ -457,6 +457,29 @@ void ScreenCapturerWin::NotifyPrivacyCapture(bool running) {
     privacy_->CaptureChanged(running);
 }
 
+bool ScreenCapturerWin::SupportsFullChroma() {
+  std::lock_guard lock(impl_mutex_);
+  return dynamic_cast<ScreenCapturerDxgi*>(impl_.get()) != nullptr;
+}
+
+bool ScreenCapturerWin::SetFullChroma(bool enabled) {
+  std::lock_guard lock(impl_mutex_);
+  if (enabled && !dynamic_cast<ScreenCapturerDxgi*>(impl_.get())) return false;
+  full_chroma_.store(enabled);
+  return true;
+}
+
+bool ScreenCapturerWin::SupportsHdr() {
+  std::lock_guard lock(impl_mutex_);
+  auto* dxgi = dynamic_cast<ScreenCapturerDxgi*>(impl_.get());
+  return dxgi && dxgi->SupportsHdr();
+}
+bool ScreenCapturerWin::SetHdr(bool enabled) {
+  std::lock_guard lock(impl_mutex_);
+  if (enabled && !dynamic_cast<ScreenCapturerDxgi*>(impl_.get())) return false;
+  hdr_video_.store(enabled); return true;
+}
+
 void ScreenCapturerWin::SetCaptureFrameRate(int fps) {
   if (capture_frame_rate_.load(std::memory_order_relaxed) == fps) return;
   capture_frame_rate_.store(fps, std::memory_order_relaxed);
@@ -580,7 +603,7 @@ int ScreenCapturerWin::Init(const int fps, cb_desktop_data cb) {
   const bool headless = DetectHeadlessDesktop();
   int ret = -1;
   for (const auto backend : WindowsCaptureBackendOrder()) {
-    auto candidate = CreateCaptureBackend(backend, capture_frame_rate_);
+    auto candidate = CreateCaptureBackend(backend, capture_frame_rate_, full_chroma_, hdr_video_);
     ret = candidate ? candidate->Init(fps_, cb_) : -1;
     if (ret == 0) {
       impl_ = std::move(candidate);
@@ -783,7 +806,7 @@ bool ScreenCapturerWin::StartPreferredBackend(int monitor_index, ScreenCaptureMe
   bool include = after == ScreenCaptureMethod::Auto;
   for (const auto backend : WindowsCaptureBackendOrder()) {
     if (!include) { include = backend == after; continue; }
-    if (PrepareBackend(CreateCaptureBackend(backend, capture_frame_rate_), monitor_index, true))
+    if (PrepareBackend(CreateCaptureBackend(backend, capture_frame_rate_, full_chroma_, hdr_video_), monitor_index, true))
       return true;
   }
   return false;

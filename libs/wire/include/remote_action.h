@@ -170,6 +170,8 @@ struct HostInfo {
   bool supports_deskhub_resolution;
   bool supports_deskhub_fps15;
   bool supports_deskhub_bandwidth;
+  bool supports_full_chroma;
+  bool supports_hdr_video;
   // Optional; legacy peers keep the original single-file transfer UI.
   bool supports_file_browser;
   bool supports_file_clipboard;
@@ -210,6 +212,10 @@ struct VideoSettings {
   int preference;  // 0: frame rate, 1: quality, 2: balanced
   uint32_t request_id;
   bool accepted;  // Only meaningful in video_settings_status.
+  bool full_chroma;
+  bool color_settings; // Only sent when both ends support the extension.
+  bool hdr_video;
+  bool hdr_settings; // Independent capability; legacy color peers omit this.
 };
 
 struct VideoCodecStatus {
@@ -219,7 +225,8 @@ struct VideoCodecStatus {
 inline bool ValidVideoSettings(const VideoSettings& settings) {
   return settings.quality >= 0 && settings.quality <= 2 &&
          IsVideoFrameRate(settings.frame_rate) &&
-         settings.preference >= 0 && settings.preference <= 2;
+         settings.preference >= 0 && settings.preference <= 2 &&
+         !(settings.full_chroma && settings.hdr_video);
 }
 
 inline constexpr std::size_t kMaxTextInputBytes = 16 * 1024;

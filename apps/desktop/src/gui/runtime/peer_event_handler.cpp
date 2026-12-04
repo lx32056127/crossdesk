@@ -490,7 +490,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           std::lock_guard<std::mutex> lock(props->video_frame_mutex_);
           LogVideoFrameDiagnostics(props->remote_id_, props->video_latency_->Reset());
           props->video_frame_timing_ = {};
-          props->front_frame_.reset();
+          props->front_frame_.reset(); props->front_bgra_frame_.reset();
           props->back_frame_.reset();
           if (native_snapshot &&
               (!props->thumbnail_frame_ || props->thumbnail_frame_->empty())) {
@@ -529,8 +529,10 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
       std::unique_lock lock(runtime->connection_status_mutex_);
       if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
         const auto previous = runtime->connection_status_.find(remote_id);
-        if (previous == runtime->connection_status_.end() || previous->second != status)
+        if (previous == runtime->connection_status_.end() || previous->second != status) {
           runtime->preview_subscriptions_.Remove(remote_id);
+          runtime->devices_.RemoveVideoColors(remote_id);
+        }
         runtime->disconnect_lock_.Connected(remote_id);
         // Local privacy requires explicit desktop capability. Host info may
         // arrive before Connected; consume that saved capability here.
@@ -689,6 +691,8 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.i.supports_deskhub_resolution = true;
   action.i.supports_deskhub_fps15 = true;
   action.i.supports_deskhub_bandwidth = true;
+  action.i.supports_full_chroma = MiniRtcSupportsFullChroma(true);
+  action.i.supports_hdr_video = MiniRtcSupportsHdr(true);
   action.i.supports_file_browser = UserSessionFeaturesAvailable();
 #ifndef __OHOS__
   action.i.supports_file_clipboard = UserSessionFeaturesAvailable();

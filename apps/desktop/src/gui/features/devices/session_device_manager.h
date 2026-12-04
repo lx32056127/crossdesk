@@ -6,12 +6,16 @@
 
 #ifndef _SESSION_DEVICE_MANAGER_H_
 #define _SESSION_DEVICE_MANAGER_H_
+#include "video_color_requests.h"
 
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <map>
+#include <set>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -60,8 +64,18 @@ public:
 
   int InitializeScreenCapturer();
   int EnsureCaptureReady();
+  bool SupportsFullChroma();
+  bool SupportsHdr();
+  auto ReserveVideoColors(const std::string& id, int full_chroma, int hdr) {
+    return video_colors_.Begin(id, full_chroma, hdr);
+  }
+  bool CompleteVideoColors(const VideoColorRequests::Ticket& ticket, bool success) {
+    return video_colors_.Complete(ticket, success);
+  }
+  void RemoveVideoColors(const std::string& id) { video_colors_.Remove(id); }
   int StartScreenCapturer();
   int StopScreenCapturer();
+  bool UsesSecureDesktopVideo() const { return secure_desktop_video_.load(); }
   bool ReleaseRemoteMouseButtons();
   bool ReleaseRemoteMouseButtons(const std::string& remote_id,
                                  unsigned mask = 7);
@@ -161,9 +175,12 @@ private:
 #endif
   std::mutex capture_delivery_mutex_;
   std::atomic<bool> capture_restart_pending_{true};
-  bool last_frame_from_secure_desktop_ = false;
+  std::atomic<bool> secure_desktop_video_{false};
+  CaptureStreamSchedule capture_schedule_;
+  VideoColorRequests video_colors_;
+  bool full_chroma_capture_ = false;
+  bool hdr_capture_ = false;
   std::atomic<int> capture_frame_rate_{60};
-  std::chrono::steady_clock::time_point next_frame_deadline_{};
   std::chrono::steady_clock::time_point next_capture_start_retry_{};
   std::mutex capture_metrics_mutex_;
   uint64_t capture_metrics_generation_ = 0;

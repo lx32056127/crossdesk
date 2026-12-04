@@ -2671,8 +2671,8 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     props->enable_mouse_control_ = props->control_mouse_;
     SetStreamKeyboardFocus(view, true);
   });
-  stream->on_change_video_settings([&view](int quality, int frame_rate_index,
-                                          int preference) {
+  const auto change_video_settings = [&view](int quality, int frame_rate_index,
+                                          int preference, int full_chroma = -1, int hdr_video = -1) {
     const auto& props = view.session;
     if (!props->peer_ ||
         props->connection_status_.load() != MiniRtcConnectionStatus::MiniRtcConnectionConnected)
@@ -2686,7 +2686,16 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       return;
     {
       std::lock_guard lock(props->video_settings_mutex_);
-      if (!props->video_settings_supported_) return;
+      if (!props->video_settings_supported_ || props->video_settings_pending_) return;
+      action.vs.color_settings = props->full_chroma_supported_ || props->hdr_video_supported_;
+      action.vs.hdr_settings = props->hdr_video_supported_;
+      action.vs.hdr_video = props->hdr_video_supported_ &&
+          (hdr_video < 0 ? props->video_settings_.hdr_video : hdr_video != 0);
+      action.vs.full_chroma = props->full_chroma_supported_ &&
+          (full_chroma < 0 ? props->video_settings_.full_chroma : full_chroma != 0);
+      if (full_chroma > 0) action.vs.hdr_video = false;
+      if (hdr_video > 0) action.vs.full_chroma = false;
+      if (!ValidVideoSettings(action.vs)) return;
       action.vs.request_id = props->video_settings_.request_id + 1;
       const auto message = action.to_json();
       if (MiniRtcSendReliableDataFrame(props->peer_, message.data(), message.size(),
@@ -2751,6 +2760,12 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     view.window->set_video_bitrate_feedback("");
     props->preview_needs_sync_ = true;
   });
+  stream->on_change_video_mode([this, &view, change_video_settings](int mode) {
+    if (mode < 0 || mode > 2) return;
+    auto settings = config_center_->GetVideoProfiles(view.session->device_preference_key_).settings[mode];
+    if (!view.session->high_frame_rate_supported_) settings.frame_rate = std::min(settings.frame_rate, 60);
+    const auto index = std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(), settings.frame_rate) - kVideoFrameRates.begin();
+    change_video_settings(settings.quality, static_cast<int>(index), mode, settings.full_chroma ? 1 : 0, settings.hdr_video ? 1 : 0);
   });
   stream->on_change_remote_resolution([this, &view](int index) {
     const auto& props = view.session;
@@ -4556,7 +4571,11 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
         LOG_WARN("Could not save device video profile");
       props->video_profile_to_save_.reset();
     }
+    stream->set_video_chroma_supported(props->full_chroma_supported_);
     stream->set_video_chroma_enabled(stream->get_video_settings_enabled() && !props->video_settings_pending_);
+    stream->set_video_full_chroma(props->video_settings_.full_chroma);
+    stream->set_video_hdr_supported(props->hdr_video_supported_);
+    stream->set_video_hdr_enabled(props->video_settings_.hdr_video);
     stream->set_video_quality_index(props->video_settings_.quality);
     stream->set_high_frame_rate_supported(props->high_frame_rate_supported_);
     stream->set_frame_rate_index(int(std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(),
@@ -4758,6 +4777,7 @@ void GuiApplication::SyncStreamVideoFrame(
   {
     std::lock_guard lock(props->video_frame_mutex_);
     frame.nv12 = props->front_frame_;
+    frame.bgra = props->front_bgra_frame_;
     frame.width = props->video_width_;
     frame.height = props->video_height_;
     frame.sequence = props->video_frame_sequence_;

@@ -47,10 +47,12 @@ class DxgiNv12Frame {
   friend class DxgiNv12Frames;
   bool Init(ID3D11Device* device, ID3D11VideoDevice* video,
             ID3D11VideoProcessorEnumerator* enumerator, UINT width,
-            UINT height);
+            UINT height, bool bgra);
   static const MiniRtcNativeVideoFrame* Scale(void* owner, uint32_t width,
                                               uint32_t height);
   static int Readback(void* owner, uint8_t* destination, size_t size);
+  static int ReadbackBgra(void* owner, uint8_t* destination, size_t size);
+  int CopyPixels(uint8_t* destination, size_t size, bool bgra);
 
   std::atomic<ULONG> refs_{1};
   MiniRtcNativeVideoFrame frame_{};
@@ -64,7 +66,7 @@ class DxgiNv12Frame {
 
 class DxgiNv12Frames {
  public:
-  explicit DxgiNv12Frames(ID3D11Device* device) : device_(device) {}
+  explicit DxgiNv12Frames(ID3D11Device* device, bool bgra = false) : device_(device), bgra_(bgra) {}
   Microsoft::WRL::ComPtr<DxgiNv12Frame> Convert(ID3D11Texture2D* desktop);
   ID3D11Texture2D* CleanDesktop() const { return source_.Get(); }
 
@@ -86,6 +88,7 @@ class DxgiNv12Frames {
   Microsoft::WRL::ComPtr<ID3D11VideoProcessorInputView> input_;
   std::array<Microsoft::WRL::ComPtr<DxgiNv12Frame>, 3> slots_;
   bool disabled_ = false;
+  bool bgra_ = false;
 };
 
 }  // namespace crossdesk

@@ -12,6 +12,7 @@
 #endif
 
 #include <GL/gl.h>
+#include <libyuv.h>
 #include <GL/glext.h>
 #if defined(__linux__)
 #include <GL/glx.h>
@@ -304,6 +305,8 @@ struct OpenGlVideoRenderer::Impl {
   GLuint vertex_buffer = 0;
   GLuint vertex_array = 0;
   bool modern_gl = false;
+  bool hdr_gl_supported = false;
+  bool displayed_hdr = false;
   GLuint y_texture = 0;
   GLuint uv_texture = 0;
   GLint position_location = -1;
@@ -333,6 +336,7 @@ struct OpenGlVideoRenderer::Impl {
   std::array<int, 4> logged_render_size{};
   int texture_width = 0;
   int texture_height = 0;
+  bool displayed_cpu_rgb = false;
   int cpu_texture_width = 0;
   int cpu_texture_height = 0;
   bool pixel_unpack_buffer_available = false;
@@ -340,6 +344,8 @@ struct OpenGlVideoRenderer::Impl {
   std::string uploaded_stream;
   uint64_t uploaded_sequence = 0;
   VideoLatencyFrame uploaded_timing;
+  OpenGlVideoRenderer::HdrPresentation hdr_presentation;
+  bool hdr_transparent = false;
 
 #if CROSSDESK_OPENGL_CUDA_INTEROP
   enum class CudaUploadResult {
@@ -690,10 +696,13 @@ struct OpenGlVideoRenderer::Impl {
     logged_render_size = {};
     texture_width = 0;
     texture_height = 0;
+    displayed_cpu_rgb = false;
     cpu_texture_width = 0;
     cpu_texture_height = 0;
     uploaded_stream.clear();
     uploaded_sequence = 0;
+    hdr_presentation = {};
+    hdr_transparent = false; displayed_hdr = false;
 #if CROSSDESK_OPENGL_CUDA_INTEROP
     displayed_cuda_upload_slot = kCudaUploadSlotCount;
 #endif
@@ -726,6 +735,9 @@ bool OpenGlVideoRenderer::Setup() {
   // Slint may fall back from GLES to a desktop core context. In that context
   // VAO 0, legacy luminance textures and legacy shader inputs are not usable.
   impl_->modern_gl = major >= 3;
+  // Desktop GL has filterable normalized R16/RG16. GLES requires a separate
+  // extension; unsupported contexts keep the existing CPU compatibility path.
+  impl_->hdr_gl_supported = impl_->modern_gl && !is_gles;
   if (impl_->modern_gl && !impl_->gl.LoadVertexArrayFunctions()) {
     LOG_WARN("OpenGL NV12 underlay unavailable: vertex array functions missing");
     return false;
@@ -794,6 +806,39 @@ uniform vec4 video_rect;
 uniform float corner_radius;
 uniform float video_enabled;
 INPUT vec2 video_texcoord;
+vec3 pq_nits(vec3 pq) {
+  vec3 p = pow(clamp(pq, 0.0, 1.0), vec3(32.0 / 2523.0));
+  return 10000.0 * pow(max(p - vec3(3424.0 / 4096.0), vec3(0.0)) /
+      (vec3(2413.0 / 128.0) - (2392.0 / 128.0) * p), vec3(16384.0 / 2610.0));
+}
+float nits_pq(float nits) {
+  float p = pow(clamp(nits, 0.0, 10000.0) / 10000.0, 2610.0 / 16384.0);
+  return pow((3424.0 / 4096.0 + (2413.0 / 128.0) * p) / (1.0 + (2392.0 / 128.0) * p), 2523.0 / 32.0);
+}
+vec3 hdr_sdr(vec3 samples) {
+  vec3 codes = samples * (65535.0 / 64.0);
+  float y = (codes.x - 64.0) / 876.0;
+  vec2 uv = (codes.yz - vec2(512.0)) / 896.0;
+  float r = y + 1.4746 * uv.y, b = y + 1.8814 * uv.x;
+  vec3 wide = pq_nits(vec3(r, (y - 0.2627 * r - 0.0593 * b) / 0.6780, b));
+  float luminance = dot(wide, vec3(0.2627, 0.6780, 0.0593));
+  float peak = nits_pq(1000.0), maximum = nits_pq(100.0) / peak;
+  float knee = clamp(1.5 * maximum - 0.5, 0.0, 1.0);
+  float mapped = nits_pq(min(luminance, 1000.0)) / peak;
+  if (mapped > knee) {
+    float t = (mapped - knee) / (1.0 - knee), t2 = t * t, t3 = t2 * t;
+    mapped = (2.0 * t3 - 3.0 * t2 + 1.0) * knee +
+        (t3 - 2.0 * t2 + t) * (1.0 - knee) + (-2.0 * t3 + 3.0 * t2) * maximum;
+  }
+  float scale = luminance > 0.0 ? pq_nits(vec3(clamp(mapped, 0.0, maximum) * peak)).r / (100.0 * luminance) : 0.0;
+  vec3 linear = clamp(vec3(dot(wide, vec3(1.660491002, -0.587641139, -0.072849863)),
+                           dot(wide, vec3(-0.124550475, 1.132899897, -0.008349422)),
+                           dot(wide, vec3(-0.018150763, -0.100578898, 1.118729661))) * scale, 0.0, 1.0);
+  vec3 gamma = 1.055 * pow(linear, vec3(1.0 / 2.4)) - vec3(0.055);
+  return vec3(linear.r <= 0.0031308 ? 12.92 * linear.r : gamma.r,
+              linear.g <= 0.0031308 ? 12.92 * linear.g : gamma.g,
+              linear.b <= 0.0031308 ? 12.92 * linear.b : gamma.b);
+}
 // A separable Lanczos-2 low-pass filter. Each pass reduces by at most 4x,
 // so 16 taps cover its complete support even for non-integer scale ratios.
 float lanczos2(float x) {
@@ -824,7 +869,7 @@ vec4 sample_plane(sampler2D plane, vec2 size, vec2 coord) {
 }
 vec3 sample_video(vec2 coord) {
   vec4 y_sample = sample_plane(y_texture, source_size, coord);
-  if (packed_video > 0.5 || rgb_video > 0.5) return y_sample.rgb;
+  if (packed_video > 0.5 || (rgb_video > 0.5 && rgb_video < 1.5)) return y_sample.rgb;
   return vec3(y_sample.r,
               sample_plane(uv_texture, source_size * 0.5, coord).UV_CHANNELS);
 }
@@ -844,7 +889,9 @@ void main() {
       fragment_color = vec4(sample_color, 1.0);
       return;
     }
-    if (rgb_video > 0.5) {
+    if (rgb_video > 1.5) {
+      rgb = hdr_sdr(sample_color);
+    } else if (rgb_video > 0.5) {
       rgb = sample_color;
     } else {
       float y = 1.16438356 * (sample_color.x - 16.0 / 255.0);
@@ -1266,7 +1313,7 @@ OpenGlVideoRenderer::RenderOutcome
 OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
                                   int target_width, int target_height,
                                   int top_inset_pixels,
-                                  int corner_radius_pixels) {
+                                  int corner_radius_pixels, bool hdr_underlay) {
   if (!IsReady()) {
     return {RenderResult::failed};
   }
@@ -1282,11 +1329,13 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
   const unsigned char *uv_data = nullptr;
   NativeVideoFrameRef active_native_frame;
   VideoLatencyFrame timing;
+  const bool hdr_mode_changed = impl_->hdr_transparent != hdr_underlay;
   {
     std::lock_guard lock(impl_->frames->mutex);
     for (size_t index = 0; index < impl_->frames->slots.size(); ++index) {
       const auto &slot = impl_->frames->slots[index];
-      if (slot.valid && slot.use == SlotUse::pending &&
+      if (slot.valid && (slot.use == SlotUse::pending ||
+                        (hdr_mode_changed && slot.use == SlotUse::available)) &&
           slot.remote_id == remote_id &&
           (slot_index == kFrameSlotCount || slot.sequence > sequence)) {
         slot_index = index;
@@ -1316,6 +1365,38 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
         }
       }
     }
+  }
+
+  if (hdr_underlay && active_native_frame &&
+      active_native_frame.Get()->type == MiniRtcNativeVideoFrameCpuP010) {
+    impl_->hdr_presentation = {active_native_frame, timing, sequence};
+    impl_->uploaded_stream.assign(remote_id);
+    impl_->hdr_transparent = true;
+  } else if (slot_index != kFrameSlotCount || !hdr_underlay) {
+    impl_->hdr_presentation = {};
+    impl_->hdr_transparent = false;
+    if (hdr_mode_changed && slot_index == kFrameSlotCount) {
+      impl_->uploaded_stream.clear();
+      impl_->texture_width = impl_->texture_height = 0;
+    }
+  }
+  if (impl_->hdr_transparent && impl_->hdr_presentation.frame &&
+      impl_->uploaded_stream == remote_id) {
+    if (slot_index != kFrameSlotCount) {
+      std::lock_guard lock(impl_->frames->mutex);
+      auto& slot = impl_->frames->slots[slot_index];
+      if (slot.sequence == sequence && slot.use == SlotUse::uploading) slot.use = SlotUse::available;
+    }
+    GLfloat clear[4]{}; GLboolean mask[4]{};
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, clear); glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+    const bool scissor = glIsEnabled(GL_SCISSOR_TEST) != GL_FALSE;
+    glDisable(GL_SCISSOR_TEST); glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT);
+    glClearColor(clear[0], clear[1], clear[2], clear[3]);
+    glColorMask(mask[0], mask[1], mask[2], mask[3]);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+    const auto* frame = impl_->hdr_presentation.frame.Get();
+    return {RenderResult::rendered, int(frame->width), int(frame->height), impl_->hdr_presentation.sequence};
   }
 
   GLint previous_program = 0;
@@ -1396,6 +1477,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
     const size_t y_size = static_cast<size_t>(source_width) * source_height;
     const size_t required_size = y_size + y_size / 2U;
     bool should_upload = true;
+    bool hdr_uploaded = false;
 #if defined(_WIN32)
     GLuint d3d_texture = 0;
 #endif
@@ -1403,7 +1485,64 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
     size_t cuda_upload_slot = 0;
     std::vector<unsigned char> cpu_fallback;
     if (const MiniRtcNativeVideoFrame *native = active_native_frame.Get()) {
-      if (native->type == MiniRtcNativeVideoFrameCpuNv12 &&
+      if (native->type == MiniRtcNativeVideoFrameCpuP010 && impl_->hdr_gl_supported) {
+        const auto& p010 = native->payload.cpu_p010;
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+        impl_->gl.active_texture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, impl_->y_texture);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, p010.stride / 2);
+        if (impl_->displayed_hdr && impl_->texture_width == source_width && impl_->texture_height == source_height)
+          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, source_width, source_height, GL_RED, GL_UNSIGNED_SHORT, p010.pixels);
+        else
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_R16, source_width, source_height, 0, GL_RED, GL_UNSIGNED_SHORT, p010.pixels);
+        impl_->gl.active_texture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, impl_->uv_texture);
+        const auto* uv = p010.pixels + size_t(p010.stride / 2) * source_height;
+        if (p010.stride % 4 == 0) {
+          glPixelStorei(GL_UNPACK_ROW_LENGTH, p010.stride / 4);
+        } else {
+          // Each UV texel has two components; a pitch not divisible by four
+          // cannot be expressed as GL_UNPACK_ROW_LENGTH.
+          cpu_fallback.resize(size_t(source_width) * source_height);
+          for (int row = 0; row < source_height / 2; ++row)
+            std::memcpy(cpu_fallback.data() + size_t(row) * source_width * 2,
+                uv + size_t(row) * p010.stride / 2, source_width * 2);
+          uv = reinterpret_cast<const uint16_t*>(cpu_fallback.data());
+          glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        }
+        if (impl_->displayed_hdr && impl_->texture_width == source_width && impl_->texture_height == source_height)
+          glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, source_width / 2, source_height / 2, GL_RG, GL_UNSIGNED_SHORT, uv);
+        else
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16, source_width / 2, source_height / 2, 0, GL_RG, GL_UNSIGNED_SHORT, uv);
+        hdr_uploaded = glGetError() == GL_NO_ERROR;
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        impl_->cpu_texture_width = impl_->cpu_texture_height = 0;
+        should_upload = !hdr_uploaded;
+        if (!hdr_uploaded) { impl_->hdr_gl_supported = false; while (glGetError() != GL_NO_ERROR) {} }
+#if CROSSDESK_OPENGL_CUDA_INTEROP
+        impl_->displayed_cuda_upload_slot = kCudaUploadSlotCount;
+#endif
+      } else if (native->type == MiniRtcNativeVideoFrameCpuBgra) {
+        // Keep the decoded full-chroma RGB through the existing RGB shader.
+        // Convert byte order only; no YUV420 intermediate is involved.
+        cpu_fallback.resize(y_size * 4);
+        upload_succeeded = libyuv::ARGBToABGR(native->payload.cpu_bgra.pixels,
+            native->payload.cpu_bgra.stride, cpu_fallback.data(), source_width * 4,
+            source_width, source_height) == 0;
+        should_upload = false;
+        if (upload_succeeded) {
+          glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+          impl_->gl.active_texture(GL_TEXTURE0);
+          glBindTexture(GL_TEXTURE_2D, impl_->y_texture);
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, source_width, source_height, 0,
+                       GL_RGBA, GL_UNSIGNED_BYTE, cpu_fallback.data());
+          rgb_uploaded = glGetError() == GL_NO_ERROR;
+          impl_->cpu_texture_width = impl_->cpu_texture_height = 0;
+#if CROSSDESK_OPENGL_CUDA_INTEROP
+          impl_->displayed_cuda_upload_slot = kCudaUploadSlotCount;
+#endif
+        }
+      } else if (native->type == MiniRtcNativeVideoFrameCpuNv12 &&
           native->payload.cpu_nv12.y_stride == native->width &&
           native->payload.cpu_nv12.uv_stride == native->width) {
         y_data = native->payload.cpu_nv12.y_plane;
@@ -1562,6 +1701,7 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
     if (updated) impl_->displayed_d3d_texture = d3d_texture;
 #endif
     if (updated) {
+      impl_->displayed_hdr = hdr_uploaded;
       impl_->texture_width = source_width;
       impl_->texture_height = source_height;
       impl_->uploaded_stream.assign(remote_id);
@@ -1626,9 +1766,13 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
   if (impl_->displayed_d3d_texture) {
     displayed_y_texture = displayed_uv_texture = impl_->displayed_d3d_texture;
   }
-  impl_->gl.uniform_1f(impl_->rgb_video_location,
-                       impl_->displayed_d3d_texture ? 1.0f : 0.0f);
 #endif
+  impl_->gl.uniform_1f(impl_->rgb_video_location,
+      impl_->displayed_hdr ? 2.0f : (impl_->displayed_cpu_rgb
+#if defined(_WIN32)
+       || impl_->displayed_d3d_texture
+#endif
+      ) ? 1.0f : 0.0f);
   impl_->gl.uniform_1i(impl_->y_texture_location, 0);
   impl_->gl.uniform_1i(impl_->uv_texture_location, 1);
   impl_->gl.bind_buffer(GL_ARRAY_BUFFER, impl_->vertex_buffer);
@@ -1643,7 +1787,10 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
       static_cast<GLuint>(impl_->position_location));
   impl_->gl.enable_vertex_attrib_array(
       static_cast<GLuint>(impl_->texcoord_location));
-  const bool downscaled = has_video &&
+  // HDR maps from the ten-bit textures directly. The SDR Lanczos FBOs are
+  // eight-bit, so keep them out of the PQ path. Hardware bilinear filtering
+  // still scales both planes in the final draw.
+  const bool downscaled = !impl_->displayed_hdr && has_video &&
       (source_width > video_width || source_height > video_height) &&
       impl_->ScaleVideo(displayed_y_texture, displayed_uv_texture, source_width,
                         source_height, video_width, video_height);
@@ -1747,6 +1894,18 @@ OpenGlVideoRenderer::RenderLatest(std::string_view remote_id,
     impl_->ready.store(false, std::memory_order_release);
   }
   return outcome;
+}
+
+NativeVideoFrameRef OpenGlVideoRenderer::LatestNativeFrame(std::string_view remote_id) const {
+  std::lock_guard lock(impl_->frames->mutex);
+  const FrameSlot* newest = nullptr;
+  for (const auto& slot : impl_->frames->slots)
+    if (slot.valid && slot.remote_id == remote_id && (!newest || slot.sequence > newest->sequence)) newest = &slot;
+  return newest ? newest->native_frame : NativeVideoFrameRef{};
+}
+
+OpenGlVideoRenderer::HdrPresentation OpenGlVideoRenderer::CurrentHdrPresentation() const {
+  return impl_->hdr_presentation;
 }
 
 bool OpenGlVideoRenderer::CopyLatestNv12(

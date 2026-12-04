@@ -213,6 +213,7 @@ void GuiRuntime::HandleServerControllerDisconnected(
     connection_status_.erase(remote_id);
     incoming_controllers_changed_ = true;
     preview_subscriptions_.Remove(remote_id);
+    devices_.RemoveVideoColors(remote_id);
     disconnect_lock_.Disconnected(remote_id,
         config_center_->IsLockOnDisconnect() &&
         !(managed_host_frontend_ && remote_id.rfind("lan/", 0) != 0));
@@ -623,7 +624,7 @@ void GuiRuntime::ResetRemoteSessionResources(
     std::lock_guard<std::mutex> lock(props->video_frame_mutex_);
     LogVideoFrameDiagnostics(props->remote_id_, props->video_latency_->Reset());
     props->video_frame_timing_ = {};
-    props->front_frame_.reset();
+    props->front_frame_.reset(); props->front_bgra_frame_.reset();
     props->back_frame_.reset();
     props->thumbnail_frame_.reset();
     props->thumbnail_width_ = 0;

@@ -25,13 +25,13 @@
 #ifdef _WIN32
 #include <nlohmann/json.hpp>
 #include "platform/windows/screen_capturer/screen_capturer_win.h"
+#include "platform/windows/screen_capturer/screen_capturer_dxgi.h"
 #include "service_host.h"
 #endif
 
 namespace crossdesk {
 namespace {
 
-constexpr auto kFrameDeadlineTolerance = std::chrono::milliseconds(1);
 #if defined(_WIN32) || defined(__OHOS__)
 constexpr auto kKeyboardCaptureRetryDelay = std::chrono::seconds(1);
 #endif
@@ -161,6 +161,99 @@ int SessionDeviceManager::EnsureCaptureReady() {
   return screen_capturer_ ? 0 : InitializeScreenCapturer();
 }
 
+
+bool SessionDeviceManager::SupportsFullChroma() {
+#ifdef _WIN32
+  auto* windows = dynamic_cast<ScreenCapturerWin*>(screen_capturer_);
+  return windows && windows->SupportsFullChroma();
+#else
+  return false;
+#endif
+}
+bool SessionDeviceManager::SupportsHdr() {
+#ifdef _WIN32
+  auto* windows = dynamic_cast<ScreenCapturerWin*>(screen_capturer_);
+  return windows && windows->SupportsHdr();
+#else
+  return false;
+#endif
+}
+
+void SessionDeviceManager::UpdateSupplementaryCaptures(const std::vector<std::string>& controllers) {
+#ifdef _WIN32
+  const auto colors = video_colors_.Capture(controllers);
+  const bool full_chroma = colors.full_chroma;
+  if (auto* main = dynamic_cast<ScreenCapturerWin*>(screen_capturer_)) {
+    main->SetFullChroma(full_chroma); main->SetHdr(colors.hdr);
+  }
+  if (full_chroma_capture_ != full_chroma || hdr_capture_ != colors.hdr) {
+    full_chroma_capture_ = full_chroma; hdr_capture_ = colors.hdr;
+    for (auto& [_, capture] : supplementary_captures_)
+      if (auto* dxgi = dynamic_cast<ScreenCapturerDxgi*>(capture.capturer.get())) {
+        dxgi->SetFullChroma(full_chroma); dxgi->SetHdr(colors.hdr);
+      }
+  }
+  auto wanted = owner_.display_subscriptions_.Wanted(controllers);
+  const auto* windows = dynamic_cast<ScreenCapturerWin*>(screen_capturer_);
+  if (!owner_.screen_capturer_is_started_ || !windows ||
+      !windows->CanCaptureAdditionalDisplays() ||
+      !owner_.preview_subscriptions_.WantsVideo(controllers)) wanted.clear();
+  wanted.erase(owner_.selected_display_.load());
+  const auto displays = display_info_list();
+  for (auto it = supplementary_captures_.begin(); it != supplementary_captures_.end();) {
+    const int index = it->first;
+    if (wanted.count(index) && size_t(index) < displays.size() &&
+        displays[index].width > 0 && displays[index].height > 0 &&
+        displays[index].handle == it->second.handle && displays[index].name == it->second.name) {
+      ++it;
+      continue;
+    }
+    // Destruction joins the capture worker. Never join under delivery_mutex_.
+    it = supplementary_captures_.erase(it);
+    std::lock_guard lock(capture_delivery_mutex_);
+    capture_schedule_.Forget(MakeDisplayStreamId(index));
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (now < next_supplementary_retry_) return;
+  next_supplementary_retry_ = now + std::chrono::seconds(2);
+  for (int index : wanted) {
+    if (supplementary_captures_.count(index) || size_t(index) >= displays.size() ||
+        displays[index].width <= 0 || displays[index].height <= 0) continue;
+    auto capturer = screen_capturer_factory_->CreateSupplementary(&capture_frame_rate_);
+    if (!capturer) continue;
+    if (auto* dxgi = dynamic_cast<ScreenCapturerDxgi*>(capturer.get())) {
+      dxgi->SetFullChroma(full_chroma); dxgi->SetHdr(colors.hdr);
+    }
+    // DXGI assigns its own stable slots. Resolve the physical output once,
+    // then accept only that stream; it must not fall back to another monitor.
+    auto backend_index = std::make_shared<int>(-1);
+    const auto stream = MakeDisplayStreamId(index);
+    if (capturer->Init(capture_frame_rate_,
+        [this, backend_index, stream](unsigned char* data, int size, int width, int height,
+                                     const char* source, const MiniRtcNativeVideoFrame* native) {
+          if (!source || *backend_index < 0 || source != MakeDisplayStreamId(*backend_index)) return;
+          if (size == ScreenCapturer::kBackendReset) {
+            std::lock_guard lock(capture_delivery_mutex_);
+            capture_schedule_.Forget(stream);
+            return;
+          }
+          DeliverCapturedFrame(data, size, width, height, stream.c_str(), native, true);
+        }) != 0) continue;
+    const auto outputs = capturer->GetDisplayInfoList();
+    for (size_t slot = 0; slot < outputs.size(); ++slot) {
+      if (outputs[slot].name == displays[index].name &&
+          outputs[slot].handle == displays[index].handle) {
+        *backend_index = int(slot);
+        break;
+      }
+    }
+    if (*backend_index < 0 || capturer->SwitchTo(*backend_index) != 0 ||
+        capturer->Start(ShouldCaptureCursor()) != 0) continue;
+    supplementary_captures_.emplace(index, SupplementaryCapture{
+        std::move(capturer), displays[index].name, displays[index].handle});
+  }
+#endif
+}
 int SessionDeviceManager::InitializeScreenCapturer() {
 #ifdef __APPLE__
   if (!owner_.EnsureMacScreenRecordingPermission()) {
