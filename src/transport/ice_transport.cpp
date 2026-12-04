@@ -607,6 +607,7 @@ void IceTransport::OnNewSelectedPair(NiceAgent* agent, guint stream_id,
 }
 
 void IceTransport::ReportNetworkStats(MiniRtcNetTrafficStats& stats) {
+  stats.reliable_data_encrypted = stats.srtp_active && audio_data_srtp_enabled_.load();
   if (!on_receive_net_status_report_) return;
   MiniRtcTraversalMode mode;
   {

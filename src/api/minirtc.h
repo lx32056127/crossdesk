@@ -391,6 +391,7 @@ typedef struct MiniRtcNetTrafficStats {
   /// Both are empty for relay paths and before a pair is selected.
   char local_endpoint[64] = {};
   char remote_endpoint[64] = {};
+  bool reliable_data_encrypted;  // DTLS ready and audio/data SRTP negotiated.
 } MiniRtcNetTrafficStats;
 
 // -----------------------------------------------------------------------------

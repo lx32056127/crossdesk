@@ -227,7 +227,7 @@ class IceTransport {
   bool use_reliable_ice_ = false;
   MiniRtcTurnMode turn_mode_ = MiniRtcTurnMode::MiniRtcTurnDisabled;
   bool enable_srtp_ = true;
-  bool audio_data_srtp_enabled_ = false;
+  std::atomic<bool> audio_data_srtp_enabled_{false};
   MiniRtcVideoContentType video_content_type_ = MiniRtcVideoContentType::ScreenContent;
   MiniRtcVideoQuality video_quality_ = MiniRtcVideoQualityHigh;
   int video_frame_rate_ = 60;
