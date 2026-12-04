@@ -278,6 +278,23 @@ function setup_targets()
         add_includedirs("apps/desktop/src/platform/windows/service")
         add_files("apps/desktop/tests/windows_sas_guard_test.cpp")
 
+    if is_os("windows") then
+        target("vigem_client")
+            set_kind("static")
+            set_languages("c++17")
+            add_files("deps/thirdparty/vigem-client/src/ViGEmClient.cpp")
+            add_includedirs("deps/thirdparty/vigem-client/include", {public = true})
+            add_syslinks("Setupapi", {public = true})
+        target_end()
+        target("windows_gamepad_lifetime_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_deps("vigem_client")
+            add_includedirs("deps/thirdparty/vigem-client/src")
+            add_files("apps/desktop/tests/windows_gamepad_lifetime_test.cpp")
+        target_end()
+    end
 
     target("file_transfer_flow_test")
         set_kind("binary")
@@ -286,6 +303,15 @@ function setup_targets()
         add_includedirs("libs/controller/include", "libs/wire/include")
         add_files("apps/desktop/tests/file_transfer_flow_test.cpp", "libs/wire/src/file_transfer.cpp")
     target_end()
+
+    target("gamepad_session_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_packages("nlohmann_json")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/gamepad_session_test.cpp",
+            "apps/desktop/src/gui/runtime/desktop_gamepad.cpp")
 
     target("microphone_session_test")
         set_kind("binary")
@@ -1061,7 +1087,7 @@ function setup_targets()
         add_includedirs("apps/desktop/src/platform/common/input")
         if is_os("windows") then
             add_cxxflags("/bigobj")
-            add_deps("windows_unattended_config")
+            add_deps("windows_unattended_config", "vigem_client")
             add_files("apps/desktop/src/platform/windows/gui/application/unattended_application.cpp")
             add_files("apps/desktop/src/platform/windows/gui/application/local_host_application.cpp",
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp")

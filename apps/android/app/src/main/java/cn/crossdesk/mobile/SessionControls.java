@@ -20,6 +20,10 @@ final class SessionControls extends FrameLayout {
         default void togglePrivacy() { }
         default void microphone() { }
         default void power() { }
+        default void gamepad() { }
+        default void files() { }
+        default void transfers() { }
+        default void gamepadMenuChanged(boolean open) { }
     }
     private final MobileUi ui;
     private final Actions actions;

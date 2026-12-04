@@ -387,7 +387,10 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     private var microphoneRequestGeneration: UInt64 = 0
     private let microphoneCapture = RemoteMicrophoneCapture()
     @Published private(set) var remoteGamepad = RemoteGamepadState()
+    @Published var selectedGamepad: UInt32 = 0
+    let gamepadInput = RemoteGamepadInput()
     private var controlMenuVisible = false
+    private var gamepadForegroundFocused = false
 
     let bridge = CrossDeskRTCBridge()
     private let networkPath = NWPathMonitor()
@@ -464,6 +467,10 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         recentConnections = history.load()
         RecentConnectionStore.removeLegacyThumbnails()
         bridge.delegate = self
+        bridge.microphoneSource = microphoneCapture
+        bridge.gamepadSource = gamepadInput
+        gamepadInput.refresh()
+        pictureInPicture.willStart = { [weak self] in self?.stopMicrophone(); self?.stopGamepad() }
         networkPath.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
             DispatchQueue.main.async { [weak self] in
@@ -508,6 +515,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         privacyClock = ProcessInfo.processInfo.systemUptime
         privacyScreen.tick(at: privacyClock)
         appIsActive = true
+        gamepadForegroundFocused = true
+        updateGamepadFocus()
+        bridge.setToolsForegroundActive(true)
         if hasNetworkConsent { bridge.verifySignaling() }
         AppOrientation.resume()
         pictureInPicture.didBecomeActive()
@@ -520,10 +530,19 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     func applicationDidEnterBackground() {
         appIsActive = false
+        gamepadForegroundFocused = false
+        updateGamepadFocus()
+        stopGamepad()
+        stopMicrophone()
+        bridge.setToolsForegroundActive(false)
+        remoteTcpForward = RemoteTcpForwardState()
+        setTerminalVisible(false)
         appUpdates.setEnabled(false)
         privacyNotice.didEnterBackground()
         suspendVideoForBackground()
         suspendPresenceMonitoring()
+    }
+
     }
 
     func showPrivacyNotice() {
@@ -1305,6 +1324,30 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         bridge.setMicrophoneEnabled(false, epoch: remoteMicrophone.epoch)
     }
 
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveGamepadStatus message: Data) {
+        guard hasNetworkConsent, isConnected, let value = RemoteGamepadState.read(message) else { return }
+        remoteGamepad = value
+    }
+
+    func startGamepad() {
+        guard hasNetworkConsent, isConnected, appIsActive, !pictureInPicture.isRendering,
+              !privacyScreen.unlockNotice, remoteGamepad.canStart,
+              gamepadInput.devices.contains(where: { $0.id == selectedGamepad }) else { return }
+        bridge.setGamepadEnabled(true, device: selectedGamepad, epoch: remoteGamepad.epoch)
+    }
+
+    func stopGamepad() { bridge.setGamepadEnabled(false, device: 0, epoch: remoteGamepad.epoch) }
+
+    func setControlMenuVisible(_ visible: Bool) {
+        controlMenuVisible = visible
+        updateGamepadFocus()
+    }
+
+    private func updateGamepadFocus() {
+        gamepadInput.setFocused(hasNetworkConsent && appIsActive && gamepadForegroundFocused &&
+                               isConnected && !controlMenuVisible && !terminalVisible && !privacyScreen.unlockNotice)
+    }
+
     func requestPower(_ action: String, delay: Int, epoch: UInt64) {
         guard hasNetworkConsent, appIsActive, isConnected, !privacyScreen.unlockNotice,
               remotePower.begin(action, delay: delay, epoch: epoch) else { return }
@@ -1571,6 +1614,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             return
         }
         isConnected = state.rawValue == 1
+        updateGamepadFocus()
         if !isConnected {
             stopGamepad()
             remoteGamepad = RemoteGamepadState()

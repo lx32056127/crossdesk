@@ -1146,6 +1146,7 @@ struct GuiApplication::SlintUi {
   std::vector<std::string> tcp_rows;
   std::vector<int> tcp_rule_ids;
   std::vector<MicrophoneDevices::Device> mic_inputs, mic_outputs;
+  std::vector<GamepadDevices::Device> gamepad_inputs;
   std::chrono::steady_clock::time_point gallery_network_synced{};
   std::shared_ptr<slint::VectorModel<ui::GalleryNetworkDevice>> gallery_network_model =
       std::make_shared<slint::VectorModel<ui::GalleryNetworkDevice>>();
@@ -1896,6 +1897,38 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
+  main->on_gamepad_refresh([this, main] {
+    ui_->gamepad_inputs = gamepad_.Inputs();
+    std::vector<slint::SharedString> devices;
+    for (const auto& device : ui_->gamepad_inputs) devices.push_back(UiText(device.name));
+    for (auto window : {ui_->main, ui_->wall}) {
+      window->set_gamepad_inputs(std::make_shared<slint::VectorModel<slint::SharedString>>(devices));
+      window->set_gamepad_device(0);
+    }
+  });
+  main->on_gamepad_grant([this, main](bool allowed) {
+    const int index = main->get_gamepad_selected();
+    if (index < 0 || static_cast<size_t>(index) >= ui_->tcp_peers.size()) return;
+    const auto link = ui_->tcp_peers[index];
+    if (!link.host || TcpLink(link.peer, true) != link) return;
+    if (allowed && !tool_access_deadlines_.CanGrant(link)) { main->set_gamepad_error("此会话的工具授权已暂停，请在敏感工具权限中解除暂停"); return; }
+    main->set_gamepad_error(gamepad_.Grant(link, allowed) ? "" : "无法授权，请确认已安装 ViGEmBus 驱动");
+    TickTcpForward();
+  });
+  main->on_gamepad_toggle([this, main] {
+    const int index = main->get_gamepad_selected(), device = main->get_gamepad_device();
+    if (index < 0 || static_cast<size_t>(index) >= ui_->tcp_peers.size()) return;
+    const auto link = ui_->tcp_peers[index];
+    if (link.host || TcpLink(link.peer, false) != link) return;
+    const auto send = [this](const auto& target, auto data) { return SendTcpFrame(target, data); };
+    const auto state = gamepad_.Snapshot(link);
+    if (state.sending || state.starting) gamepad_.Stop(link, send);
+    else if (device < 0 || static_cast<size_t>(device) >= ui_->gamepad_inputs.size() ||
+             !gamepad_.Start(link, ui_->gamepad_inputs[device].id, send))
+      main->set_gamepad_error("无法开启手柄，请检查设备、对端授权以及其他会话占用");
+    else main->set_gamepad_error("");
+    TickTcpForward();
+  });
   main->on_mic_refresh([this, main] {
     ui_->mic_inputs = microphone_.Inputs(); ui_->mic_outputs = microphone_.Outputs();
     std::vector<slint::SharedString> inputs, outputs;
@@ -6620,6 +6653,30 @@ void GuiApplication::TickTcpForward() {
     window->set_tcp_hosting(std::make_shared<slint::VectorModel<bool>>(hosting));
     window->set_tcp_selected(0);
     ui_->tcp_peers = links;
+    const int gamepad_selected = window->get_gamepad_selected();
+    const bool gamepad_valid = gamepad_selected >= 0 && static_cast<size_t>(gamepad_selected) < links.size();
+    const auto gamepad = gamepad_valid ? gamepad_.Snapshot(links[gamepad_selected]) : DesktopGamepad::Status{};
+    const bool gamepad_host = gamepad_valid && links[gamepad_selected].host;
+    window->set_gamepad_hosting(gamepad_host);
+    window->set_gamepad_available(gamepad.available);
+    window->set_gamepad_allowed(gamepad.allowed);
+    window->set_gamepad_waiting(gamepad.waiting);
+    window->set_gamepad_active(gamepad_host ? gamepad.receiving : (gamepad.sending || gamepad.starting));
+    window->set_gamepad_transmitting(std::any_of(links.begin(), links.end(), [this](const auto& link) {
+      const auto status = gamepad_.Snapshot(link); return status.sending || status.starting;
+    }));
+    std::string gamepad_status;
+    if (gamepad_valid) {
+      if (!gamepad.known) gamepad_status = gamepad.error == "timeout" ? "对端未响应或不支持虚拟手柄" : "正在查询手柄能力…";
+      else if (!gamepad.available) gamepad_status = "被控端需要 Windows 和已安装的 ViGEmBus 驱动";
+      else if (!gamepad.allowed) gamepad_status = gamepad_host ? "当前未授权，控制端无法输入手柄操作" : "需要被控端授权当前会话使用虚拟手柄";
+      else if (!gamepad.error.empty()) gamepad_status = "手柄已停止：请检查设备与连接后重新开启";
+      else if (gamepad.starting) gamepad_status = "正在等待对端创建虚拟手柄…";
+      else if (gamepad.sending) gamepad_status = "正在向所选设备发送手柄操作，支持震动回传";
+      else if (gamepad.receiving) gamepad_status = "正在接收手柄操作，游戏中可选择 Xbox 360 手柄";
+      else gamepad_status = "已授权，手柄尚未开启";
+    }
+    window->set_gamepad_status(UiText(gamepad_status));
     const int mic_selected = window->get_mic_selected();
     const bool mic_valid = mic_selected >= 0 && static_cast<size_t>(mic_selected) < links.size();
     const auto mic = mic_valid ? microphone_.Snapshot(links[mic_selected]) : DesktopMicrophone::Status{};

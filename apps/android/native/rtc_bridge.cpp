@@ -15,6 +15,7 @@
 #include "runtime/enrollment_qr.h"
 #include "runtime/desktop_microphone.h"
 #include "runtime/desktop_power_control.h"
+#include "runtime/desktop_gamepad.h"
 #include <array>
 #include <atomic>
 #include <algorithm>
@@ -122,6 +123,59 @@ class JavaMicrophone final : public MicrophoneDevices {
   jobject owner_;
   jmethodID start_, stop_, read_;
 };
+class JavaGamepad final : public GamepadDevices {
+ public:
+  JavaGamepad(JNIEnv* env, jobject owner) : owner_(owner) {
+    auto cls = env->GetObjectClass(owner);
+    open_ = env->GetMethodID(cls, "onGamepadOpen", "(I)Z");
+    close_ = env->GetMethodID(cls, "onGamepadClose", "()V");
+    poll_ = env->GetMethodID(cls, "onGamepadPoll", "()[I");
+    rumble_ = env->GetMethodID(cls, "onGamepadRumble", "(II)V");
+    env->DeleteLocalRef(cls);
+  }
+  std::vector<Device> Inputs() override { return {}; } // Selection lives in the Android UI.
+  bool OpenInput(uint32_t id) override {
+    Environment scope;
+    if (!scope.env || id > INT32_MAX) return false;
+    const bool opened = scope.env->CallBooleanMethod(owner_, open_, static_cast<jint>(id));
+    if (scope.env->ExceptionCheck()) { scope.env->ExceptionClear(); return false; }
+    return opened;
+  }
+  std::optional<GamepadReport> Poll() override {
+    Environment scope;
+    if (!scope.env) return {};
+    auto values = static_cast<jintArray>(scope.env->CallObjectMethod(owner_, poll_));
+    jint data[7]{};
+    bool valid = !scope.env->ExceptionCheck() && values && scope.env->GetArrayLength(values) == 7;
+    if (valid) scope.env->GetIntArrayRegion(values, 0, 7, data);
+    if (scope.env->ExceptionCheck()) { scope.env->ExceptionClear(); valid = false; }
+    if (values) scope.env->DeleteLocalRef(values);
+    if (!valid || data[0] < 0 || data[0] > 65535 || data[1] < 0 || data[1] > 255 || data[2] < 0 || data[2] > 255) return {};
+    for (int i = 3; i < 7; ++i) if (data[i] < INT16_MIN || data[i] > INT16_MAX) return {};
+    return GamepadReport{static_cast<uint16_t>(data[0]), static_cast<uint8_t>(data[1]), static_cast<uint8_t>(data[2]),
+        static_cast<int16_t>(data[3]), static_cast<int16_t>(data[4]), static_cast<int16_t>(data[5]), static_cast<int16_t>(data[6])};
+  }
+  void Rumble(GamepadRumble value) override {
+    Environment scope;
+    if (!scope.env) return;
+    scope.env->CallVoidMethod(owner_, rumble_, jint(value.large_motor), jint(value.small_motor));
+    if (scope.env->ExceptionCheck()) scope.env->ExceptionClear();
+  }
+  void CloseInput() override {
+    Environment scope;
+    if (!scope.env) return;
+    scope.env->CallVoidMethod(owner_, close_);
+    if (scope.env->ExceptionCheck()) scope.env->ExceptionClear();
+  }
+  bool Available() override { return false; }
+  bool CreateTarget() override { return false; }
+  bool UpdateTarget(const GamepadReport&) override { return false; }
+  GamepadRumble Feedback() override { return {}; }
+  void DestroyTarget() override {}
+ private:
+  jobject owner_;
+  jmethodID open_, close_, poll_, rumble_;
+};
 struct Session;
 using android_controller::VideoPicture;
 void RenderVideo(Session* s, VideoPicture picture);
@@ -144,6 +198,25 @@ struct Session {
   std::unique_ptr<DesktopMicrophone> microphone;
   // Android is only a power controller. It never executes host power actions.
   DesktopPowerControl power{false, {}};
+  std::unique_ptr<DesktopGamepad> gamepad;
+  DesktopGamepad::Send GamepadControl() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == GamepadLink() && ToolsReady() &&
+          MiniRtcSendReliableDataFrame(controller, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
+  void TickGamepad() {
+    if (!gamepad) return;
+    std::vector<DesktopGamepad::Link> links;
+    if (ToolsReady()) links.push_back(GamepadLink());
+    gamepad->Tick(links, GamepadControl(), [this](const auto& link, std::string_view bytes) {
+      return link == GamepadLink() && ToolsReady() &&
+          MiniRtcSendDataFrame(controller, bytes.data(), bytes.size(), kGamepadStream) == 0;
+    });
+  }
+  bool ToolsReady() const {
+    return controller && controller_ready && controller_connected && secure_control && !stopping;
+  }
   DesktopPowerControl::Send PowerControl() {
     return [this](const auto& link, std::string_view bytes) {
       return link == PowerLink() && controller && !stopping &&
@@ -285,7 +358,13 @@ struct Session {
     // API calls and destruction share the Java RTC executor. Release any
     // delivered input even when queued Java key-up events were cancelled.
     if (file_browser) file_browser->Stop();
+    files.Cancel();
     terminal.Shutdown();
+    if (gamepad) {
+      const auto status = gamepad->Snapshot(GamepadLink());
+      if (status.sending || status.starting) gamepad->Stop(GamepadLink(), GamepadControl());
+      gamepad->Shutdown();
+    }
     if (microphone) {
       if (microphone->Snapshot(MicrophoneLink()).sending || microphone->Snapshot(MicrophoneLink()).starting)
         microphone->Stop(MicrophoneLink(), MicrophoneControl());
@@ -416,6 +495,11 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
   if (name == kFileStream) { ctx->owner->files.Receive(data, size); return; }
   if (name == kFileFeedbackStream) { ctx->owner->files.Ack(data, size); return; }
   if (name == kControlStream) {
+    if (DesktopGamepad::IsFrame(data, size)) {
+      if (ctx->owner->gamepad && ctx->owner->controller_connected && ctx->owner->secure_control)
+        ctx->owner->gamepad->Receive(ctx->owner->GamepadLink(), data, size);
+      return;
+    }
     if (DesktopPowerControl::IsFrame(data, size)) {
       if (ctx->owner->controller_connected && ctx->owner->secure_control)
         ctx->owner->power.Receive(ctx->owner->PowerLink(), data, size);
@@ -632,6 +716,7 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     s->frame_method = env->GetMethodID(cls, "onNativeVideoFrame", "(JDII)V");
     env->DeleteLocalRef(cls);
     s->microphone = std::make_unique<DesktopMicrophone>(std::make_unique<JavaMicrophone>(env, s->owner));
+    s->gamepad = std::make_unique<DesktopGamepad>(std::make_unique<JavaGamepad>(env, s->owner));
     s->host = String(env, host); s->port = port;
     s->identity_login = String(env, identity); s->log_path = String(env, log_path);
     auto seed = String(env, trust_key);
@@ -681,6 +766,7 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
   MiniRtcAddAudioStream(s->controller, kAudioStream);
   MiniRtcAddAudioStream(s->controller, kMicrophoneAudioStream);
   MiniRtcAddDataStream(s->controller, kDataStream, false);
+  MiniRtcAddDataStream(s->controller, kGamepadStream, false);
   for (const char* name : {kMouseStream, kKeyboardStream, kControlStream,
                           kClipboardStream, kClipboardPolicyStream, kFileStream, kFileFeedbackStream, kTerminalStream}) MiniRtcAddDataStream(s->controller, name, true);
   if (s->remote.find(':') != std::string::npos) {
@@ -707,6 +793,12 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong 
   }
   s->Send(kControlStream, mobile_controller::DeviceTrustIdentity::Advertise(action.to_json()));
   FreeRemoteAction(action);
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nGamepadStop)(JNIEnv*, jclass, jlong handle) {
+  auto* s = From(handle);
+  if (!s || !s->gamepad) return;
+  const auto status = s->gamepad->Snapshot(s->GamepadLink());
+  if (status.sending || status.starting) s->gamepad->Stop(s->GamepadLink(), s->GamepadControl());
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nMicrophoneTick)(JNIEnv* env, jclass, jlong handle) {
   auto* s = From(handle);

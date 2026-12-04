@@ -25,6 +25,7 @@
 #include "minirtc.h"
 #include "runtime/desktop_power_control.h"
 #include "runtime/desktop_microphone.h"
+#include "runtime/desktop_gamepad.h"
 #include "../../../../libs/controller/include/mobile_game_input.h"
 #include "../../../../libs/controller/include/mobile_controller_protocol.h"
 #include "../../../../libs/controller/include/mobile_device_trust.h"
@@ -89,12 +90,44 @@ class IosMicrophone final : public crossdesk::MicrophoneDevices {
  private:
   __weak CrossDeskRTCBridge *owner_;
 };
+
+class IosGamepad final : public crossdesk::GamepadDevices {
+ public:
+  explicit IosGamepad(CrossDeskRTCBridge *owner) : owner_(owner) {}
+  std::vector<Device> Inputs() override { return {}; }
+  bool OpenInput(uint32_t id) override { return [owner_.gamepadSource openGamepad:id]; }
+  void CloseInput() override { [owner_.gamepadSource closeGamepad]; }
+  std::optional<crossdesk::GamepadReport> Poll() override {
+    NSArray<NSNumber *> *values = [owner_.gamepadSource pollGamepad];
+    if (values.count != 7) return {};
+    int64_t data[7]{};
+    for (size_t i = 0; i < 7; ++i) data[i] = values[i].longLongValue;
+    if (data[0] < 0 || data[0] > 65535 || data[1] < 0 || data[1] > 255 || data[2] < 0 || data[2] > 255) return {};
+    for (size_t i = 3; i < 7; ++i) if (data[i] < INT16_MIN || data[i] > INT16_MAX) return {};
+    return crossdesk::GamepadReport{uint16_t(data[0]), uint8_t(data[1]), uint8_t(data[2]),
+        int16_t(data[3]), int16_t(data[4]), int16_t(data[5]), int16_t(data[6])};
+  }
+  void Rumble(crossdesk::GamepadRumble value) override {
+    [owner_.gamepadSource rumbleGamepad:value.large_motor small:value.small_motor];
+  }
+  bool Available() override { return false; }
+  bool CreateTarget() override { return false; }
+  bool UpdateTarget(const crossdesk::GamepadReport&) override { return false; }
+  crossdesk::GamepadRumble Feedback() override { return {}; }
+  void DestroyTarget() override {}
+ private:
+  __weak CrossDeskRTCBridge *owner_;
+};
+
 struct RTCState {
   // Controller only. No local power executor is linked into the iOS app.
   crossdesk::DesktopPowerControl power{false, {}};
   std::unique_ptr<crossdesk::DesktopMicrophone> microphone;
   std::atomic<uint64_t> microphone_request_epoch{1};
   std::string last_microphone_status;
+  std::unique_ptr<crossdesk::DesktopGamepad> gamepad;
+  std::atomic<uint64_t> gamepad_request_epoch{1};
+  std::string last_gamepad_status;
   std::string last_power_status;
   crossdesk::DesktopPowerControl::Link PowerLink() const {
     return {pending_remote_id, "ios-power-" + std::to_string(tools_epoch.load()), false};
@@ -122,6 +155,21 @@ struct RTCState {
       frame.data = pcm.data(); frame.size = pcm.size();
       frame.captured_timestamp = MiniRtcGetSystemTimeMicros(controller_peer);
       return MiniRtcSendAudioFrame(controller_peer, &frame, crossdesk::kMicrophoneAudioStream) == 0;
+    };
+  }
+  crossdesk::DesktopGamepad::Link GamepadLink() const {
+    return {pending_remote_id, "ios-gamepad-" + std::to_string(tools_epoch.load()), false};
+  }
+  crossdesk::DesktopGamepad::Send GamepadControl() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == GamepadLink() && ToolsReady() &&
+          MiniRtcSendReliableDataFrame(controller_peer, bytes.data(), bytes.size(), kControlStream) == 0;
+    };
+  }
+  crossdesk::DesktopGamepad::Send GamepadInput() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == GamepadLink() && ToolsReady() && tools_foreground.load() &&
+          MiniRtcSendDataFrame(controller_peer, bytes.data(), bytes.size(), crossdesk::kGamepadStream) == 0;
     };
   }
   crossdesk::ClipboardPolicyState clipboard_policy;
@@ -662,6 +710,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   if (self) {
     _state = std::make_unique<RTCState>();
     _state->microphone = std::make_unique<crossdesk::DesktopMicrophone>(std::make_unique<IosMicrophone>(self));
+    _state->gamepad = std::make_unique<crossdesk::DesktopGamepad>(std::make_unique<IosGamepad>(self));
     _state->identity_context.owner = self;
     _state->identity_context.role = PeerRole::Identity;
     _state->controller_context.owner = self;
@@ -1439,7 +1488,15 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     if (mic.sending || mic.starting) _state->microphone->Stop(_state->MicrophoneLink(), _state->MicrophoneControl());
   }
   _state->microphone->Tick(microphone_links, _state->MicrophoneControl(), _state->MicrophoneAudio());
+  std::vector<crossdesk::DesktopGamepad::Link> gamepad_links;
+  if (active) gamepad_links.push_back(_state->GamepadLink());
+  if (!_state->tools_foreground.load()) {
+    const auto pad = _state->gamepad->Snapshot(_state->GamepadLink());
+    if (pad.sending || pad.starting) _state->gamepad->Stop(_state->GamepadLink(), _state->GamepadControl());
+  }
+  _state->gamepad->Tick(gamepad_links, _state->GamepadControl(), _state->GamepadInput());
   const auto mic = _state->microphone->Snapshot(_state->MicrophoneLink());
+  const auto pad = _state->gamepad->Snapshot(_state->GamepadLink());
   const int interval = !rules.empty() || mic.sending || mic.starting || pad.sending || pad.starting ||
       (active && _state->files && _state->files->Sending()) ? 5 :
       _state->terminal_visible.load() ? 20 : 200;
@@ -1451,6 +1508,19 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   }
   if (![self isControllerGenerationActive:generation]) return;
   const uint64_t epoch = _state->tools_epoch.load();
+  const std::string pad_packet = nlohmann::json({{"known", pad.known}, {"available", pad.available},
+      {"allowed", pad.allowed}, {"sending", pad.sending}, {"starting", pad.starting},
+      {"waiting", pad.waiting}, {"error", pad.error}, {"epoch", active ? epoch : 0}}).dump();
+  if (pad_packet != _state->last_gamepad_status) {
+    _state->last_gamepad_status = pad_packet;
+    NSData *message = [NSData dataWithBytes:pad_packet.data() length:pad_packet.size()];
+    DispatchMain(^{
+      if (![self isControllerGenerationActive:generation] || self->_state->tools_epoch.load() != epoch) return;
+      id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
+      if ([delegate respondsToSelector:@selector(rtcBridge:didReceiveGamepadStatus:)])
+        [delegate rtcBridge:self didReceiveGamepadStatus:message];
+    });
+  }
   const std::string mic_packet = nlohmann::json({{"known", mic.known}, {"available", mic.available},
       {"allowed", mic.allowed}, {"sending", mic.sending}, {"starting", mic.starting},
       {"waiting", mic.waiting}, {"error", mic.error}, {"epoch", active ? epoch : 0}}).dump();
@@ -1519,6 +1589,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     [self tickRemoteTools];
   });
 }
+
 - (void)setGamepadEnabled:(BOOL)enabled device:(uint32_t)device epoch:(uint64_t)epoch {
   const uint64_t request = ++_state->gamepad_request_epoch;
   const uint64_t generation = _activeControllerGeneration.load();
@@ -1538,6 +1609,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     [self tickRemoteTools];
   });
 }
+
 - (void)setMicrophoneEnabled:(BOOL)enabled epoch:(uint64_t)epoch {
   const uint64_t request = ++_state->microphone_request_epoch;
   const uint64_t generation = _activeControllerGeneration.load();
@@ -1659,6 +1731,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   MiniRtcAddDataStream(_state->controller_peer, kMouseStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kKeyboardStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kControlStream, true);
+  MiniRtcAddDataStream(_state->controller_peer, crossdesk::kGamepadStream, false);
   MiniRtcAddDataStream(_state->controller_peer, kFileStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kFileFeedbackStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kClipboardStream, true);
@@ -1715,6 +1788,10 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 - (void)destroyControllerPeer {
+  ++_state->gamepad_request_epoch;
+  _state->gamepad->Stop(_state->GamepadLink(), _state->GamepadControl());
+  _state->gamepad->Tick({}, _state->GamepadControl(), _state->GamepadInput());
+  _state->last_gamepad_status.clear();
   ++_state->microphone_request_epoch;
   _state->microphone->Stop(_state->MicrophoneLink(), _state->MicrophoneControl());
   _state->microphone->Tick({}, _state->MicrophoneControl(), _state->MicrophoneAudio());

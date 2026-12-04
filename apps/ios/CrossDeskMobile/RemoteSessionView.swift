@@ -1435,7 +1435,15 @@ private struct FloatingSessionMenu: View {
     }
 
     @ViewBuilder private var menuContent: some View {
-        if page == .videoSettings {
+        if page == .power {
+            RemotePowerPanel(session: session)
+        } else if page == .gamepad {
+            RemoteGamepadPanel(session: session, input: session.gamepadInput)
+        } else if page == .microphone {
+            RemoteMicrophonePanel(session: session)
+        } else if page == .tcpForward {
+            RemoteTcpForwardPanel(session: session)
+        } else if page == .videoSettings {
             FloatingVideoSettings(session: session)
         } else if page == .networkStats {
             FloatingNetworkStatistics(snapshot: displayedNetworkSnapshot,
@@ -1444,6 +1452,28 @@ private struct FloatingSessionMenu: View {
         } else {
             VStack(spacing: 9) {
                 LazyVGrid(columns: columns, spacing: 7) {
+                    FloatingControlButton(title: NSLocalizedString("实体手柄", comment: ""), symbol: "gamecontroller",
+                                          selected: session.remoteGamepad.active) {
+                        releaseMouse()
+                        page = .gamepad
+                    }.disabled(!session.isConnected)
+                    FloatingControlButton(title: NSLocalizedString("麦克风", comment: ""), symbol: "mic",
+                                          selected: session.remoteMicrophone.active) {
+                        releaseMouse()
+                        page = .microphone
+                    }.disabled(!session.isConnected)
+                    FloatingControlButton(title: NSLocalizedString("远程终端", comment: ""), symbol: "terminal") {
+                        releaseMouse()
+                        showTerminal = true
+                    }.disabled(!session.isConnected)
+                    FloatingControlButton(title: NSLocalizedString("端口映射", comment: ""), symbol: "network") {
+                        releaseMouse()
+                        page = .tcpForward
+                    }.disabled(!session.isConnected)
+                    FloatingControlButton(title: NSLocalizedString("电源管理", comment: ""), symbol: "power") {
+                        releaseMouse()
+                        page = .power
+                    }.disabled(!session.isConnected)
                     if session.isConnected {
                         FloatingControlButton(title: gameActive ? NSLocalizedString("退出游戏模式", comment: "") : NSLocalizedString("游戏模式", comment: ""),
                                               symbol: "gamecontroller", selected: gameActive, action: toggleGame)

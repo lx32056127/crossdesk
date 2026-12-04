@@ -97,6 +97,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private Dialog passwordDialog, progressDialog, privacyDialog;
     private AlertDialog disconnectDialog;
     private RemotePowerDialog powerDialog;
+    private RemoteGamepadDialog gamepadDialog;
     private RemoteFilesDialog filesDialog;
     private RemoteFileTransfersDialog fileTransfersDialog;
     private AlertDialog connectionDialog;
@@ -122,9 +123,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private Runnable displayResolutionTimeout;
     private final HashMap<Pair<Integer, Integer>, Integer> pressed = new HashMap<>();
     private final InputManager.InputDeviceListener inputDevices = new InputManager.InputDeviceListener() {
-        @Override public void onInputDeviceAdded(int id) {}
-        @Override public void onInputDeviceChanged(int id) {}
+        @Override public void onInputDeviceAdded(int id) { if (gamepadDialog != null) gamepadDialog.refreshDevices(); }
+        @Override public void onInputDeviceChanged(int id) {
+            if (session != null) session.clearGamepadInput();
+            if (gamepadDialog != null) gamepadDialog.refreshDevices();
+        }
         @Override public void onInputDeviceRemoved(int id) {
+            if (session != null) session.gamepadRemoved(id);
+            if (gamepadDialog != null) gamepadDialog.refreshDevices();
             Set<Integer> removed = new HashSet<>();
             pressed.entrySet().removeIf(entry -> {
                 if (entry.getKey().first != id) return false;
@@ -598,8 +604,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
             public void microphone(){toggleMicrophone();}
             public void power(){openPowerDialog();}
+            public void gamepad(){openGamepadDialog();}
             public void files(){openFilesDialog();}
             public void transfers(){openFileTransfers(false);}
+            public void gamepadMenuChanged(boolean open){if(session!=null)session.setGamepadMenuOpen(open);}
             public void key(int code){tapKey(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){if(ready&&session!=null)session.chord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
@@ -609,6 +617,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void videoSettings(int field,int value){RemoteVideoSettings.Values old=MainActivity.this.videoSettings.selection;updateVideoSettings(field==2?loadVideoProfile(value):new RemoteVideoSettings.Values(field==0?value:old.quality,field==1?value:old.frameRate,old.preference,field==3?value:old.bitrateMbps));}
         });controls.setHostPlatform(hostPlatform);controls.setRelative(preferences.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.attachGamePad(session,video);
+        session.setGamepadFocused(hasWindowFocus());
+        session.setGamepadMenuOpen(false);
         microphoneChanged();
         video.videoBottomChanged = controls::videoBottomChanged;
         controls.attachMouseBar(safeArea,safeArea.indexOfChild(root),new VirtualMouseBar(ui,video.mouseInput));
@@ -1012,6 +1022,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void powerChanged() {
         if (powerDialog != null) powerDialog.refresh();
     }
+    @Override public void gamepadChanged() {
+        if (gamepadDialog != null) gamepadDialog.refresh();
+    }
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == 44) controlFeedback(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -1305,6 +1318,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void clipboard(String value){remoteClipboard=value;}
     @Override public void statistics(RemoteNetworkStatistics.Snapshot value){if(controls!=null)controls.statistics(value);if(value.fps>0)capturePreviewIfNeeded();}
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        // A disabled or unselected controller must not become remote arrow keys.
+        if (GamepadInput.supported(event.getDevice())) return super.dispatchKeyEvent(event);
         int keyCode = event.getKeyCode();
         Pair<Integer, Integer> physical = Pair.create(event.getDeviceId(), keyCode);
         if (event.getAction() == KeyEvent.ACTION_UP) {
@@ -1344,6 +1359,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void back(){if(controls!=null&&controls.closeKeyboard())return;pageHost.finish();if(session!=null){if(ready)confirmDisconnect();else end("");}else if(backAction!=null)navigateBack();else finish();}
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
+        if (session != null) session.setGamepadFocused(focus);
         if (focus) {
             applySystemBars();
         } else {

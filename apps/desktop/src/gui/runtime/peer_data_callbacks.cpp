@@ -147,6 +147,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
 #endif
     if (!trusted) return;
   }
+  if ((source_id == runtime->control_data_label_ || source_id == kGamepadStream) && DesktopGamepad::IsFrame(data, size)) {
+    if (!runtime->unattended_host_) {
+      if (auto link = runtime->TcpLink(remote_id, !viewer))
+        runtime->gamepad_.Receive(*link, data, size, source_id == kGamepadStream);
+    }
+    return;
+  }
   if (source_id == runtime->control_data_label_ && DesktopMicrophone::IsFrame(data, size)) {
     if (!runtime->unattended_host_) {
       if (auto link = runtime->TcpLink(remote_id, !viewer))

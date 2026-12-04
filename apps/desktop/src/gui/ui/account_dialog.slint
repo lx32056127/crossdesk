@@ -83,6 +83,7 @@ export component AccountSettings inherits ScrollView {
     callback configure();
     callback open-forwarding();
     callback open-microphone();
+    callback open-gamepad();
     horizontal-scrollbar-policy: always-off;
     viewport-width: self.visible-width; viewport-height: content.preferred-height;
     content := VerticalLayout {
@@ -163,6 +164,7 @@ export component AccountSettings inherits ScrollView {
             Heading { text: "TCP 转发"; }
             Action { text: "管理转发规则"; clicked => { root.open-forwarding(); } }
             Action { text: "麦克风输入与授权"; clicked => { root.open-microphone(); } }
+            Action { text: "游戏手柄映射与授权"; clicked => { root.open-gamepad(); } }
             Action { text: "远程唤醒（WoL）"; clicked => { root.open-wake(); } }
             Heading { text: "ADB 工具"; }
             Caption { text: "留空使用安装包内置版本。"; }

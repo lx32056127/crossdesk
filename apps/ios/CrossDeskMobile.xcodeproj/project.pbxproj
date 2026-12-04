@@ -46,6 +46,9 @@
 		CD0410000000000000000008 /* RemoteMicrophone.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000008 /* RemoteMicrophone.swift */; };
 		CD0410000000000000000009 /* RemoteMicrophoneCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000009 /* RemoteMicrophoneCapture.swift */; };
 		CD0410000000000000000010 /* RemoteMicrophonePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000010 /* RemoteMicrophonePanel.swift */; };
+		CD0410000000000000000011 /* RemoteGamepad.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000011 /* RemoteGamepad.swift */; };
+		CD0410000000000000000012 /* RemoteGamepadInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000012 /* RemoteGamepadInput.swift */; };
+		CD0410000000000000000013 /* RemoteGamepadPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000013 /* RemoteGamepadPanel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -130,6 +133,9 @@
 		CD0420000000000000000008 /* RemoteMicrophone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMicrophone.swift; sourceTree = "<group>"; };
 		CD0420000000000000000009 /* RemoteMicrophoneCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMicrophoneCapture.swift; sourceTree = "<group>"; };
 		CD0420000000000000000010 /* RemoteMicrophonePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMicrophonePanel.swift; sourceTree = "<group>"; };
+		CD0420000000000000000011 /* RemoteGamepad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteGamepad.swift; sourceTree = "<group>"; };
+		CD0420000000000000000012 /* RemoteGamepadInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteGamepadInput.swift; sourceTree = "<group>"; };
+		CD0420000000000000000013 /* RemoteGamepadPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteGamepadPanel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -173,6 +179,9 @@
 				CD0420000000000000000008 /* RemoteMicrophone.swift */,
 				CD0420000000000000000009 /* RemoteMicrophoneCapture.swift */,
 				CD0420000000000000000010 /* RemoteMicrophonePanel.swift */,
+				CD0420000000000000000011 /* RemoteGamepad.swift */,
+				CD0420000000000000000012 /* RemoteGamepadInput.swift */,
+				CD0420000000000000000013 /* RemoteGamepadPanel.swift */,
 				CD0420000000000000000002 /* RemotePower.swift */,
 				200000000000000000000017 /* RemoteNetworkStatistics.swift */,
 				200000000000000000000003 /* ContentView.swift */,
@@ -390,6 +399,9 @@
 				CD0410000000000000000008 /* RemoteMicrophone.swift in Sources */,
 				CD0410000000000000000009 /* RemoteMicrophoneCapture.swift in Sources */,
 				CD0410000000000000000010 /* RemoteMicrophonePanel.swift in Sources */,
+				CD0410000000000000000011 /* RemoteGamepad.swift in Sources */,
+				CD0410000000000000000012 /* RemoteGamepadInput.swift in Sources */,
+				CD0410000000000000000013 /* RemoteGamepadPanel.swift in Sources */,
 				CD0410000000000000000002 /* RemotePower.swift in Sources */,
 				100000000000000000000017 /* RemoteNetworkStatistics.swift in Sources */,
 				100000000000000000000003 /* ContentView.swift in Sources */,
@@ -462,7 +474,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ANALYZER_NONNULL = YES;
-				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
@@ -515,7 +527,7 @@
 			buildSettings = {
 				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ANALYZER_NONNULL = YES;
-				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
@@ -579,6 +591,10 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MARKETING_VERSION = 1.7.8;
 				OTHER_LDFLAGS = (
+					"-framework",
+					GameController,
+					"-framework",
+					CoreHaptics,
 					"$(inherited)",
 					"$(PROJECT_DIR)/Vendor/$(PLATFORM_NAME)/$(CONFIGURATION)/libCrossDeskMiniRTC.a",
 					"-liconv",
@@ -631,6 +647,10 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				MARKETING_VERSION = 1.7.8;
 				OTHER_LDFLAGS = (
+					"-framework",
+					GameController,
+					"-framework",
+					CoreHaptics,
 					"$(inherited)",
 					"$(PROJECT_DIR)/Vendor/$(PLATFORM_NAME)/$(CONFIGURATION)/libCrossDeskMiniRTC.a",
 					"-liconv",

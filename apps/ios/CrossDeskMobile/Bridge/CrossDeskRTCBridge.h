@@ -6,6 +6,16 @@ NS_ASSUME_NONNULL_BEGIN
 // Called on the serial RTC queue; implementations must protect their PCM queue.
 @protocol CrossDeskMicrophoneSource <NSObject>
 - (BOOL)startCapture;
+- (void)stopCapture;
+- (nullable NSData *)readCapture;
+@end
+
+@protocol CrossDeskGamepadSource <NSObject>
+- (BOOL)openGamepad:(uint32_t)device;
+- (void)closeGamepad;
+- (nullable NSArray<NSNumber *> *)pollGamepad;
+- (void)rumbleGamepad:(uint8_t)large small:(uint8_t)small;
+@end
 
 typedef NS_ENUM(NSInteger, CrossDeskSignalState) {
   CrossDeskSignalStateConnecting = 0,
@@ -117,6 +127,7 @@ typedef struct {
     didReceiveVideoSubscription:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceivePowerStatus:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveMicrophoneStatus:(NSData *)message;
+- (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveGamepadStatus:(NSData *)message;
     didFailDisplayResolutionRequest:(uint32_t)requestID;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveAnnouncementMessage:(NSData *)message;
@@ -175,6 +186,8 @@ typedef struct {
 
 @property(nonatomic, weak, nullable) id<CrossDeskRTCBridgeDelegate> delegate;
 @property(nonatomic, strong, nullable) id<CrossDeskMicrophoneSource> microphoneSource;
+@property(nonatomic, strong, nullable) id<CrossDeskGamepadSource> gamepadSource;
+- (void)setGamepadEnabled:(BOOL)enabled device:(uint32_t)device epoch:(uint64_t)epoch;
 - (void)setMicrophoneEnabled:(BOOL)enabled epoch:(uint64_t)epoch;
 
 // Uses the same release/patch ordering as the desktop controller.

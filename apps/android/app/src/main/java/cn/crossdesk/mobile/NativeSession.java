@@ -34,6 +34,7 @@ final class NativeSession implements AutoCloseable {
         default void privacyChanged() { }
         default void microphoneChanged() { }
         default void powerChanged() { }
+        default void gamepadChanged() { }
         default void filesChanged() { }
         default void displayResolutionFailed(long requestId) { }
         default void signaling(int state, String deviceId) { }
@@ -81,7 +82,83 @@ final class NativeSession implements AutoCloseable {
     private String microphoneReport = "";
     private volatile RemotePower power = new RemotePower();
     private String powerReport = "";
+    private final GamepadInput gamepadInput = new GamepadInput();
+    private volatile boolean gamepadForeground;
+    private long requestedGamepadGeneration;
+    private volatile RemoteGamepad gamepad = new RemoteGamepad();
+    private String gamepadReport = "", requestedGamepadDescriptor = "";
     private final java.util.concurrent.atomic.AtomicBoolean gamepadInputQueued = new java.util.concurrent.atomic.AtomicBoolean();
+    RemoteGamepad gamepad() { return gamepad; }
+    void setGamepadForeground(boolean value) {
+        gamepadForeground = value;
+        gamepadInput.foreground(value);
+        if (!value) {
+            stopGamepad();
+        }
+    }
+    void setGamepadFocused(boolean value) { gamepadInput.focused(value); flushGamepadInput(); }
+    void setGamepadMenuOpen(boolean value) { gamepadInput.menuOpen(value); flushGamepadInput(); }
+    void clearGamepadInput() { gamepadInput.clear(); flushGamepadInput(); }
+    void gamepadRemoved(int id) { gamepadInput.removed(id); flushGamepadInput(); }
+    boolean gamepadKey(android.view.KeyEvent event) {
+        if (!gamepadForeground || !gamepadInput.key(event)) return false;
+        flushGamepadInput(); return true;
+    }
+    boolean gamepadMotion(android.view.MotionEvent event) {
+        if (!gamepadForeground || !gamepadInput.motion(event)) return false;
+        flushGamepadInput(); return true;
+    }
+    private void flushGamepadInput() {
+        // Input events keep only the latest full state. One queued task is
+        // enough, even if a joystick produces events faster than RTC drains.
+        if (!gamepadInputQueued.compareAndSet(false, true)) return;
+        execute(() -> { gamepadInputQueued.set(false); refreshGamepad(); });
+    }
+    void startGamepad(int id, String descriptor, long epoch) {
+        final long requestedAt = android.os.SystemClock.elapsedRealtime();
+        final long generation = gamepadInput.startGeneration();
+        execute(() -> {
+            if (!connected || handle == 0 || !gamepadForeground || gamepad.epoch != epoch ||
+                    !gamepadInput.canStart(generation) ||
+                    android.os.SystemClock.elapsedRealtime() - requestedAt > 5000) return;
+            requestedGamepadDescriptor = descriptor;
+            requestedGamepadGeneration = generation;
+            boolean sent = nGamepadStart(handle, id, epoch);
+            requestedGamepadDescriptor = "";
+            refreshGamepad();
+            if (!sent) ui(() -> listener.controlFeedback(L10n.tr("操作不可用或权限已变化，请刷新后重试")));
+        });
+    }
+    void stopGamepad() {
+        gamepadInput.cancelStart();
+        execute(() -> { if (handle != 0) { nGamepadStop(handle); refreshGamepad(); } });
+    }
+    private void refreshGamepad() {
+        if (handle == 0) return;
+        if (!gamepadForeground) nGamepadStop(handle);
+        String report = nGamepadTick(handle);
+        if (report == null || report.equals(gamepadReport)) return;
+        try {
+            gamepad = new RemoteGamepad(new JSONObject(report)); gamepadReport = report;
+            ui(() -> listener.gamepadChanged());
+        } catch (org.json.JSONException ignored) { }
+    }
+    private final Runnable gamepadTick = new Runnable() { public void run() {
+        execute(() -> {
+            refreshGamepad();
+            if (!closed) main.postDelayed(this, gamepad.active() ? 16 : 250);
+        });
+    }};
+    @SuppressWarnings("unused") private boolean onGamepadOpen(int id) {
+        return !closed && connected && gamepadForeground && gamepadInput.open(id, requestedGamepadDescriptor, requestedGamepadGeneration);
+    }
+    @SuppressWarnings("unused") private void onGamepadClose() { gamepadInput.close(); }
+    @SuppressWarnings("unused") private int[] onGamepadPoll() {
+        return !closed && connected && gamepadForeground ? gamepadInput.poll() : null;
+    }
+    @SuppressWarnings("unused") private void onGamepadRumble(int large, int small) {
+        gamepadInput.rumble(!closed && gamepadForeground ? large : 0, !closed && gamepadForeground ? small : 0);
+    }
     RemotePower power() { return power; }
     void requestPower(String action, int delaySeconds, long epoch) {
         final long requestedAt = android.os.SystemClock.elapsedRealtime();
@@ -643,7 +720,11 @@ final class NativeSession implements AutoCloseable {
     }
     @Override public void close() {
         if (closed) return;
-        closed = true; main.removeCallbacks(timeout);main.removeCallbacks(statisticsTick);main.removeCallbacks(fileTick);
+        closed = true; microphoneForeground = false;
+        filesVisible(false);
+        main.removeCallbacks(timeout);main.removeCallbacks(statisticsTick);main.removeCallbacks(fileTick);main.removeCallbacks(microphoneTick);main.removeCallbacks(powerTick);main.removeCallbacks(tcpForwardTick);main.removeCallbacks(gamepadTick);
+        gamepadForeground = false; gamepadInput.foreground(false);
+        terminalGate.visible(false); main.removeCallbacks(terminalTick);
         RTC.execute(() -> {
             main.removeCallbacks(timeout);
             if (audio != null) { audio.close(); audio = null; }
@@ -696,6 +777,9 @@ final class NativeSession implements AutoCloseable {
     private static native long nFileBrowserOperation(long handle, long epoch, byte[] request);
     private static native String nMicrophoneTick(long handle);
     private static native String nPowerTick(long handle);
+    private static native String nGamepadTick(long handle);
+    private static native boolean nGamepadStart(long handle, int device, long epoch);
+    private static native void nGamepadStop(long handle);
     private static native boolean nPowerRequest(long handle, String action, int delaySeconds, long epoch);
     private static native boolean nMicrophoneStart(long handle);
     private static native void nMicrophoneStop(long handle);

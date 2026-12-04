@@ -918,6 +918,23 @@ export component MainWindow inherits Window {
     callback mic-refresh;
     callback mic-grant(bool);
     callback mic-toggle;
+    in-out property <bool> gamepad-open;
+    in-out property <int> gamepad-selected;
+    in-out property <int> gamepad-device;
+    in property <[string]> gamepad-inputs;
+    in property <bool> gamepad-hosting;
+    in property <bool> gamepad-allowed;
+    in property <bool> gamepad-available;
+    in property <bool> gamepad-active;
+    in property <bool> gamepad-waiting;
+    in property <bool> gamepad-transmitting;
+    in-out property <string> gamepad-status;
+    in-out property <string> gamepad-error;
+    callback gamepad-refresh;
+    callback gamepad-grant(bool);
+    callback gamepad-toggle;
+    changed gamepad-open => { if root.gamepad-open { root.gamepad-error = ""; root.gamepad-refresh(); } }
+    changed gamepad-selected => { root.gamepad-device = 0; root.gamepad-error = ""; }
     changed mic-open => { if root.mic-open { root.mic-error = ""; root.mic-refresh(); } }
     changed mic-selected => { root.mic-device = 0; root.mic-error = ""; }
     changed power-selected => { root.power-confirm = ""; root.power-error = ""; }
@@ -3562,6 +3579,7 @@ export component MainWindow inherits Window {
                 configure => { root.self-host-settings-open = true; }
                 open-forwarding => { root.tcp-error = ""; root.tcp-open = true; }
                 open-microphone => { root.mic-open = true; }
+                open-gamepad => { root.gamepad-open = true; }
                 open-wake => { root.wake-open = true; }
                 if root.settings-tab == 3: SettingsGroup {
                     title: GalleryStrings.texts[120];
@@ -3708,6 +3726,60 @@ export component MainWindow inherits Window {
         }
     }
 
+    if root.gamepad-open: Rectangle {
+        z: 55; background: #15223850;
+        TouchArea {}
+        gamepad-focus := FocusScope {
+            width: parent.width; height: parent.height;
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.gamepad-open = false; return accept; }
+                reject
+            }
+            Timer { interval: 1ms; running: true; triggered => { self.running = false; gamepad-focus.focus(); } }
+            SettingsDialog {
+                x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+                width: min(530px, parent.width - 16px); height: min(380px, parent.height - 16px);
+                title: "游戏手柄"; close-label: "关闭"; close => { root.gamepad-open = false; }
+                VerticalLayout {
+                    x: 22px; y: parent.content-top; width: parent.width - 44px;
+                    height: parent.height - self.y - 16px; spacing: 12px;
+                    if root.power-peers.length == 0: Text {
+                        text: "连接设备后，可映射本机手柄或授权控制端操作。"; wrap: word-wrap; color: WorkbenchStyle.muted;
+                    }
+                    if root.power-peers.length > 0: GroupFilter {
+                        height: 32px; model: root.power-peers; system-count: 0; current-index <=> root.gamepad-selected;
+                    }
+                    Text { text: root.gamepad-status; color: WorkbenchStyle.text; wrap: word-wrap; }
+                    if root.gamepad-error != "": Text { text: root.gamepad-error; color: #b42318; wrap: word-wrap; }
+                    if !root.gamepad-hosting: HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "本机手柄"; color: WorkbenchStyle.muted; vertical-alignment: center; }
+                        SettingsButton { text: "刷新设备"; clicked => { root.gamepad-refresh(); } }
+                    }
+                    if !root.gamepad-hosting && root.gamepad-inputs.length > 0: GroupFilter {
+                        height: 32px; model: root.gamepad-inputs; system-count: 0;
+                        current-index <=> root.gamepad-device; enabled: !root.gamepad-active;
+                    }
+                    if root.power-peers.length > 0 && root.gamepad-hosting: SettingsButton {
+                        width: parent.width; text: root.gamepad-allowed ? "撤销此会话的手柄权限" : "允许此会话操作虚拟手柄";
+                        enabled: root.gamepad-allowed || root.gamepad-available;
+                        clicked => { root.gamepad-grant(!root.gamepad-allowed); }
+                    }
+                    if root.power-peers.length > 0 && !root.gamepad-hosting: SettingsButton {
+                        width: parent.width; primary: !root.gamepad-active;
+                        text: root.gamepad-active ? "停止手柄映射" : "向所选设备映射手柄";
+                        enabled: root.gamepad-active || (!root.gamepad-waiting && root.gamepad-allowed && root.gamepad-available && root.gamepad-inputs.length > 0);
+                        clicked => { root.gamepad-toggle(); }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    Text {
+                        text: "被控端需自行安装 ViGEmBus。每次仅向所选设备映射一个手柄；断线或输入超时自动释放。关闭此窗口不会停止映射。";
+                        font-size: 11px; color: WorkbenchStyle.muted; wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
     if root.mic-open: Rectangle {
         z: 54; background: #15223850;
         TouchArea {}

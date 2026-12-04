@@ -93,6 +93,7 @@ final class BackgroundSession implements NativeSession.Listener {
     @Override public void privacyChanged() { if (view != null) view.privacyChanged(); }
     @Override public void microphoneChanged() { if (view != null) view.microphoneChanged(); }
     @Override public void powerChanged() { if (view != null) view.powerChanged(); }
+    @Override public void gamepadChanged() { if (view != null) view.gamepadChanged(); }
     @Override public void filesChanged() { if (view != null) view.filesChanged(); }
     @Override public void presence(JSONObject message) { if (view != null) view.presence(message); }
     @Override public void announcement(JSONObject message) { if (view != null) view.announcement(message); }
