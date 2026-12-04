@@ -16,6 +16,9 @@ package("picoquic")
     add_configs("shared", {default = false, type = "boolean", readonly = true})
     add_configs("notices_revision", {default = "2", type = "string", readonly = true})
     add_deps("cmake", {kind = "binary"})
+    -- picotls requires FindPkgConfig even with Brotli disabled. Hosted Windows
+    -- runners do not provide pkg-config on PATH; declare the host build tool.
+    add_deps("pkgconf", {kind = "binary"})
     add_deps("openssl3 3.3.2", {configs = {shared = false}})
     add_links("picoquic-core", "picotls-openssl", "picotls-minicrypto", "picotls-core")
     if is_plat("windows") then
