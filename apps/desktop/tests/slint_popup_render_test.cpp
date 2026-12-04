@@ -100,6 +100,23 @@ bool VerifyStreamPopups(RenderTestPlatform& platform) {
     if (!Check(!stream->get_video_menu_open() && video_changes == repeat + 1,
                "Video selection and outside dismissal must respond immediately")) return false;
   }
+  int multi_opened = 0;
+  stream->on_open_display_windows([&] { ++multi_opened; });
+  stream->set_multiple_displays_supported(true);
+  screen.Click(display_x + 14, top + 19);
+  screen.Click(display_x + 85, top + 160);
+  if (!Check(multi_opened == 1 && selected_display == 1,
+             "Independent windows action must not switch the primary display")) return false;
+  stream->set_multiple_displays_supported(false);
+  screen.Click(display_x + 14, top + 19);
+  if (!Check(screen.Black(display_x + 5, top + 170),
+             "Legacy hosts must not show independent display action")) return false;
+  screen.Click(display_x + 14, top + 19);
+  stream->set_display_switch_enabled(false);
+  screen.Click(display_x + 14, top + 19);
+  if (!Check(screen.Black(display_x + 5, top + 128) && multi_opened == 1,
+             "Fixed display window must not change the primary screen")) return false;
+  stream->set_display_switch_enabled(true);
   if (!Check(remote_presses == 0 && remote_releases == 0 && remote_scrolls == 0,
              "Menu gestures must not be forwarded to the peer")) return false;
   screen.Click(file_x + 14, top + 19);
@@ -165,9 +182,11 @@ bool VerifyWorkbenchPopups(RenderTestPlatform& platform) {
   screen.Click(width - 78, 56, 4);
   if (!Check(main->get_settings_open(), "Application menu must open settings on click")) return false;
   const float settings_y = (height - 446) / 2;
-  screen.Click(width / 2 + 87, settings_y + 76, 4);
+  // The workbench now has five sections; the old two-tab coordinates hit
+  // Access security instead of the Gallery tab even on the baseline UI.
+  screen.Click(width / 2 - 98, settings_y + 76, 4);
   if (!Check(main->get_settings_tab() == 1, "Settings tabs must switch without pointer movement")) return false;
-  screen.Click(width / 2 - 87, settings_y + 76, 4);
+  screen.Click(width / 2 - 197, settings_y + 76, 4);
   if (!Check(main->get_settings_tab() == 0, "Settings tabs must switch back immediately")) return false;
   // The first row uses the same CompactComboBox as codec/capture settings.
   const int combo_x = int(width / 2 + 100);
@@ -193,7 +212,7 @@ bool VerifyWorkbenchPopups(RenderTestPlatform& platform) {
   if (!Check(main->get_codec_index() == 0,
              "A disabled codec dropdown must close and reject its stale options")) return false;
   main->set_settings_session_active(false);
-  screen.Click(width / 2 + 32, settings_y + 412);
+  screen.Click(width / 2 + 106, settings_y + 412);
   if (!Check(!main->get_settings_open(), "Settings Cancel must close the dialog immediately")) return false;
   screen.Click(width - 38, 20);
   screen.Click(width - 78, 86, 4);
@@ -224,7 +243,7 @@ bool VerifyAutostartSettings(RenderTestPlatform& platform) {
   const float top = (height - 446) / 2;
   main->window().dispatch_pointer_scroll_event(slint::LogicalPosition({width / 2, top + 260}), 0, -1200);
   screen.Settle();
-  const float toggle_x = width / 2 + 144, toggle_y = top + 322;
+  const float toggle_x = width / 2 + 208, toggle_y = top + 322;
   const auto toggle_pixels = [&] {
     return screen.Region(int(toggle_x - 18), int(toggle_y - 10), 36, 20);
   };
@@ -239,6 +258,7 @@ bool VerifyAutostartSettings(RenderTestPlatform& platform) {
   save_snapshot(".settings.ppm");
   main->set_autostart_status(Status::Enabled); screen.Settle();
   const auto enabled = toggle_pixels();
+  save_snapshot(".enabled.ppm");
   if (!Check(enabled != disabled,
              "The autostart switch must reflect system changes while settings stay open")) return false;
   main->set_autostart_status(Status::Disabled); screen.Settle();
@@ -270,6 +290,7 @@ bool VerifyAutostartSettings(RenderTestPlatform& platform) {
   screen.Key(slint::platform::key_codes::Escape);
   if (!Check(!main->get_autostart_guide_open() && main->get_settings_open(),
              "Escape closes the guide without cancelling other settings")) return false;
+  save_snapshot(".after-guide.ppm");
   if (!Check(toggle_pixels() == enabled, "The switch must still follow system state after opening guidance")) return false;
   screen.Click(toggle_x, toggle_y);
   if (!Check(main->get_autostart_guide_open() && main->get_autostart_status() == Status::Enabled,
@@ -421,17 +442,439 @@ bool VerifyServerPanel(RenderTestPlatform& platform) {
   return Check(picked == 1 && screen.extent.height == normal_height + 58,
                "Controlled-side file progress must resize the panel immediately");
 }
+
+bool VerifyToolAccessPopup(RenderTestPlatform& platform) {
+  auto main = CreateMainWindow();
+  auto& screen = *platform.adapter;
+  main->window().set_size(slint::LogicalSize({640, 600}));
+  main->set_power_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"正在控制本机的设备"}));
+  main->set_tool_access_selected(0); main->set_tool_access_hosting(true);
+  main->set_tool_access_summary("管理员终端：已允许\n电源控制：已允许\n唤醒代发：未允许\n麦克风输入：已允许\n游戏手柄：未允许\n端口共享：2 条");
+  main->set_tool_access_status("将在 15 分钟内撤销上述权限");
+  main->set_tool_access_limited(true);
+  int revokes = 0, limits = 0, clears = 0, choice = -1;
+  main->on_tool_access_revoke([&] { ++revokes; });
+  main->on_tool_access_limit([&](int value) { ++limits; choice = value; });
+  main->on_tool_access_clear([&] { ++clears; });
+  main->show(); main->set_tool_access_open(true); screen.Settle();
+  if (const char* path = std::getenv("CROSSDESK_ACCESS_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  if (!Check(revokes == 0 && limits == 0 && clears == 0, "Opening tool permissions must not change any grant")) return false;
+  screen.Click(490, 300);
+  if (!Check(limits == 1 && choice == 0, "Setting a deadline must require an explicit click")) return false;
+  main->set_tool_access_duration(2); screen.Settle(); screen.Click(490, 300);
+  if (!Check(limits == 2 && choice == 2, "The selected permission duration must reach the application")) return false;
+  screen.Click(300, 342); screen.Click(300, 384);
+  if (!Check(revokes == 1 && clears == 1, "Revoke and clear must be separate explicit actions")) return false;
+  main->set_tool_access_limited(false); screen.Settle(); screen.Click(300, 384);
+  if (!Check(clears == 1, "An unlimited session must not offer a clear action")) return false;
+  main->set_tool_access_hosting(false); screen.Settle();
+  // Check every possible button location after the shorter explanation reflows.
+  for (int y = 180; y <= 420; y += 10) screen.Click(490, float(y), 0);
+  if (!Check(revokes == 1 && clears == 1 && limits == 2, "An outgoing connection must not change local host permissions")) return false;
+  screen.Key(slint::platform::key_codes::Escape);
+  return Check(!main->get_tool_access_open(), "Tool permission panel must close on Escape");
+}
+
+bool VerifyWakePopup(RenderTestPlatform& platform) {
+  auto main = CreateMainWindow();
+  auto& screen = *platform.adapter;
+  main->window().set_size(slint::LogicalSize({640, 600}));
+  main->set_wake_mac("02:11:22:33:44:55");
+  main->set_wake_broadcast("192.168.1.255");
+  main->set_power_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"Online proxy"}));
+  int sends = 0, grants = 0;
+  main->on_wake_send([&] { ++sends; });
+  main->on_wake_grant([&](bool allowed) { ++grants; main->set_wake_allowed(allowed); });
+  main->show(); main->set_wake_open(true); screen.Settle();
+  if (const char* path = std::getenv("CROSSDESK_WAKE_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  if (!Check(sends == 0 && grants == 0, "Opening WoL must not send or grant anything")) return false;
+  screen.Click(110, 322);
+  if (!Check(sends == 1 && grants == 0, "Local wake must require one explicit send click")) return false;
+  screen.Click(300, 220);  // Include a child control in the Escape focus path.
+  screen.Key(slint::platform::key_codes::Escape);
+  if (!Check(!main->get_wake_open(), "Wake popup must close on Escape with child focus")) return false;
+  main->set_wake_proxy(true); main->set_wake_selected(0); main->set_wake_supported(true);
+  main->set_wake_allowed(false); main->set_wake_status("Proxy permission required");
+  main->set_wake_open(true); screen.Settle();
+  if (const char* path = std::getenv("CROSSDESK_WAKE_UI_SNAPSHOT")) {
+    std::ofstream out(std::string(path) + ".proxy.ppm", std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  screen.Click(110, 252);
+  if (!Check(sends == 1 && grants == 0, "A proxy without permission must not send")) return false;
+  main->set_wake_allowed(true); screen.Settle();
+  screen.Click(110, 252);
+  if (!Check(sends == 2, "An authorized proxy must accept a send click")) return false;
+  main->set_wake_waiting(true); screen.Settle(); screen.Click(110, 252);
+  if (!Check(sends == 2, "A pending request must disable repeated send clicks")) return false;
+  main->set_wake_waiting(false); main->set_wake_hosting(true); main->set_wake_allowed(false);
+  screen.Settle();
+  screen.Click(300, 375);
+  if (!Check(grants == 1 && main->get_wake_allowed() && sends == 2, "Grant must be explicit and must not send a wake packet")) return false;
+  screen.Click(300, 375);
+  if (!Check(grants == 2 && !main->get_wake_allowed(), "Proxy authorization must be revocable")) return false;
+  screen.Key(slint::platform::key_codes::Escape);
+  return Check(!main->get_wake_open(), "Proxy popup must close on Escape");
+}
+
+bool VerifyPowerPopup(RenderTestPlatform& platform) {
+  auto main = CreateMainWindow();
+  auto& screen = *platform.adapter;
+  main->window().set_size(slint::LogicalSize({640, 472}));
+  main->set_power_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"Test host"}));
+  main->set_power_supported(true);
+  main->set_power_allowed(true);
+  main->set_power_status("Permission granted for this session");
+  int requests = 0;
+  main->on_power_action([&](auto, auto) { ++requests; });
+  main->show();
+  main->set_power_open(true);
+  screen.Settle();
+  if (const char* path = std::getenv("CROSSDESK_POWER_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  main->set_power_allowed(false);
+  screen.Settle();
+  screen.Click(217, 218);
+  if (!Check(main->get_power_confirm().empty() && requests == 0,
+             "Power buttons must reject actions without host permission")) return false;
+  main->set_power_allowed(true);
+  screen.Settle();
+  screen.Click(217, 218);
+  if (!Check(main->get_power_confirm() == "restart" && requests == 0,
+             "Power actions must ask for confirmation before sending")) return false;
+  screen.Key(slint::platform::key_codes::Escape);
+  if (!Check(main->get_power_open() && main->get_power_confirm().empty() && requests == 0,
+             "Escape must dismiss power confirmation without sending a request")) return false;
+  screen.Click(300, 176); // Escape must work while the delay editor owns focus.
+  screen.Key(slint::platform::key_codes::Escape);
+  return Check(!main->get_power_open(), "Power popup must be dismissible without executing an action");
+}
+
+bool VerifyFileMutationPopup(RenderTestPlatform& platform) {
+  auto browser = crossdesk::ui::FileBrowserWindow::create();
+  auto& screen = *platform.adapter;
+  browser->window().set_size(slint::LogicalSize({760, 500}));
+  browser->set_edit_title("New folder");
+  browser->set_edit_detail("Remote host / test folder");
+  browser->set_edit_needs_name(true);
+  browser->set_edit_name("new-name");
+  browser->set_edit_visible(true);
+  int submissions = 0;
+  browser->on_submit_mutation([&] { ++submissions; });
+  browser->show(); screen.Settle();
+  screen.Key(slint::platform::key_codes::Escape);
+  if (!Check(!browser->get_edit_visible() && submissions == 0,
+             "File dialog Escape must cancel without a filesystem request")) return false;
+  browser->set_edit_visible(true); screen.Settle();
+  screen.Click(380, 265); // Focus the name editor rather than the window below it.
+  screen.Key(slint::platform::key_codes::Escape);
+  return Check(!browser->get_edit_visible() && submissions == 0,
+               "Escape must cancel file edits while the editor has focus");
+}
+
+bool VerifyMicrophonePopup(RenderTestPlatform& platform) {
+  auto main = CreateMainWindow();
+  auto& screen = *platform.adapter;
+  main->window().set_size(slint::LogicalSize({640, 472}));
+  main->set_power_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"Test host"}));
+  main->set_mic_inputs(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"Test microphone"}));
+  main->set_mic_status("Microphone permission required");
+  int refreshes = 0, requests = 0;
+  main->on_mic_refresh([&] { ++refreshes; });
+  main->on_mic_toggle([&] { ++requests; });
+  main->show(); screen.Settle();
+  screen.Click(397, 20);
+  screen.Click(400, 132);
+  if (!Check(main->get_mic_open() && refreshes == 1 && requests == 0,
+             "Tools menu must open microphone settings without capturing audio")) return false;
+  if (const char* path = std::getenv("CROSSDESK_MIC_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  screen.Key(slint::platform::key_codes::Escape);
+  return Check(!main->get_mic_open() && requests == 0,
+               "Microphone settings must close without starting audio");
+}
+bool VerifyGamepadPopup(RenderTestPlatform& platform) {
+  auto main = CreateMainWindow();
+  auto& screen = *platform.adapter;
+  main->window().set_size(slint::LogicalSize({640, 472}));
+  main->set_power_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"Test host"}));
+  main->set_gamepad_inputs(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"Test gamepad"}));
+  main->set_gamepad_status("Gamepad permission required");
+  int refreshes = 0, starts = 0;
+  main->on_gamepad_refresh([&] { ++refreshes; });
+  main->on_gamepad_toggle([&] { ++starts; });
+  main->show(); screen.Settle();
+  screen.Click(397, 20); screen.Click(400, 168);
+  if (!Check(main->get_gamepad_open() && refreshes == 1 && starts == 0,
+             "Opening the gamepad menu must not start input")) return false;
+  screen.Click(320, 284);
+  if (!Check(starts == 0, "An unapproved gamepad must not be enabled")) return false;
+  if (const char* path = std::getenv("CROSSDESK_GAMEPAD_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  screen.Key(slint::platform::key_codes::Escape);
+  return Check(!main->get_gamepad_open() && starts == 0, "Gamepad Escape must close without sending input");
+}
 }  // namespace
+
+bool VerifyFileFlowControls(RenderTestPlatform& platform) {
+  auto window = crossdesk::ui::FileBrowserWindow::create();
+  auto& screen = *platform.adapter;
+  window->window().set_size(slint::LogicalSize({900, 620}));
+  window->set_connected(true); window->set_tasks_expanded(true);
+  auto tasks = std::make_shared<slint::VectorModel<crossdesk::ui::BrowserTask>>();
+  crossdesk::ui::BrowserTask task{};
+  task.id = 99; task.name = "transfer.bin"; task.active = true; task.can_cancel = true; task.can_control = true;
+  tasks->push_back(task); window->set_tasks(tasks);
+  int calls = 0, rate = 0; bool paused = false;
+  window->on_control_task([&](int id, bool pause, int limit) {
+    if (id != task.id) return;
+    ++calls; paused = pause; rate = limit;
+    task.paused = pause; task.rate_limit = limit; tasks->set_row_data(0, task);
+  });
+  window->show(); screen.Settle();
+  if (const char* path = std::getenv("CROSSDESK_FILE_FLOW_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  screen.Click(687, 576);
+  if (!Check(calls == 1 && paused, "File pause must dispatch the selected task")) return false;
+  screen.Click(687, 576);
+  if (!Check(calls == 2 && !paused, "File resume must preserve the selected task")) return false;
+  screen.Click(765, 576);
+  if (!Check(calls == 3 && rate == 1048576 && !paused, "File limit must preserve pause state")) return false;
+  task.id = 100; task.receiving = true; task.name = "download.bin";
+  tasks->set_row_data(0, task); screen.Settle();
+  screen.Click(687, 576);
+  if (!Check(calls == 4 && paused && rate == 1048576, "Receive pause must preserve its rate and target")) return false;
+  screen.Click(765, 576);
+  if (!Check(calls == 5 && paused && rate == 5242880, "Receive limit must preserve paused state")) return false;
+  screen.Click(687, 576);
+  if (!Check(calls == 6 && !paused && rate == 5242880, "Receive resume must preserve its rate")) return false;
+  task.can_control = false; tasks->set_row_data(0, task); screen.Settle();
+  screen.Click(687, 576); screen.Click(765, 576);
+  return Check(calls == 6, "Legacy or completed receive tasks must not dispatch flow commands");
+}
+
+bool VerifyTerminalWindow(RenderTestPlatform& platform) {
+  {
+    auto main = CreateMainWindow();
+    auto& screen = *platform.adapter;
+    main->window().set_size(slint::LogicalSize({640, 472}));
+    int opened = 0;
+    main->on_open_terminal([&] { ++opened; });
+    main->show(); screen.Settle();
+    screen.Click(397, 20); screen.Click(400, 204);
+    if (!Check(opened == 1, "Tools menu must open the terminal window")) return false;
+  }
+  auto terminal = crossdesk::ui::TerminalWindow::create();
+  auto& screen = *platform.adapter;
+  terminal->window().set_size(slint::LogicalSize({940, 620}));
+  terminal->set_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector<slint::SharedString>{"Test host"}));
+  terminal->set_status("Permission required");
+  terminal->set_supported(true);
+  int opens = 0, keys = 0, special = 0;
+  terminal->on_new_session([&](auto) { ++opens; });
+  terminal->on_key_input([&](auto, int key, bool, bool, bool) { ++keys; special = key; });
+  terminal->show(); screen.Settle();
+  if (!Check(terminal->get_columns() >= 20 && terminal->get_columns() <= 240 &&
+             terminal->get_rows() >= 5 && terminal->get_rows() <= 100,
+             "Terminal dimensions must track the rendered cell grid")) return false;
+  screen.Click(290, 28);
+  if (!Check(opens == 0, "Unapproved terminal must not create a shell")) return false;
+  terminal->set_allowed(true); screen.Settle(); screen.Click(290, 28);
+  if (!Check(opens == 1, "Approved terminal new-session button must respond")) return false;
+  terminal->set_session_open(true); terminal->invoke_focus_terminal();
+  screen.Key(slint::platform::key_codes::UpArrow);
+  if (!Check(keys == 1 && special == 5, "Terminal arrows must reach the VT key encoder")) return false;
+  terminal->set_history_open(true); screen.Settle(); screen.Key("x");
+  if (!Check(keys == 1, "History view must not forward keyboard input")) return false;
+  terminal->set_history_open(false); terminal->set_session_open(false); terminal->invoke_focus_terminal();
+  screen.Key("x");
+  return Check(keys == 1, "Closed terminal must not forward keyboard input");
+}
+
+bool VerifyVideoBitrateControls(RenderTestPlatform& platform) {
+  auto window = crossdesk::ui::StreamWindow::create();
+  crossdesk::ui_localization::ApplyStreamWindowStrings(window, 0);
+  if (!Check(!window->global<crossdesk::ui::StreamStrings>().get_game_low_latency().empty() &&
+             !window->global<crossdesk::ui::StreamStrings>().get_office_high_quality().empty() &&
+             !window->global<crossdesk::ui::StreamStrings>().get_apply().empty(),
+             "Video setting labels must be present in the generated catalog")) return false;
+  auto& screen = *platform.adapter;
+  window->window().set_size(slint::LogicalSize({1280, 900}));
+  window->set_secure_attention_supported(true);
+  window->set_video_settings_enabled(true);
+  window->set_video_bitrate_supported(true);
+  window->set_video_bitrate_enabled(true);
+  window->set_video_bitrate_mbps(15);
+  int calls = 0, remote_keys = 0;
+  std::string requested;
+  window->on_change_video_bitrate([&](slint::SharedString value) { ++calls; requested = std::string(value); });
+  window->on_pointer_input([&](auto, auto, float, float) { ++remote_keys; });
+  window->show(); screen.Settle();
+  const int top = int(window->get_video_area_top());
+  screen.Click(19, top + 19); screen.Click(249, top + 19);
+  if (!Check(window->get_video_menu_open() && calls == 0 && window->get_video_bitrate_input() == "15" &&
+             screen.Light(245, top + 64),
+             "Opening bitrate controls must not send or lose the saved ceiling")) return false;
+  if (const char* path = std::getenv("CROSSDESK_BITRATE_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  window->set_video_bitrate_input("25");
+  screen.Click(510, top + 260);
+  if (!Check(calls == 1 && requested == "25" && remote_keys == 0,
+             "Apply must send the edited ceiling and consume its input locally")) return false;
+  window->set_video_bitrate_enabled(false); screen.Settle();
+  screen.Click(510, top + 260);
+  if (!Check(calls == 1, "Pending settings must disable bitrate edits")) return false;
+  window->set_video_bitrate_supported(false); screen.Settle();
+  screen.Click(510, top + 260);
+  return Check(calls == 1 && remote_keys == 0, "Legacy peers must not expose bitrate actions");
+}
+
+bool VerifyVideoChromaControls(RenderTestPlatform& platform) {
+  auto window = crossdesk::ui::StreamWindow::create();
+  crossdesk::ui_localization::ApplyStreamWindowStrings(window, 0);
+  auto& screen = *platform.adapter;
+  window->window().set_size(slint::LogicalSize({1280, 900}));
+  window->set_secure_attention_supported(true);
+  window->set_video_settings_enabled(true);
+  window->set_video_chroma_supported(true);
+  window->set_video_chroma_enabled(true);
+  int changes = 0, remote_inputs = 0;
+  bool requested = false;
+  window->on_change_video_chroma([&](bool enabled) { ++changes; requested = enabled; });
+  window->on_pointer_input([&](auto, auto, float, float) { ++remote_inputs; });
+  window->show(); screen.Settle();
+  const int top = int(window->get_video_area_top());
+  screen.Click(19, top + 19); screen.Click(249, top + 19);
+  if (!Check(window->get_video_menu_open(), "Full-color menu must open") ||
+      !Check(changes == 0, "Opening full-color settings must not change the stream") ||
+      !Check(!window->global<crossdesk::ui::StreamStrings>().get_video_chroma().empty(),
+             "Full-color label must be present in the generated catalog")) return false;
+  if (const char* path = std::getenv("CROSSDESK_CHROMA_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  screen.Click(475, top + 262);
+  if (!Check(changes == 1 && requested && remote_inputs == 0,
+      "4:4:4 click must request full chroma without remote input")) return false;
+  window->set_video_full_chroma(true);
+  window->set_video_chroma_enabled(false); screen.Settle();
+  screen.Click(325, top + 262);
+  if (!Check(changes == 1, "Pending color settings must disable repeated requests")) return false;
+  window->set_video_chroma_enabled(true); screen.Settle();
+  screen.Click(325, top + 262);
+  if (!Check(changes == 2 && !requested, "4:2:0 click must restore standard color")) return false;
+  window->set_video_chroma_supported(false); screen.Settle();
+  screen.Click(475, top + 262);
+  return Check(changes == 2 && remote_inputs == 0, "Unsupported peers must hide full-chroma actions");
+}
+
+bool VerifyVideoHdrControls(RenderTestPlatform& platform) {
+  auto window = crossdesk::ui::StreamWindow::create();
+  crossdesk::ui_localization::ApplyStreamWindowStrings(window, 0);
+  auto& screen = *platform.adapter;
+  window->window().set_size(slint::LogicalSize({1280, 900}));
+  window->set_secure_attention_supported(true);
+  window->set_video_settings_enabled(true);
+  window->set_video_hdr_supported(true);
+  window->set_video_chroma_enabled(true);
+  int changes = 0, remote_inputs = 0;
+  bool requested = false;
+  window->on_change_video_hdr([&](bool enabled) { ++changes; requested = enabled; });
+  window->on_pointer_input([&](auto, auto, float, float) { ++remote_inputs; });
+  window->show(); screen.Settle();
+  const int top = int(window->get_video_area_top());
+  screen.Click(19, top + 19); screen.Click(249, top + 19);
+  if (!Check(window->get_video_menu_open(), "HDR menu must open") ||
+      !Check(changes == 0, "Opening HDR settings must not change the stream") ||
+      !Check(!window->global<crossdesk::ui::StreamStrings>().get_video_hdr_hint().empty(),
+             "HDR label must be present in the generated catalog")) return false;
+  if (const char* path = std::getenv("CROSSDESK_HDR_UI_SNAPSHOT")) {
+    std::ofstream out(path, std::ios::binary);
+    out << "P6\n" << screen.extent.width << ' ' << screen.extent.height << "\n255\n";
+    for (const auto pixel : screen.pixels) { out.put(pixel.r); out.put(pixel.g); out.put(pixel.b); }
+  }
+  screen.Click(475, top + 262);
+  if (!Check(changes == 1 && requested && remote_inputs == 0,
+      "HDR click must request HDR without remote input")) return false;
+  window->set_video_hdr_enabled(true);
+  window->set_video_chroma_enabled(false); screen.Settle();
+  screen.Click(325, top + 262);
+  if (!Check(changes == 1, "Pending color settings must disable repeated requests")) return false;
+  window->set_video_chroma_enabled(true); screen.Settle();
+  screen.Click(325, top + 262);
+  if (!Check(changes == 2 && !requested, "SDR click must restore standard color")) return false;
+  window->set_video_hdr_supported(false); screen.Settle();
+  screen.Click(475, top + 262);
+  return Check(changes == 2 && remote_inputs == 0, "Unsupported peers must hide HDR actions");
+}
 
 int main() {
   auto platform = std::make_unique<RenderTestPlatform>();
   auto* backend = platform.get();
   slint::platform::set_platform(std::move(platform));
+  if (const char* only = std::getenv("CROSSDESK_POPUP_TEST")) {
+    if (std::string_view(only) == "autostart") return VerifyAutostartSettings(*backend) ? 0 : 5;
+    if (std::string_view(only) == "power") return VerifyPowerPopup(*backend) ? 0 : 7;
+    if (std::string_view(only) == "wake") return VerifyWakePopup(*backend) ? 0 : 13;
+    if (std::string_view(only) == "tool-access") return VerifyToolAccessPopup(*backend) ? 0 : 14;
+    if (std::string_view(only) == "file-mutation") return VerifyFileMutationPopup(*backend) ? 0 : 8;
+    if (std::string_view(only) == "gamepad") return VerifyGamepadPopup(*backend) ? 0 : 10;
+    if (std::string_view(only) == "microphone") return VerifyMicrophonePopup(*backend) ? 0 : 9;
+    if (std::string_view(only) == "terminal") return VerifyTerminalWindow(*backend) ? 0 : 11;
+    if (std::string_view(only) == "file-flow") return VerifyFileFlowControls(*backend) ? 0 : 12;
+    if (std::string_view(only) == "hdr") return VerifyVideoHdrControls(*backend) ? 0 : 17;
+    if (std::string_view(only) == "chroma") return VerifyVideoChromaControls(*backend) ? 0 : 16;
+    if (std::string_view(only) == "bitrate") return VerifyVideoBitrateControls(*backend) ? 0 : 15;
+  }
   if (!VerifyStreamPopups(*backend)) return 1;
   if (!VerifyWorkbenchPopups(*backend)) return 2;
   if (!VerifyGalleryPopups(*backend)) return 3;
   if (!VerifyServerPanel(*backend)) return 4;
   if (!VerifyAutostartSettings(*backend)) return 5;
   if (!VerifyUpdateRecovery(*backend)) return 6;
+  if (!VerifyPowerPopup(*backend)) return 7;
+  if (!VerifyWakePopup(*backend)) return 13;
+  if (!VerifyToolAccessPopup(*backend)) return 14;
+  if (!VerifyFileMutationPopup(*backend)) return 8;
+  if (!VerifyMicrophonePopup(*backend)) return 9;
+  if (!VerifyGamepadPopup(*backend)) return 10;
+  if (!VerifyTerminalWindow(*backend)) return 11;
+  if (!VerifyFileFlowControls(*backend)) return 12;
+  if (!VerifyVideoBitrateControls(*backend)) return 15;
+  if (!VerifyVideoHdrControls(*backend)) return 17;
+  if (!VerifyVideoChromaControls(*backend)) return 16;
   std::cout << "Slint popup rendering and local input passed.\n";
 }
