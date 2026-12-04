@@ -82,6 +82,11 @@ class RtpVideoReceiver : public ThreadBase {
     std::lock_guard<std::mutex> lock(pending_frames_mtx_);
     frame_admission_ = std::move(frame_admission);
   }
+  // Decode output, rejection and reset all release capacity. Wake a blocked
+  // receiver immediately, without adding work to an idle or uncongested one.
+  void NotifyDecoderReady() {
+    if (decoder_blocked_.exchange(false)) RequestProcess();
+  }
   uint32_t GetSsrc() { return ssrc_; }
   uint32_t GetRemoteSsrc() { return remote_ssrc_.load(); }
 
@@ -207,6 +212,7 @@ class RtpVideoReceiver : public ThreadBase {
   std::map<uint32_t, PendingFrame, RtpTimestampLess> pending_frames_;
   std::mutex pending_frames_mtx_;
   std::function<bool(bool is_keyframe)> frame_admission_;
+  std::atomic<bool> decoder_blocked_{false};
   bool awaiting_keyframe_ = false;
   std::optional<uint32_t> last_discarded_frame_ts_;
 

@@ -231,11 +231,16 @@ class IceTransportController
   struct DecodeBacklog {
     std::atomic<int> pending{0};
     int64_t last_submission_ms = 0;  // Accessed only on the RTP delivery thread.
+    // Installed before channel initialization; callable from async decoders.
+    std::function<void()> capacity_available;
   };
   struct DecodeReservation {
     explicit DecodeReservation(const std::shared_ptr<DecodeBacklog>& backlog)
         : backlog(backlog), previously_pending(backlog->pending.fetch_add(1)) {}
-    ~DecodeReservation() { --backlog->pending; }
+    ~DecodeReservation() {
+      --backlog->pending;
+      if (backlog->capacity_available) backlog->capacity_available();
+    }
     std::shared_ptr<DecodeBacklog> backlog;
     const int previously_pending;
   };

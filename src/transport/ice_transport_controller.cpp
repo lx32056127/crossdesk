@@ -691,6 +691,9 @@ uint32_t IceTransportController::AddVideoReceiveChannel(
              self->clock_->CurrentTimeMs() - backlog->last_submission_ms >=
                  video_recovery::kDecodeOutputTimeoutMs;
     });
+    backlog->capacity_available = [channel = std::weak_ptr<VideoChannelReceive>(video_channel)] {
+      if (auto receiver = channel.lock()) receiver->NotifyDecoderReady();
+    };
     context->transceiver = std::move(video_channel);
   }
 

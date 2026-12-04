@@ -81,6 +81,10 @@ void VideoChannelReceive::Destroy() {
   }
 }
 
+void VideoChannelReceive::NotifyDecoderReady() {
+  if (rtp_video_receiver_) rtp_video_receiver_->NotifyDecoderReady();
+}
+
 int VideoChannelReceive::OnReceiveRtpPacket(const char* data, size_t size) {
   // RtpVideoReceiver counts each received RTP packet exactly once, before FEC
   // reconstruction. The channel wrapper must not count its payload again.

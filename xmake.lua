@@ -226,6 +226,13 @@ target("io_statistics_test")
     add_files("tests/io_statistics_test.cpp")
 target_end()
 
+target("video_decode_wakeup_test")
+    set_kind("binary")
+    set_default(false)
+    add_deps("transport")
+    add_files("tests/video_decode_wakeup_test.cpp")
+target_end()
+
 target("media_receive_statistics_test")
     set_kind("binary")
     set_default(false)

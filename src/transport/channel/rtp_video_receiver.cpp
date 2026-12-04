@@ -1269,10 +1269,13 @@ bool RtpVideoReceiver::Process() {
       } else if (it->second.is_complete &&
                  (!has_blocking_nacks || (awaiting_keyframe_ && it->second.is_keyframe)) &&
                  (it->second.is_keyframe || frame_age_ms <= kMaxFrameAssemblyMs)) {
+        // Arm before checking capacity, so an output arriving during the
+        // admission callback cannot lose its wakeup behind the retry timer.
+        decoder_blocked_.store(bool(frame_admission_));
         if (frame_admission_ && !frame_admission_(it->second.is_keyframe)) {
           recovery_admission_stalls_.fetch_add(1, std::memory_order_relaxed);
-          // Decoder admission has no readiness callback. Retry only while a
-          // complete frame is actually waiting for decoder capacity.
+          // Normal decode completion wakes us immediately. Keep a fallback
+          // for another stream filling the shared queue or a missing output.
           RequestProcess(std::chrono::milliseconds(5));
           if (!it->second.is_keyframe) break;
           // A complete IDR can recover a stalled decoder when its output
@@ -1282,6 +1285,7 @@ bool RtpVideoReceiver::Process() {
           if (now_ms - *since < video_recovery::kDecodeOutputTimeoutMs) break;
           recovery_timed_out = true;
         } else {
+          decoder_blocked_.store(false);
           if (awaiting_keyframe_ && nack_ && it->second.last_sequence_number) {
             nack_->ClearUpTo(*it->second.last_sequence_number);
           }

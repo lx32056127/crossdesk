@@ -46,6 +46,7 @@ class VideoChannelReceive : public MediaChannel {
   /// Returns false while the decode consumer is behind; completed frames stay
   /// queued in that case. Settable before or after Initialize().
   void SetFrameAdmissionFunc(std::function<bool(bool is_keyframe)> frame_admission);
+  void NotifyDecoderReady();
 
   void OnSenderReport(const SenderReport &sender_report) override {
     if (rtp_video_receiver_) {
