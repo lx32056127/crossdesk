@@ -48,6 +48,8 @@ void ParseCommandLine(int argc, char *argv[], char *szInputFileName,
                       int &iGpu, int &iCase, int &nFrame);
 
 bool CheckIsCudaEncodeSupported();
+bool CheckIsCudaFullChromaSupported(bool encoder);
+bool CheckIsCudaHdrSupported(bool encoder);
 
 bool CheckIsCudaEncodeSupported(MiniRtcVideoCodec codec);
 GUID NvEncoderGuid(MiniRtcVideoCodec codec);

@@ -1838,10 +1838,10 @@ int IceTransport::UpdateVideoResolution(int width, int height) {
 }
 
 int IceTransport::UpdateVideoSettings(MiniRtcVideoQuality quality, int frame_rate,
-                                      MiniRtcVideoDegradationPreference preference) {
+                                      MiniRtcVideoDegradationPreference preference, int full_chroma, int hdr_video) {
   return ice_transport_controller_
              ? ice_transport_controller_->UpdateVideoSettings(
-                   quality, frame_rate, preference)
+                   quality, frame_rate, preference, full_chroma, hdr_video)
              : -1;
 }
 

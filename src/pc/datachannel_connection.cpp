@@ -135,9 +135,9 @@ int DataChannelConnection::SendAudioFrame(const MiniRtcAudioFrame* audio_frame,
 
 int DataChannelConnection::UpdateVideoSettings(
     MiniRtcVideoQuality quality, int frame_rate,
-    MiniRtcVideoDegradationPreference preference) {
+    MiniRtcVideoDegradationPreference preference, int full_chroma, int hdr_video) {
   return dc_ready_ && dc_transport_
-             ? dc_transport_->UpdateVideoSettings(quality, frame_rate, preference)
+             ? dc_transport_->UpdateVideoSettings(quality, frame_rate, preference, full_chroma, hdr_video)
              : -1;
 }
 

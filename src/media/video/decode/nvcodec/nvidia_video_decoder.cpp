@@ -2,8 +2,11 @@
 
 #include "dav1d/dav1d_av1_decoder.h"
 #include "sdr_color.h"
+#include "cpu_bgra_frame.h"
+#include "cpu_p010_frame.h"
 
 #include <atomic>
+#include <cstring>
 #include <new>
 #include <utility>
 
@@ -250,6 +253,7 @@ int NvidiaVideoDecoder::Decode(
   } catch (const NVDECException& error) {
     LOG_WARN("NVDEC runtime failure, code={}: {}",
              static_cast<int>(error.getErrorCode()), error.what());
+    LOG_WARN("NVDEC sequence at failure: {}", state_->decoder->GetVideoInfo());
     if (codec_ == VideoCodecType::H265) return -1;
     std::unique_ptr<MediaCodec> software;
     if (codec_ == VideoCodecType::AV1)
@@ -272,6 +276,96 @@ int NvidiaVideoDecoder::Decode(
   }
   for (size_t i = 0; i < num_frame_returned; ++i) {
     cudaVideoSurfaceFormat format = state_->decoder->GetOutputFormat();
+    if (format == cudaVideoSurfaceFormat_P016 && codec_ == VideoCodecType::H265 &&
+        state_->decoder->GetBitDepth() == 10) {
+      const auto& signal = state_->decoder->GetVideoFormatInfo().video_signal_description;
+      // These descriptors have one defined color space. Other ten-bit formats
+      // require their own conversion and must not be mislabeled as PQ.
+      if (signal.color_primaries != 9 || signal.transfer_characteristics != 16 ||
+          signal.matrix_coefficients != 9 || signal.video_full_range_flag) return -1;
+      NvDecoder::FrameTiming timing;
+      uint8_t* decoded = native_video_output_ ? state_->decoder->GetLockedFrame(nullptr, &timing)
+                                             : state_->decoder->GetFrame(nullptr, &timing);
+      if (!decoded) return -1;
+      const auto unlock = [this](uint8_t* pixels) {
+        if (native_video_output_) state_->decoder->UnlockFrame(&pixels);
+      };
+      std::unique_ptr<uint8_t, decltype(unlock)> locked(decoded, unlock);
+      const int w = state_->decoder->GetWidth(), h = state_->decoder->GetHeight();
+      const auto release = [](CpuP010Frame* pixels) { if (pixels) pixels->Release(); };
+      std::unique_ptr<CpuP010Frame, decltype(release)> p010(CpuP010Frame::Create(w, h), release);
+      if (!p010) return -1;
+      if (native_video_output_) {
+        if (cuCtxPushCurrent_ld(state_->cuda_context) != CUDA_SUCCESS) return -1;
+        CUDA_MEMCPY2D copy{};
+        copy.srcMemoryType = CU_MEMORYTYPE_DEVICE; copy.srcDevice = reinterpret_cast<CUdeviceptr>(decoded);
+        copy.srcPitch = state_->decoder->GetDeviceFramePitch();
+        copy.dstMemoryType = CU_MEMORYTYPE_HOST; copy.dstHost = p010->Pixels();
+        copy.dstPitch = copy.WidthInBytes = size_t(w) * 2; copy.Height = h * 3 / 2;
+        const auto copied = cuMemcpy2D_ld(&copy);
+        CUcontext popped = nullptr;
+        const auto pop = cuCtxPopCurrent_ld(&popped);
+        if (copied != CUDA_SUCCESS || pop != CUDA_SUCCESS) return -1;
+      } else {
+        std::memcpy(p010->Pixels(), decoded, size_t(w) * h * 3);
+      }
+      DecodedFrame output;
+      output.SetNativeFrame(p010->Descriptor()); output.SetSize(size_t(w) * h * 3 / 2);
+      output.SetWidth(w); output.SetHeight(h); output.SetDecodedWidth(w); output.SetDecodedHeight(h);
+      output.SetCapturedTimestamp(timing.captured_us); output.SetReceivedTimestamp(timing.received_us);
+      output.SetDecodedTimestamp(clock_->CurrentTime());
+      if (on_receive_decoded_frame) on_receive_decoded_frame(&output);
+      continue;
+    }
+    if (format == cudaVideoSurfaceFormat_YUV444 && codec_ == VideoCodecType::H265 &&
+        state_->decoder->GetBitDepth() == 8) {
+      NvDecoder::FrameTiming timing;
+      uint8_t* decoded = native_video_output_ ? state_->decoder->GetLockedFrame(nullptr, &timing)
+                                             : state_->decoder->GetFrame(nullptr, &timing);
+      if (!decoded) return -1;
+      const auto unlock = [this](uint8_t* pixels) {
+        if (native_video_output_) state_->decoder->UnlockFrame(&pixels);
+      };
+      std::unique_ptr<uint8_t, decltype(unlock)> locked(decoded, unlock);
+      const int w = state_->decoder->GetWidth(), h = state_->decoder->GetHeight();
+      const auto release = [](CpuBgraFrame* pixels) { if (pixels) pixels->Release(); };
+      std::unique_ptr<CpuBgraFrame, decltype(release)> bgra(CpuBgraFrame::Create(w, h), release);
+      if (!bgra) return -1;
+      const uint8_t* planar = decoded;
+      if (native_video_output_) {
+        planar_scratch_.resize(size_t(w) * h * 3);
+        if (cuCtxPushCurrent_ld(state_->cuda_context) != CUDA_SUCCESS) return -1;
+        CUDA_MEMCPY2D copy{};
+        copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+        copy.srcDevice = reinterpret_cast<CUdeviceptr>(decoded);
+        copy.srcPitch = state_->decoder->GetDeviceFramePitch();
+        copy.dstMemoryType = CU_MEMORYTYPE_HOST;
+        copy.dstHost = planar_scratch_.data(); copy.dstPitch = w;
+        copy.WidthInBytes = w; copy.Height = h * 3;
+        const auto copied = cuMemcpy2D_ld(&copy);
+        CUcontext popped = nullptr;
+        const auto pop = cuCtxPopCurrent_ld(&popped);
+        if (copied != CUDA_SUCCESS || pop != CUDA_SUCCESS) return -1;
+        planar = planar_scratch_.data();
+      }
+      const auto& signal = state_->decoder->GetVideoFormatInfo().video_signal_description;
+      const bool bt709 = signal.matrix_coefficients == 1;
+      const auto* matrix = signal.video_full_range_flag
+          ? (bt709 ? &libyuv::kYuvF709Constants : &libyuv::kYuvJPEGConstants)
+          : (bt709 ? &libyuv::kYuvH709Constants : &libyuv::kYuvI601Constants);
+      if (libyuv::I444ToARGBMatrix(planar, w, planar + size_t(w) * h, w,
+          planar + size_t(w) * h * 2, w, bgra->Pixels(), w * 4, matrix, w, h) != 0) return -1;
+      DecodedFrame output;
+      output.SetNativeFrame(bgra->Descriptor());
+      output.SetSize(size_t(w) * h * 3 / 2);
+      output.SetWidth(w); output.SetHeight(h);
+      output.SetDecodedWidth(w); output.SetDecodedHeight(h);
+      output.SetCapturedTimestamp(timing.captured_us);
+      output.SetReceivedTimestamp(timing.received_us);
+      output.SetDecodedTimestamp(clock_->CurrentTime());
+      if (on_receive_decoded_frame) on_receive_decoded_frame(&output);
+      continue;
+    }
     if (codec_ != VideoCodecType::H264 && format != cudaVideoSurfaceFormat_NV12) {
       LOG_ERROR("NVDEC stream does not use 8-bit NV12");
       return -1;

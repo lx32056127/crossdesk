@@ -216,12 +216,16 @@ int NvDecoder::HandleVideoSequence(CUVIDEOFORMAT *pVideoFormat) {
     return nDecodeSurface;
   }
 
-  if ((pVideoFormat->coded_width > decodecaps.nMaxWidth) ||
+  if ((pVideoFormat->coded_width < decodecaps.nMinWidth) ||
+      (pVideoFormat->coded_height < decodecaps.nMinHeight) ||
+      (pVideoFormat->coded_width > decodecaps.nMaxWidth) ||
       (pVideoFormat->coded_height > decodecaps.nMaxHeight)) {
     std::ostringstream errorString;
     errorString << std::endl
                 << "Resolution          : " << pVideoFormat->coded_width << "x"
                 << pVideoFormat->coded_height << std::endl
+                << "Min Supported (wxh) : " << decodecaps.nMinWidth << "x"
+                << decodecaps.nMinHeight << std::endl
                 << "Max Supported (wxh) : " << decodecaps.nMaxWidth << "x"
                 << decodecaps.nMaxHeight << std::endl
                 << "Resolution not supported on this GPU";
@@ -251,11 +255,14 @@ int NvDecoder::HandleVideoSequence(CUVIDEOFORMAT *pVideoFormat) {
   if (m_hDecoder) {
     const bool isH264OrHevc = pVideoFormat->codec == cudaVideoCodec_H264 ||
                               pVideoFormat->codec == cudaVideoCodec_HEVC;
-    if (!isH264OrHevc || (pVideoFormat->coded_width <= m_nMaxWidth &&
+    const bool formatChanged = pVideoFormat->chroma_format != m_videoFormat.chroma_format ||
+        pVideoFormat->bit_depth_luma_minus8 != m_videoFormat.bit_depth_luma_minus8 ||
+        pVideoFormat->bit_depth_chroma_minus8 != m_videoFormat.bit_depth_chroma_minus8;
+    if (!isH264OrHevc || (!formatChanged && pVideoFormat->coded_width <= m_nMaxWidth &&
                           pVideoFormat->coded_height <= m_nMaxHeight))
       return ReconfigureDecoder(pVideoFormat);
 
-    // The sequence fits this GPU but exceeds the session's allocation.
+    // A different chroma/bit-depth format or larger sequence needs a new decoder.
     // Keep the parser on this keyframe and retire the old output pool;
     // retained native frames are freed by UnlockFrame on their last release.
     setReconfigParams(nullptr, nullptr);
@@ -278,7 +285,7 @@ int NvDecoder::HandleVideoSequence(CUVIDEOFORMAT *pVideoFormat) {
 
   // Set the output surface format same as chroma format
   if (m_eChromaFormat == cudaVideoChromaFormat_420 ||
-      cudaVideoChromaFormat_Monochrome)
+      m_eChromaFormat == cudaVideoChromaFormat_Monochrome)
     m_eOutputFormat = pVideoFormat->bit_depth_luma_minus8
                           ? cudaVideoSurfaceFormat_P016
                           : cudaVideoSurfaceFormat_NV12;

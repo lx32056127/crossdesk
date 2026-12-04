@@ -100,6 +100,11 @@ class MediaCodecConfig {
   }
 
   bool desktop_realtime_rate_control = true;
+  // Explicitly negotiated HEVC 8-bit full chroma. Never silently fall back
+  // to a 4:2:0 encoder after accepting this setting.
+  bool full_chroma = false;
+  // HEVC Main10, limited-range BT.2020 PQ P010. Negotiated independently of SDR 4:4:4.
+  bool hdr_video = false;
   bool audio_fec_enabled = false;
   Av1EncoderLevel av1_level;
   int init_width;
@@ -187,6 +192,9 @@ class MediaCodec {
     (void)frame_type;
     return false;
   }
+
+  virtual bool RequiresFullChromaInput() const { return false; }
+  virtual bool RequiresHdrInput() const { return false; }
 
   // Called on the encode queue. A failed native resize leaves the input intact
   // for the transport's CPU scaler.

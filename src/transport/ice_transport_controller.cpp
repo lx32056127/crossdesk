@@ -1111,6 +1111,13 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
           native_frame &&
           (needs_scaling ||
            !context->codec->SupportsNativeFrameInput(native_frame->type))) {
+        if ((context->codec->RequiresHdrInput() && native_frame->type == MiniRtcNativeVideoFrameCpuP010) ||
+            (context->codec->RequiresFullChromaInput() &&
+            (native_frame->type == MiniRtcNativeVideoFrameCpuBgra ||
+             native_frame->type == MiniRtcNativeVideoFrameD3D11Bgra))) {
+          if (force_i_frame) self->FullIntraRequest(channel_name);
+          return;
+        }
         if (!frame.MaterializeNativeFrame()) {
           if (force_i_frame) self->FullIntraRequest(channel_name);
           LOG_ERROR("Failed to materialize native video frame for stream [{}]",
@@ -3247,7 +3254,9 @@ int IceTransportController::UpdateVideoResolution(int width, int height) {
 
 int IceTransportController::UpdateVideoSettings(
     MiniRtcVideoQuality quality, int frame_rate,
-    MiniRtcVideoDegradationPreference preference) {
+    MiniRtcVideoDegradationPreference preference, int full_chroma, int hdr_video) {
+  if (full_chroma < -1 || full_chroma > 1 || hdr_video < -1 || hdr_video > 1 ||
+      ((full_chroma == 1 || hdr_video == 1) && (!video_codec_hardware_ || video_codec_type_ != VideoCodecType::H265))) return -1;
   if (!is_running_.load() || !task_queue_encode_) return -1;
   {
     std::shared_lock lock(stream_senders_mutex_);
@@ -3255,13 +3264,15 @@ int IceTransportController::UpdateVideoSettings(
     // trip. Compare actual encoder settings, since legacy settings messages
     // can change them independently of the last preview subscription.
     if (video_quality_ == quality && media_config_.max_frame_rate == frame_rate &&
-        media_config_.video_degradation_preference == preference)
+        media_config_.video_degradation_preference == preference &&
+        (full_chroma < 0 || media_config_.full_chroma == bool(full_chroma)) &&
+        (hdr_video < 0 || media_config_.hdr_video == bool(hdr_video)))
       return 0;
   }
   auto completion = std::make_shared<std::promise<int>>();
   auto result = completion->get_future();
   std::weak_ptr<IceTransportController> weak = shared_from_this();
-  task_queue_encode_->PostTask([weak, quality, frame_rate, preference,
+  task_queue_encode_->PostTask([weak, quality, frame_rate, preference, full_chroma, hdr_video,
                                 completion] {
     auto self = weak.lock();
     if (!self || !self->is_running_.load()) {
@@ -3286,11 +3297,17 @@ int IceTransportController::UpdateVideoSettings(
     std::unique_lock lock(self->stream_senders_mutex_);
     if (self->video_quality_ == quality &&
         self->media_config_.max_frame_rate == frame_rate &&
-        self->media_config_.video_degradation_preference == preference) {
+        self->media_config_.video_degradation_preference == preference &&
+        (full_chroma < 0 || self->media_config_.full_chroma == bool(full_chroma)) &&
+        (hdr_video < 0 || self->media_config_.hdr_video == bool(hdr_video))) {
       completion->set_value(0);
       return;
     }
     const auto& current_config = self->media_config_;
+    if ((full_chroma < 0 ? current_config.full_chroma : bool(full_chroma)) &&
+        (hdr_video < 0 ? current_config.hdr_video : bool(hdr_video))) {
+      completion->set_value(-1); return;
+    }
     ResolutionAdapter adapter(quality, frame_rate, current_config.video_content_type,
                               preference);
     for (auto& [name, context] : self->stream_senders_) {
@@ -3298,6 +3315,8 @@ int IceTransportController::UpdateVideoSettings(
       auto config = current_config;
       config.max_frame_rate = frame_rate;
       config.video_degradation_preference = preference;
+      if (full_chroma >= 0) config.full_chroma = full_chroma != 0;
+      if (hdr_video >= 0) config.hdr_video = hdr_video != 0;
       config.init_width = context->target_width.value_or(config.init_width);
       config.init_height = context->target_height.value_or(config.init_height);
       config.init_bitrate =
@@ -3311,7 +3330,17 @@ int IceTransportController::UpdateVideoSettings(
       }
       encoders.push_back({name, context, context->codec, config});
     }
+    auto probe_config = current_config;
+    if (full_chroma >= 0) probe_config.full_chroma = full_chroma != 0;
+    if (hdr_video >= 0) probe_config.hdr_video = hdr_video != 0;
     lock.unlock();
+    if ((probe_config.full_chroma || probe_config.hdr_video) && std::none_of(encoders.begin(), encoders.end(),
+        [](const auto& encoder) { return bool(encoder.previous); })) {
+      if (!VideoEncoderFactory::CreateInitializedVideoEncoder(self->clock_, probe_config,
+              self->video_codec_hardware_, self->video_codec_type_)) {
+        completion->set_value(-1); return;
+      }
+    }
     for (auto& prepared : encoders) {
       // Apply settings and invalidate queued frames for every display, but
       // only recreate an encoder if this display has already needed one.
@@ -3353,6 +3382,8 @@ int IceTransportController::UpdateVideoSettings(
     }
     self->media_config_.max_frame_rate = frame_rate;
     self->media_config_.video_degradation_preference = preference;
+    if (full_chroma >= 0) self->media_config_.full_chroma = full_chroma != 0;
+    if (hdr_video >= 0) self->media_config_.hdr_video = hdr_video != 0;
     self->video_quality_ = quality;
     self->resolution_adapter_->SetPreferences(quality, frame_rate, preference);
     self->video_frame_cadences_.clear();

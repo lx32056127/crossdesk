@@ -43,6 +43,15 @@ inline const MiniRtcNativeVideoFrame* GetNativeVideoFrame(
   }
 
   switch (frame->type) {
+    case MiniRtcNativeVideoFrameCpuP010:
+      return frame->payload.cpu_p010.pixels && frame->width <= UINT32_MAX / 2 &&
+                     !(frame->payload.cpu_p010.stride & 1U) &&
+                     frame->payload.cpu_p010.stride >= frame->width * 2
+                 ? frame : nullptr;
+    case MiniRtcNativeVideoFrameCpuBgra:
+      return frame->payload.cpu_bgra.pixels && frame->width <= UINT32_MAX / 4 &&
+                     frame->payload.cpu_bgra.stride >= frame->width * 4
+                 ? frame : nullptr;
     case MiniRtcNativeVideoFrameCpuNv12:
       return frame->payload.cpu_nv12.y_plane &&
                      frame->payload.cpu_nv12.uv_plane &&
@@ -59,6 +68,7 @@ inline const MiniRtcNativeVideoFrame* GetNativeVideoFrame(
                  ? frame
                  : nullptr;
     case MiniRtcNativeVideoFrameD3D11Nv12:
+    case MiniRtcNativeVideoFrameD3D11Bgra:
       return frame->payload.d3d11_nv12.texture &&
                      frame->payload.d3d11_nv12.shared_handle ? frame : nullptr;
     case MiniRtcNativeVideoFrameD3D11DecodedNv12:

@@ -31,6 +31,9 @@ class NvidiaVideoEncoder : public MediaCodec {
                  on_encoded_image) override;
 
   int ForceIdr() override;
+  bool TryScaleNativeFrame(RawFrame& frame, uint32_t width, uint32_t height) override;
+  bool RequiresHdrInput() const override { return initial_config_.hdr_video; }
+  bool RequiresFullChromaInput() const override { return initial_config_.full_chroma; }
 #ifdef _WIN32
   bool SupportsInputFrameRateUpdates() const override;
   int SetInputFrameRate(int fps) override;
@@ -41,6 +44,13 @@ class NvidiaVideoEncoder : public MediaCodec {
 
   bool SupportsNativeFrameInput(
       MiniRtcNativeVideoFrameType frame_type) const override {
+    if (initial_config_.hdr_video)
+      return encoder_ && (frame_type == MiniRtcNativeVideoFrameCpuP010 ||
+                          frame_type == MiniRtcNativeVideoFrameCpuBgra ||
+                          frame_type == MiniRtcNativeVideoFrameD3D11Bgra);
+    if (initial_config_.full_chroma)
+      return encoder_ && (frame_type == MiniRtcNativeVideoFrameCpuBgra ||
+                          frame_type == MiniRtcNativeVideoFrameD3D11Bgra);
 #ifdef _WIN32
     if (frame_type == MiniRtcNativeVideoFrameD3D11Nv12) return directx_ != nullptr;
 #endif
@@ -85,6 +95,8 @@ class NvidiaVideoEncoder : public MediaCodec {
   std::string GetEncoderName() const override {
     if (auto fallback = std::atomic_load(&fallback_)) return fallback->GetEncoderName();
     if (codec_ == VideoCodecType::AV1) return "NVENC (AV1)";
+    if (initial_config_.hdr_video) return "NVENC (H.265 10-bit PQ)";
+    if (initial_config_.full_chroma) return "NVENC (H.265 4:4:4)";
     return codec_guid_ == NV_ENC_CODEC_HEVC_GUID ? "NVENC (H.265)"
                                                  : "NVENC (H.264)";
   }

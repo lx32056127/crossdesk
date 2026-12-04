@@ -128,6 +128,13 @@ std::unique_ptr<MediaCodec> VideoEncoderFactory::CreateVideoEncoder(
 std::unique_ptr<MediaCodec> VideoEncoderFactory::CreateInitializedVideoEncoder(
     std::shared_ptr<SystemClock> clock, const MediaCodecConfig& config,
     bool hardware_acceleration, VideoCodecType codec_type) {
+  if (config.full_chroma || config.hdr_video) {
+#if MINIRTC_HAS_CUDA_ENCODER
+    if (hardware_acceleration && codec_type == VideoCodecType::H265)
+      return TryInitEncoder(std::make_unique<NvidiaVideoEncoder>(clock, codec_type), config);
+#endif
+    return nullptr;
+  }
 #if defined(_WIN32) || defined(_WIN64)
   if (codec_type == VideoCodecType::H264 ||
       codec_type == VideoCodecType::H265 || codec_type == VideoCodecType::AV1) {
@@ -170,6 +177,7 @@ std::unique_ptr<MediaCodec> VideoEncoderFactory::CreateWindowsDefaultEncoder(
 std::unique_ptr<MediaCodec> VideoEncoderFactory::CreateWindowsFallbackEncoder(
     std::shared_ptr<SystemClock> clock, const MediaCodecConfig& config,
     VideoCodecType codec_type) {
+  if (config.full_chroma || config.hdr_video) return nullptr;
   if (auto encoder = TryInitEncoder(
           std::make_unique<WmfVideoEncoder>(clock, codec_type), config)) {
     return encoder;

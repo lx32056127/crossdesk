@@ -51,14 +51,21 @@ class RawFrame : public VideoFrame {
 
   bool TryScaleNativeFrame(uint32_t width, uint32_t height) {
     const auto* source = NativeFrame();
-    if (!source || source->type != MiniRtcNativeVideoFrameD3D11Nv12 ||
-        !source->payload.d3d11_nv12.scale) return false;
-    const auto* scaled = source->payload.d3d11_nv12.scale(source->owner, width, height);
+    if (!source) return false;
+    const auto scale = source->type == MiniRtcNativeVideoFrameCpuBgra
+        ? source->payload.cpu_bgra.scale
+        : source->type == MiniRtcNativeVideoFrameCpuP010 ? source->payload.cpu_p010.scale
+        : (source->type == MiniRtcNativeVideoFrameD3D11Nv12 ||
+           source->type == MiniRtcNativeVideoFrameD3D11Bgra)
+              ? source->payload.d3d11_nv12.scale : nullptr;
+    if (!scale) return false;
+    const auto* scaled = scale(source->owner, width, height);
     if (!scaled || scaled->struct_size < sizeof(*scaled) || !scaled->owner ||
         !scaled->release) return false;
     RawFrame result(*scaled);
     scaled->release(scaled->owner);
-    if (!result.NativeFrame() || result.Width() != width || result.Height() != height)
+    if (!result.NativeFrame() || result.NativeFrame()->type != source->type ||
+        result.Width() != width || result.Height() != height)
       return false;
     result.SetCapturedTimestamp(CapturedTimestamp());
     *this = std::move(result);

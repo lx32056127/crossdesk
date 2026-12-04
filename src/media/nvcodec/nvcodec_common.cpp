@@ -190,6 +190,64 @@ bool CheckIsCudaEncodeSupported(MiniRtcVideoCodec codec) {
   return false;
 }
 
+bool CheckIsCudaFullChromaSupported(bool encode) {
+  const auto probe = [](bool encoder) {
+    if (!CudaInitializer::Init() || (encoder ? LoadNvEncodeApi() : LoadNvDecodeApi()) != 0)
+      return false;
+    CUdevice device = 0; CUcontext context = nullptr;
+    if (cuDeviceGet_ld(&device, 0) != CUDA_SUCCESS ||
+        cuCtxCreate_ld(&context, 0, device) != CUDA_SUCCESS) return false;
+    bool supported = false;
+    try {
+      if (encoder) {
+        NvEncoderCuda nv(context, 1920, 1080, NV_ENC_BUFFER_FORMAT_ARGB, 0);
+        supported = nv.SupportsCodec(NV_ENC_CODEC_HEVC_GUID, NV_ENC_BUFFER_FORMAT_ARGB) &&
+            nv.GetCapabilityValue(NV_ENC_CODEC_HEVC_GUID, NV_ENC_CAPS_SUPPORT_YUV444_ENCODE) != 0;
+      } else {
+        CUVIDDECODECAPS caps{};
+        caps.eCodecType = cudaVideoCodec_HEVC; caps.eChromaFormat = cudaVideoChromaFormat_444;
+        supported = cuvidGetDecoderCaps_ld(&caps) == CUDA_SUCCESS && caps.bIsSupported &&
+            (caps.nOutputFormatMask & (1U << cudaVideoSurfaceFormat_YUV444));
+      }
+    } catch (const std::exception& error) { LOG_WARN("4:4:4 capability query failed: {}", error.what()); }
+    cuCtxDestroy_ld(context);
+    return supported;
+  };
+  // Initialize only the requested direction; the C++ static initialization is
+  // thread safe, and failed probes do not repeatedly block the UI thread.
+  if (encode) { static const bool result = probe(true); return result; }
+  static const bool result = probe(false); return result;
+}
+
+bool CheckIsCudaHdrSupported(bool encode) {
+  const auto probe = [](bool encoder) {
+    if (!CudaInitializer::Init() || (encoder ? LoadNvEncodeApi() : LoadNvDecodeApi()) != 0)
+      return false;
+    CUdevice device = 0; CUcontext context = nullptr;
+    if (cuDeviceGet_ld(&device, 0) != CUDA_SUCCESS ||
+        cuCtxCreate_ld(&context, 0, device) != CUDA_SUCCESS) return false;
+    bool supported = false;
+    try {
+      if (encoder) {
+        NvEncoderCuda nv(context, 1920, 1080, NV_ENC_BUFFER_FORMAT_YUV420_10BIT, 0);
+        supported = nv.SupportsCodec(NV_ENC_CODEC_HEVC_GUID, NV_ENC_BUFFER_FORMAT_YUV420_10BIT) &&
+            nv.GetCapabilityValue(NV_ENC_CODEC_HEVC_GUID, NV_ENC_CAPS_SUPPORT_10BIT_ENCODE) != 0;
+      } else {
+        CUVIDDECODECAPS caps{};
+        caps.eCodecType = cudaVideoCodec_HEVC; caps.eChromaFormat = cudaVideoChromaFormat_420; caps.nBitDepthMinus8 = 2;
+        supported = cuvidGetDecoderCaps_ld(&caps) == CUDA_SUCCESS && caps.bIsSupported &&
+            (caps.nOutputFormatMask & (1U << cudaVideoSurfaceFormat_P016));
+      }
+    } catch (const std::exception& error) { LOG_WARN("HDR Main10 capability query failed: {}", error.what()); }
+    cuCtxDestroy_ld(context);
+    return supported;
+  };
+  // Initialize only the requested direction; the C++ static initialization is
+  // thread safe, and failed probes do not repeatedly block the UI thread.
+  if (encode) { static const bool result = probe(true); return result; }
+  static const bool result = probe(false); return result;
+}
+
 bool CheckIsCudaDecodeSupported(cudaVideoCodec codec) {
   if (codec != cudaVideoCodec_H264 && codec != cudaVideoCodec_HEVC &&
       codec != cudaVideoCodec_AV1) return false;

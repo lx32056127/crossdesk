@@ -150,9 +150,9 @@ int MiniRtcConnection::UpdateVideoResolution(int width, int height) {
 
 int MiniRtcConnection::UpdateVideoSettings(
     MiniRtcVideoQuality quality, int frame_rate,
-    MiniRtcVideoDegradationPreference preference) {
+    MiniRtcVideoDegradationPreference preference, int full_chroma, int hdr_video) {
   return ice_transport_ ? ice_transport_->UpdateVideoSettings(
-                              quality, frame_rate, preference)
+                              quality, frame_rate, preference, full_chroma, hdr_video)
                         : -1;
 }
 

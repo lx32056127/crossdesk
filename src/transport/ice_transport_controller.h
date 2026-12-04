@@ -130,7 +130,7 @@ class IceTransportController
   int SetAudioSendPaused(bool paused);
   int UpdateVideoResolution(int width, int height);
   int UpdateVideoSettings(MiniRtcVideoQuality quality, int frame_rate,
-                          MiniRtcVideoDegradationPreference preference);
+                          MiniRtcVideoDegradationPreference preference, int full_chroma = -1, int hdr_video = -1);
 
   void FullIntraRequest();
   void FullIntraRequest(const std::string& channel_name) {

@@ -23,7 +23,7 @@ namespace minirtc {
 class NvEncoderD3D11 final : public NvEncoder {
  public:
   static std::unique_ptr<NvEncoderD3D11> Create(uint32_t width,
-                                                uint32_t height);
+                                                uint32_t height, bool bgra = false);
   bool Prepare(const RawFrame& frame);
   void Finish();
   bool Fits(uint32_t width, uint32_t height) const {
@@ -31,7 +31,7 @@ class NvEncoderD3D11 final : public NvEncoder {
   }
 
  private:
-  NvEncoderD3D11(ID3D11Device* device, uint32_t width, uint32_t height);
+  NvEncoderD3D11(ID3D11Device* device, uint32_t width, uint32_t height, bool bgra);
   void AllocateInputBuffers(int32_t count) override;
   void ReleaseInputBuffers() override;
 
@@ -51,6 +51,7 @@ class NvEncoderD3D11 final : public NvEncoder {
   Input upload_;
   std::vector<uint8_t> scratch_;
   bool shared_logged_ = false;
+  const bool bgra_;
 };
 
 }  // namespace minirtc

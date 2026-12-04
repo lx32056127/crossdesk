@@ -1,5 +1,8 @@
 #include "minirtc_inner.h"
 #include "video_frame_rate.h"
+#if USE_CUDA && (defined(_WIN32) || (defined(__linux__) && defined(__x86_64__)))
+#include "nvcodec_common.h"
+#endif
 
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -276,6 +279,45 @@ int MiniRtcUpdateVideoSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
     return -1;
   return peer_ptr->peer_connection->UpdateVideoSettings(
       std::string(remote_id, remote_id_size), quality, frame_rate, preference);
+}
+
+bool MiniRtcSupportsFullChroma(bool encoder) {
+#if USE_CUDA && (defined(_WIN32) || (defined(__linux__) && defined(__x86_64__)))
+  return minirtc::CheckIsCudaFullChromaSupported(encoder);
+#else
+  return false;
+#endif
+}
+
+int MiniRtcUpdateVideoColorSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
+    size_t remote_id_size, MiniRtcVideoQuality quality, int frame_rate,
+    MiniRtcVideoDegradationPreference preference, bool full_chroma) {
+  if (!peer_ptr || !peer_ptr->peer_connection || !remote_id || !remote_id_size ||
+      quality < MiniRtcVideoQualityLow || quality > MiniRtcVideoQualityHigh ||
+      !minirtc::IsVideoFrameRate(frame_rate) ||
+      preference > MiniRtcVideoDegradationPreference::Balanced) return -1;
+  return peer_ptr->peer_connection->UpdateVideoSettings(std::string(remote_id, remote_id_size),
+      quality, frame_rate, preference, full_chroma ? 1 : 0);
+}
+
+bool MiniRtcSupportsHdr(bool encoder) {
+#if USE_CUDA && (defined(_WIN32) || (defined(__linux__) && defined(__x86_64__)))
+  return minirtc::CheckIsCudaHdrSupported(encoder);
+#else
+  return false;
+#endif
+}
+
+int MiniRtcUpdateVideoAdvancedSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
+    size_t remote_id_size, MiniRtcVideoQuality quality, int frame_rate,
+    MiniRtcVideoDegradationPreference preference, bool full_chroma, bool hdr_video) {
+  if (!peer_ptr || !peer_ptr->peer_connection || !remote_id || !remote_id_size ||
+      quality < MiniRtcVideoQualityLow || quality > MiniRtcVideoQualityHigh ||
+      !minirtc::IsVideoFrameRate(frame_rate) ||
+      preference < MiniRtcVideoDegradationPreference::MaintainFrameRate ||
+      preference > MiniRtcVideoDegradationPreference::Balanced || (full_chroma && hdr_video)) return -1;
+  return peer_ptr->peer_connection->UpdateVideoSettings(std::string(remote_id, remote_id_size),
+      quality, frame_rate, preference, full_chroma ? 1 : 0, hdr_video ? 1 : 0);
 }
 
 int MiniRtcUpdateVideoBitrateLimit(MiniRtcPeerPtr* peer_ptr,

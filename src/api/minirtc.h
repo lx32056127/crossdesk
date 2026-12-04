@@ -197,6 +197,13 @@ enum MiniRtcNativeVideoFrameType : uint32_t {
   MiniRtcNativeVideoFrameD3D11Nv12 = 5,
   /// Decoded NV12 texture on the decoder device (Windows output).
   MiniRtcNativeVideoFrameD3D11DecodedNv12 = 6,
+  /// Immutable packed B,G,R,A bytes. Full chroma, SDR sRGB, opaque alpha.
+  MiniRtcNativeVideoFrameCpuBgra = 7,
+  /// Immutable shared BGRA texture; uses payload.d3d11_nv12's handle contract.
+  MiniRtcNativeVideoFrameD3D11Bgra = 8,
+  /// Packed CPU P010, BT.2020 non-constant luminance, limited range, ST 2084.
+  /// Ten significant bits occupy bits 15..6. copy_to_nv12 tone maps to SDR.
+  MiniRtcNativeVideoFrameCpuP010 = 9,
 };
 
 /// NV12 planes in CPU memory. Strides are bytes per row, including padding.
@@ -236,6 +243,19 @@ typedef struct {
 
 /// Access only the member named by MiniRtcNativeVideoFrame::type.
 typedef union {
+  struct {
+    /// Y rows followed by height/2 interleaved UV rows, with the same pitch.
+    const uint16_t* pixels;
+    /// Bytes per row, even and at least width * 2.
+    uint32_t stride;
+    const MiniRtcNativeVideoFrame* (*scale)(void* owner, uint32_t width, uint32_t height);
+  } cpu_p010;
+  struct {
+    const uint8_t* pixels;
+    uint32_t stride;
+    /// Optional full-chroma resize, returning one owned reference.
+    const MiniRtcNativeVideoFrame* (*scale)(void* owner, uint32_t width, uint32_t height);
+  } cpu_bgra;
   MiniRtcCpuNv12Frame cpu_nv12;
   MiniRtcAndroidMediaCodecFrame android_media_codec;
   MiniRtcCudaNv12Frame cuda_nv12;
@@ -247,6 +267,8 @@ typedef union {
     /// Optional. Returns one owned reference to an immutable scaled texture.
     /// Release it through the returned descriptor, including on validation failure.
     const MiniRtcNativeVideoFrame* (*scale)(void* owner, uint32_t width, uint32_t height);
+    /// Optional for BGRA input. Copy full-chroma packed B,G,R,A bytes.
+    int (*copy_to_bgra)(void* owner, uint8_t* destination, size_t size);
   } d3d11_nv12;
   /// Immutable ID3D11Texture2D, subresource 0. Use its owning device.
   /// width/height describe the visible aperture. copy_to_nv12 crops and
@@ -904,6 +926,22 @@ MINIRTC_API int MiniRtcSendVideoFrameToPeer(MiniRtcPeerPtr* peer_ptr,
 MINIRTC_API int MiniRtcUpdateVideoSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
     size_t remote_id_size, MiniRtcVideoQuality quality, int frame_rate,
     MiniRtcVideoDegradationPreference preference);
+
+/// Atomically update live settings and opt into HEVC SDR 4:4:4. Only use after
+/// the application has confirmed full-chroma capture and peer decode support.
+/// Unsupported codecs/transports/hardware reject it, preserving prior settings.
+MINIRTC_API int MiniRtcUpdateVideoColorSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
+    size_t remote_id_size, MiniRtcVideoQuality quality, int frame_rate,
+    MiniRtcVideoDegradationPreference preference, bool full_chroma);
+/// Local hardware support for the implemented full-chroma encoder/decoder path.
+MINIRTC_API bool MiniRtcSupportsFullChroma(bool encoder);
+// Atomically select SDR 4:2:0, SDR 4:4:4, or HDR Main10 BT.2020 PQ.
+// HDR and full_chroma cannot both be true. Failure preserves prior settings.
+MINIRTC_API int MiniRtcUpdateVideoAdvancedSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
+    size_t remote_id_size, MiniRtcVideoQuality quality, int frame_rate,
+    MiniRtcVideoDegradationPreference preference, bool full_chroma, bool hdr_video);
+MINIRTC_API bool MiniRtcSupportsHdr(bool encoder);
+
 
 /** Set the combined video bandwidth budget for one peer, including FEC/RTX.
  * 0 removes the limit; otherwise accepts [1, 100000000] bits per second.

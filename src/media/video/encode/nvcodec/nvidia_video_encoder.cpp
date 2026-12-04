@@ -3,6 +3,8 @@
 #include <chrono>
 
 #include "log.h"
+#include "cpu_bgra_frame.h"
+#include "cpu_p010_frame.h"
 #include "nvenc_rate_control.h"
 #include "video_encoder_factory.h"
 #ifdef _WIN32
@@ -63,9 +65,13 @@ void NvidiaVideoEncoder::ReleaseEncoderResources() {
 }
 
 int NvidiaVideoEncoder::Init(const MediaCodecConfig& config) {
+  if ((config.full_chroma || config.hdr_video) && codec_ != VideoCodecType::H265) return -1;
+  if (config.full_chroma && config.hdr_video) return -1;
   initial_config_ = config;
+  buffer_format_ = config.hdr_video ? NV_ENC_BUFFER_FORMAT_YUV420_10BIT
+      : config.full_chroma ? NV_ENC_BUFFER_FORMAT_ARGB : NV_ENC_BUFFER_FORMAT_NV12;
 #ifdef _WIN32
-  if (InitBackend(config, true) == 0) return 0;
+  if (!config.hdr_video && InitBackend(config, true) == 0) return 0;
 #endif
   return InitBackend(config, false);
 }
@@ -94,7 +100,7 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
     if (LoadNvEncodeApi() != 0) return -1;
 #ifdef _WIN32
     if (use_directx) {
-      directx_ = NvEncoderD3D11::Create(frame_width_, frame_height_).release();
+      directx_ = NvEncoderD3D11::Create(frame_width_, frame_height_, config.full_chroma).release();
       if (!directx_) return -1;
       encoder_ = directx_;
     } else
@@ -124,6 +130,14 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
     encoder_->CreateDefaultEncoderParams(&init_params, codec_guid_,
                                          preset_guid_, tuning_info_);
 
+    if (config.full_chroma &&
+        (!encoder_->SupportsCodec(codec_guid_, buffer_format_) ||
+         !encoder_->GetCapabilityValue(codec_guid_, NV_ENC_CAPS_SUPPORT_YUV444_ENCODE)))
+      NVENC_THROW_ERROR("HEVC 4:4:4 RGB input is unavailable", NV_ENC_ERR_UNSUPPORTED_PARAM);
+    if (config.hdr_video &&
+        (!encoder_->SupportsCodec(codec_guid_, buffer_format_) ||
+         !encoder_->GetCapabilityValue(codec_guid_, NV_ENC_CAPS_SUPPORT_10BIT_ENCODE)))
+      NVENC_THROW_ERROR("HEVC Main10 input is unavailable", NV_ENC_ERR_UNSUPPORTED_PARAM);
     const VideoResolutionLimits limits{
         encoder_->GetCapabilityValue(codec_guid_, NV_ENC_CAPS_WIDTH_MAX),
         encoder_->GetCapabilityValue(codec_guid_, NV_ENC_CAPS_HEIGHT_MAX)};
@@ -156,6 +170,12 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
     // reconfigure the resolution
     init_params.maxEncodeWidth = limits.max_width;
     init_params.maxEncodeHeight = limits.max_height;
+    if (config.hdr_video) {
+      // Ten-bit surfaces are larger. Reserve only this sequence's envelope;
+      // a size change opens a fresh Main10 sequence below.
+      init_params.maxEncodeWidth = frame_width_;
+      init_params.maxEncodeHeight = frame_height_;
+    }
 #ifdef _WIN32
     if (directx_) {
       // NVENC reserves driver surfaces for this envelope, irrespective of the
@@ -218,9 +238,21 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
       av1_sequence_ = {};
     } else if (codec_ == VideoCodecType::H265) {
       auto& hevc = encodeConfig.encodeCodecConfig.hevcConfig;
-      encodeConfig.profileGUID = NV_ENC_HEVC_PROFILE_MAIN_GUID;
-      hevc.chromaFormatIDC = 1;
-      hevc.pixelBitDepthMinus8 = 0;
+      encodeConfig.profileGUID = config.hdr_video ? NV_ENC_HEVC_PROFILE_MAIN10_GUID
+          : config.full_chroma ? NV_ENC_HEVC_PROFILE_FREXT_GUID : NV_ENC_HEVC_PROFILE_MAIN_GUID;
+      hevc.chromaFormatIDC = config.full_chroma ? 3 : 1;
+      // NVENC's RGB input conversion uses BT.601 limited range.
+      hevc.hevcVUIParameters.videoSignalTypePresentFlag = 1;
+      hevc.hevcVUIParameters.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;
+      hevc.hevcVUIParameters.videoFullRangeFlag = 0;
+      hevc.hevcVUIParameters.colourDescriptionPresentFlag = 1;
+      hevc.hevcVUIParameters.colourPrimaries = config.hdr_video
+          ? NV_ENC_VUI_COLOR_PRIMARIES_BT2020 : NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+      hevc.hevcVUIParameters.transferCharacteristics = config.hdr_video
+          ? NV_ENC_VUI_TRANSFER_CHARACTERISTIC_SMPTE2084 : NV_ENC_VUI_TRANSFER_CHARACTERISTIC_SRGB;
+      hevc.hevcVUIParameters.colourMatrix = config.hdr_video
+          ? NV_ENC_VUI_MATRIX_COEFFS_BT2020_NCL : NV_ENC_VUI_MATRIX_COEFFS_SMPTE170M;
+      hevc.pixelBitDepthMinus8 = config.hdr_video ? 2 : 0;
       hevc.idrPeriod = encodeConfig.gopLength;
       hevc.disableSPSPPS = 0;
       hevc.repeatSPSPPS = 1;
@@ -279,6 +311,41 @@ int NvidiaVideoEncoder::InitBackend(const MediaCodecConfig& config,
 int NvidiaVideoEncoder::Encode(
     const RawFrame& raw_frame,
     std::function<int(const EncodedFrame& encoded_frame)> on_encoded_image) {
+  if (initial_config_.hdr_video && (!raw_frame.NativeFrame() ||
+      raw_frame.NativeFrame()->type != MiniRtcNativeVideoFrameCpuP010)) {
+    CpuP010Frame* pixels = nullptr;
+    const auto* native = raw_frame.NativeFrame();
+    if (native && (native->type == MiniRtcNativeVideoFrameCpuBgra ||
+                   native->type == MiniRtcNativeVideoFrameD3D11Bgra)) {
+      auto* bgra = CpuBgraFrame::Copy(*native);
+      if (!bgra) return -1;
+      pixels = CpuP010Frame::FromSdrBgra(bgra->Pixels(), native->width * 4, native->width, native->height);
+      bgra->Release();
+    } else {
+      RawFrame fallback(raw_frame);
+      if (!fallback.MaterializeNativeFrame()) return -1;
+      pixels = CpuP010Frame::FromSdrNv12(fallback.Buffer(), fallback.Size(), fallback.Width(), fallback.Height());
+    }
+    if (!pixels) return -1;
+    RawFrame converted(*pixels->Descriptor()); pixels->Release();
+    converted.SetCapturedTimestamp(raw_frame.CapturedTimestamp());
+    return Encode(converted, std::move(on_encoded_image));
+  }
+  if (initial_config_.full_chroma &&
+      (!raw_frame.NativeFrame() ||
+       (raw_frame.NativeFrame()->type != MiniRtcNativeVideoFrameCpuBgra &&
+        raw_frame.NativeFrame()->type != MiniRtcNativeVideoFrameD3D11Bgra))) {
+    // Lock/UAC and a backend recovery can temporarily provide NV12. Keep that
+    // screen usable; only these already-subsampled inputs use the conversion.
+    RawFrame fallback(raw_frame);
+    if (!fallback.MaterializeNativeFrame()) return -1;
+    auto* pixels = CpuBgraFrame::FromNv12(fallback.Buffer(), fallback.Size(),
+                                          fallback.Width(), fallback.Height());
+    if (!pixels) return -1;
+    RawFrame converted(*pixels->Descriptor()); pixels->Release();
+    converted.SetCapturedTimestamp(raw_frame.CapturedTimestamp());
+    return Encode(converted, std::move(on_encoded_image));
+  }
   // The encode queue owns backend transitions. Only complete, initialized
   // replacements are published to the statistics reader.
   if (const auto* native = raw_frame.NativeFrame();
@@ -387,7 +454,30 @@ int NvidiaVideoEncoder::EncodeHardware(
 #endif
   {
     const NvEncInputFrame* encoder_inputframe = encoder_->GetNextInputFrame();
-    if (native_frame && native_frame->type == MiniRtcNativeVideoFrameCpuNv12) {
+    if (initial_config_.hdr_video) {
+      if (!native_frame || native_frame->type != MiniRtcNativeVideoFrameCpuP010) return -1;
+      NvEncoderCuda::CopyToDeviceFrame(cuda_context_,
+          const_cast<uint16_t*>(native_frame->payload.cpu_p010.pixels), native_frame->payload.cpu_p010.stride,
+          reinterpret_cast<CUdeviceptr>(encoder_inputframe->inputPtr), encoder_inputframe->pitch,
+          encoder_->GetEncodeWidth(), encoder_->GetEncodeHeight(), CU_MEMORYTYPE_HOST,
+          encoder_inputframe->bufferFormat, encoder_inputframe->chromaOffsets, encoder_inputframe->numChromaPlanes);
+    } else if (initial_config_.full_chroma) {
+      if (!native_frame) return -1;
+      const auto release = [](CpuBgraFrame* p) { if (p) p->Release(); };
+      std::unique_ptr<CpuBgraFrame, decltype(release)> copied(nullptr, release);
+      if (native_frame->type != MiniRtcNativeVideoFrameCpuBgra) {
+        copied.reset(CpuBgraFrame::Copy(*native_frame));
+        if (!copied) return -1;
+        native_frame = copied->Descriptor();
+      }
+      NvEncoderCuda::CopyToDeviceFrame(cuda_context_,
+          const_cast<uint8_t*>(native_frame->payload.cpu_bgra.pixels),
+          native_frame->payload.cpu_bgra.stride,
+          reinterpret_cast<CUdeviceptr>(encoder_inputframe->inputPtr), encoder_inputframe->pitch,
+          encoder_->GetEncodeWidth(), encoder_->GetEncodeHeight(), CU_MEMORYTYPE_HOST,
+          encoder_inputframe->bufferFormat, encoder_inputframe->chromaOffsets,
+          encoder_inputframe->numChromaPlanes);
+    } else if (native_frame && native_frame->type == MiniRtcNativeVideoFrameCpuNv12) {
       const auto& nv12 = native_frame->payload.cpu_nv12;
       NvEncoderCuda::CopyHostNv12PlanesToDeviceFrame(
           cuda_context_, nv12.y_plane, nv12.y_stride, nv12.uv_plane,
@@ -479,6 +569,19 @@ int NvidiaVideoEncoder::EncodeHardware(
   return 0;
 }
 
+bool NvidiaVideoEncoder::TryScaleNativeFrame(RawFrame& frame, uint32_t width, uint32_t height) {
+  if (frame.TryScaleNativeFrame(width, height)) return true;
+  if ((!initial_config_.full_chroma && !initial_config_.hdr_video) || !frame.NativeFrame()) return false;
+  auto* copy = CpuBgraFrame::Copy(*frame.NativeFrame());
+  if (!copy) return false;
+  RawFrame cpu(*copy->Descriptor());
+  copy->Release();
+  cpu.SetCapturedTimestamp(frame.CapturedTimestamp());
+  if (!cpu.TryScaleNativeFrame(width, height)) return false;
+  frame = std::move(cpu);
+  return true;
+}
+
 int NvidiaVideoEncoder::ForceIdr() {
   if (fallback_) return fallback_->ForceIdr();
   next_frame_is_key_ = true;
@@ -559,11 +662,11 @@ int NvidiaVideoEncoder::ResetEncodeResolution(unsigned int width,
                       NV_ENC_ERR_UNSUPPORTED_PARAM);
   }
 
-  if (codec_ == VideoCodecType::AV1) {
+  if (codec_ == VideoCodecType::AV1 || initial_config_.hdr_video) {
     auto config = CurrentConfig(width, height);
     ReleaseEncoderResources();
     if (Init(config) != 0)
-      NVENC_THROW_ERROR("Could not restart AV1 encoder after resize", NV_ENC_ERR_ENCODER_NOT_INITIALIZED);
+      NVENC_THROW_ERROR("Could not restart encoder sequence after resize", NV_ENC_ERR_ENCODER_NOT_INITIALIZED);
     seq_ = 0;
     next_frame_is_key_ = true;
     return 0;

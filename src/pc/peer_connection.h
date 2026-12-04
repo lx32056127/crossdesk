@@ -130,7 +130,7 @@ class PeerConnection {
   int UpdateVideoResolution(const std::string& remote_id, int width, int height);
   int UpdateVideoSettings(const std::string& remote_id, MiniRtcVideoQuality quality,
                           int frame_rate,
-                          MiniRtcVideoDegradationPreference preference);
+                          MiniRtcVideoDegradationPreference preference, int full_chroma = -1, int hdr_video = -1);
   int SendAudioFrame(const MiniRtcAudioFrame* audio_frame, const char* stream_id);
   int SendDataFrame(const char* data, size_t size, const char* stream_id);
   int SendReliableDataFrame(const char* data, size_t size,

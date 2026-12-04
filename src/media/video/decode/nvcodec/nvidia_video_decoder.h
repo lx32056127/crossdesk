@@ -46,6 +46,7 @@ class NvidiaVideoDecoder : public MediaCodec {
   std::shared_ptr<SystemClock> clock_ = nullptr;
   VideoCodecType codec_;
   bool native_video_output_ = false;
+  std::vector<uint8_t> planar_scratch_;
   std::shared_ptr<NvidiaVideoDecoderState> state_;
   std::unique_ptr<MediaCodec> software_decoder_;
   std::atomic<bool> using_software_decoder_{false};

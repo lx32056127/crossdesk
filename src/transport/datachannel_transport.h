@@ -84,7 +84,7 @@ class DataChannelTransport
       MiniRtcVideoDegradationPreference video_degradation_preference,
       bool desktop_realtime_rate_control);
   int UpdateVideoSettings(MiniRtcVideoQuality quality, int frame_rate,
-                          MiniRtcVideoDegradationPreference preference);
+                          MiniRtcVideoDegradationPreference preference, int full_chroma = -1, int hdr_video = -1);
   void ReportSelectedRoute();
   void ProcessBrowserFeedback(const std::string& message);
   bool IsControlChannelOpen();

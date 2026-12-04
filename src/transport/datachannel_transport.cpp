@@ -85,7 +85,8 @@ void DataChannelTransport::SetVideoConfig(
 
 int DataChannelTransport::UpdateVideoSettings(
     MiniRtcVideoQuality quality, int frame_rate,
-    MiniRtcVideoDegradationPreference preference) {
+    MiniRtcVideoDegradationPreference preference, int full_chroma, int hdr_video) {
+  if (full_chroma > 0 || hdr_video > 0) return -1; // Browser receivers have no negotiated 4:4:4 path.
   if (quality < MiniRtcVideoQualityLow || quality > MiniRtcVideoQualityHigh ||
       !minirtc::IsVideoFrameRate(frame_rate) ||
       preference > MiniRtcVideoDegradationPreference::Balanced)
