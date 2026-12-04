@@ -41,6 +41,7 @@
 #include "runtime/desktop_wake_on_lan.h"
 #include "runtime/desktop_microphone.h"
 #include "runtime/desktop_gamepad.h"
+#include "runtime/desktop_terminal.h"
 #include "runtime/display_subscriptions.h"
 #ifdef __APPLE__
 #include "platform/macos/gui/runtime/mac_permission_migration.h"
@@ -72,7 +73,9 @@ class GuiRuntime : protected gui_detail::GuiState {
   DesktopWakeOnLan wake_on_lan_{NativeWakeSupported(), ExecuteNativeWake};
   DesktopMicrophone microphone_{CreateMicrophoneDevices()};
   DesktopGamepad gamepad_{CreateGamepadDevices()};
+  DesktopTerminal terminal_{CreateTerminalProcesses()};
   DisplaySubscriptions display_subscriptions_;
+  bool SendTerminalFrame(const DesktopTcpForward::Link&, std::string_view);
   bool SendGamepadInput(const DesktopTcpForward::Link&, std::string_view);
   bool SendMicrophoneAudio(const DesktopTcpForward::Link&, std::string_view);
   std::optional<DesktopTcpForward::Link> TcpLink(const std::string& peer, bool host);

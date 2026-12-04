@@ -102,6 +102,7 @@ final class MobileUi {
         @Override protected void onDraw(Canvas c){
             c.save();c.scale(getWidth()/24f,getHeight()/24f);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.7f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
             switch(name){
+                case "terminal":c.drawRoundRect(2,3,22,21,2,2,paint);path(c,6,8,10,12,6,16);path(c,13,16,18,16);break;
                 case "settings":
                     Path gear=new Path();
                     float[] toothAngles={-17,-10,10,17};

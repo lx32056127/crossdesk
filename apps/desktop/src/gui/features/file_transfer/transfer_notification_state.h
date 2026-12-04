@@ -17,7 +17,15 @@ struct Presentation {
   bool result_seen = false;
   std::optional<std::chrono::steady_clock::time_point> finished_at;
 
-  bool ShowNotification(bool browser_visible, bool result_presented) {
+  bool ShowNotification(bool browser_visible, bool result_presented,
+                        bool finished = false,
+                        std::chrono::steady_clock::time_point now =
+                            std::chrono::steady_clock::now()) {
+    // Start once on the terminal transition, including while the browser is
+    // showing this task. Repeated progress snapshots must not extend its life.
+    if (finished && !finished_at) finished_at = now;
+    if (finished_at && now - *finished_at >= std::chrono::seconds(5))
+      dismissed = true;
     // Hiding an active transfer is temporary. A result already presented in
     // the browser must not pop up again when that window closes.
     result_seen = result_seen || result_presented;

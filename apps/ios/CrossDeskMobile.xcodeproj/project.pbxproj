@@ -43,6 +43,8 @@
 		C10F10000000000000000001 /* RemotePrivacyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10F20000000000000000001 /* RemotePrivacyScreen.swift */; };
 		CD0410000000000000000002 /* RemotePower.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000002 /* RemotePower.swift */; };
 		CD0410000000000000000003 /* RemotePowerPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000003 /* RemotePowerPanel.swift */; };
+		CD0410000000000000000006 /* RemoteTerminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000006 /* RemoteTerminal.swift */; };
+		CD0410000000000000000007 /* RemoteTerminalPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000007 /* RemoteTerminalPanel.swift */; };
 		CD0410000000000000000008 /* RemoteMicrophone.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000008 /* RemoteMicrophone.swift */; };
 		CD0410000000000000000009 /* RemoteMicrophoneCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000009 /* RemoteMicrophoneCapture.swift */; };
 		CD0410000000000000000010 /* RemoteMicrophonePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0420000000000000000010 /* RemoteMicrophonePanel.swift */; };
@@ -130,6 +132,8 @@
 		EA650495031B45A6FE5892FD /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = Resources/ko.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		CD0420000000000000000002 /* RemotePower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePower.swift; sourceTree = "<group>"; };
 		CD0420000000000000000003 /* RemotePowerPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePowerPanel.swift; sourceTree = "<group>"; };
+		CD0420000000000000000006 /* RemoteTerminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminal.swift; sourceTree = "<group>"; };
+		CD0420000000000000000007 /* RemoteTerminalPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalPanel.swift; sourceTree = "<group>"; };
 		CD0420000000000000000008 /* RemoteMicrophone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMicrophone.swift; sourceTree = "<group>"; };
 		CD0420000000000000000009 /* RemoteMicrophoneCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMicrophoneCapture.swift; sourceTree = "<group>"; };
 		CD0420000000000000000010 /* RemoteMicrophonePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMicrophonePanel.swift; sourceTree = "<group>"; };
@@ -176,6 +180,8 @@
 				200000000000000000000016 /* RemoteVideoSettings.swift */,
 				C10F20000000000000000001 /* RemotePrivacyScreen.swift */,
 				CD0420000000000000000003 /* RemotePowerPanel.swift */,
+				CD0420000000000000000006 /* RemoteTerminal.swift */,
+				CD0420000000000000000007 /* RemoteTerminalPanel.swift */,
 				CD0420000000000000000008 /* RemoteMicrophone.swift */,
 				CD0420000000000000000009 /* RemoteMicrophoneCapture.swift */,
 				CD0420000000000000000010 /* RemoteMicrophonePanel.swift */,
@@ -396,6 +402,8 @@
 				100000000000000000000016 /* RemoteVideoSettings.swift in Sources */,
 				C10F10000000000000000001 /* RemotePrivacyScreen.swift in Sources */,
 				CD0410000000000000000003 /* RemotePowerPanel.swift in Sources */,
+				CD0410000000000000000006 /* RemoteTerminal.swift in Sources */,
+				CD0410000000000000000007 /* RemoteTerminalPanel.swift in Sources */,
 				CD0410000000000000000008 /* RemoteMicrophone.swift in Sources */,
 				CD0410000000000000000009 /* RemoteMicrophoneCapture.swift in Sources */,
 				CD0410000000000000000010 /* RemoteMicrophonePanel.swift in Sources */,
@@ -582,6 +590,9 @@
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
+					"$(PROJECT_DIR)/../../deps/thirdparty/libvterm/include",
+					"$(PROJECT_DIR)/Vendor/$(PLATFORM_NAME)/$(CONFIGURATION)/include",
+					"$(SRCROOT)/../desktop/src/gui",
 					"$(inherited)",
 					"$(PROJECT_DIR)/../../deps/submodules/minirtc/src/api",
 					"$(PROJECT_DIR)/../../libs/wire/include",
@@ -638,6 +649,9 @@
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
+					"$(PROJECT_DIR)/../../deps/thirdparty/libvterm/include",
+					"$(PROJECT_DIR)/Vendor/$(PLATFORM_NAME)/$(CONFIGURATION)/include",
+					"$(SRCROOT)/../desktop/src/gui",
 					"$(inherited)",
 					"$(PROJECT_DIR)/../../deps/submodules/minirtc/src/api",
 					"$(PROJECT_DIR)/../../libs/wire/include",

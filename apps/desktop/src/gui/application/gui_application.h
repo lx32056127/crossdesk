@@ -130,6 +130,8 @@ private:
   void SyncFileTransferNotifications();
   void SyncClipboardFileNotification();
   void OpenFileManager(const std::string& remote);
+  void ShowTerminalWindow();
+  void SyncTerminalWindow();
   std::string SessionDisplayName(const std::string& remote);
   void CancelFileTransfer(uint32_t file_id);
 #if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)

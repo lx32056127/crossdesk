@@ -16,6 +16,7 @@ inline constexpr char kDataStream[] = "data";
 inline constexpr char kMouseStream[] = "mouse";
 inline constexpr char kKeyboardStream[] = "keyboard";
 inline constexpr char kGamepadStream[] = "gamepad";
+inline constexpr char kTerminalStream[] = "terminal";
 inline constexpr char kControlStream[] = "control_data";
 // MiniRTC's reliable WebRTC control channel uses this legacy callback source.
 inline constexpr char kWebControlStream[] = "data-stream";

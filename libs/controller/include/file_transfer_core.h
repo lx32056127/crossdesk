@@ -521,6 +521,9 @@ class Session {
         : cancelled ? Status::Cancelled : Status::Failed;
     const auto name = outgoing_->name;
     RemoveSource();
+    // Providers may release a security-scoped document in the terminal callback.
+    // Close its stream before notifying the adapter.
+    Notify(name, success ? 1 : -1, true, "");
   }
   void Clear() {
     if (outgoing_) RemoveSource();

@@ -21,6 +21,7 @@ final class SessionControls extends FrameLayout {
         default void microphone() { }
         default void power() { }
         default void gamepad() { }
+        default void terminal() { }
         default void files() { }
         default void transfers() { }
         default void gamepadMenuChanged(boolean open) { }

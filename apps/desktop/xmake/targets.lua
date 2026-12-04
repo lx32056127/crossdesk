@@ -296,6 +296,14 @@ function setup_targets()
         target_end()
     end
 
+    target("crossdesk_vterm")
+        set_kind("static")
+        set_languages("c11")
+        add_includedirs("deps/thirdparty/libvterm/include", {public = true})
+        add_files("deps/thirdparty/libvterm/src/*.c")
+        if is_os("windows") then add_defines("_CRT_SECURE_NO_WARNINGS") end
+    target_end()
+
     target("file_transfer_flow_test")
         set_kind("binary")
         set_default(false)
@@ -303,6 +311,31 @@ function setup_targets()
         add_includedirs("libs/controller/include", "libs/wire/include")
         add_files("apps/desktop/tests/file_transfer_flow_test.cpp", "libs/wire/src/file_transfer.cpp")
     target_end()
+
+    target("terminal_session_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("crossdesk_vterm")
+        add_packages("nlohmann_json", "openssl3")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/terminal_session_test.cpp",
+            "apps/desktop/src/gui/runtime/terminal_screen.cpp",
+            "apps/desktop/src/gui/runtime/desktop_terminal.cpp")
+
+    if is_os("windows") then
+        target("windows_terminal_process_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_deps("crossdesk_vterm")
+            add_includedirs("apps/desktop/src/gui")
+            add_files("apps/desktop/tests/windows_terminal_process_test.cpp",
+                "apps/desktop/src/gui/runtime/native_terminal.cpp",
+                "apps/desktop/src/gui/runtime/terminal_screen.cpp")
+            add_syslinks("advapi32")
+        target_end()
+    end
 
     target("gamepad_session_test")
         set_kind("binary")
@@ -1064,7 +1097,7 @@ function setup_targets()
             -- headers must see the same definition, without affecting its deps.
             add_defines("CROSSDESK_PORTABLE=1", {public = true})
         end
-        add_deps("rd_log", "desktop_common", "assets", "config_center", "minirtc",
+        add_deps("crossdesk_vterm", "rd_log", "desktop_common", "assets", "config_center", "minirtc",
             "single_instance",
             "path_manager", "screen_capturer", "speaker_capturer",
             "device_controller", "thumbnail", "version_checker", "tools",

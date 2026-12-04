@@ -1,0 +1,127 @@
+import { TextEdit } from "std-widgets.slint";
+import { SettingsButton } from "settings_controls.slint";
+import { GroupFilter } from "group_filter.slint";
+
+export struct TerminalSpan {
+    row: int, column: int, cells: int, text: string, foreground: color, background: color, bold: bool,
+}
+export component TerminalWindow inherits Window {
+    title: "远程管理员终端";
+    preferred-width: 940px; preferred-height: 620px;
+    min-width: 640px; min-height: 440px;
+    background: #f3f6fa;
+    in property <[string]> peers;
+    in-out property <int> selected-peer;
+    in property <bool> hosting;
+    in property <bool> allowed;
+    in property <bool> supported;
+    in property <string> status;
+    in-out property <string> notice;
+    in property <[string]> tabs;
+    in-out property <int> selected-tab;
+    in property <[TerminalSpan]> spans;
+    in property <bool> session-open;
+    in property <string> session-status;
+    in-out property <bool> history-open;
+    in property <string> history;
+    out property <int> columns: clamp(floor((canvas.width - 16px) / cell-metric.preferred-width), 20, 240);
+    out property <int> rows: clamp(floor((canvas.height - 12px) / cell-height), 5, 100);
+    private property <length> cell-height: cell-metric.preferred-height + 2px;
+    callback grant(bool);
+    callback new-session(string);
+    callback resume-session;
+    callback close-session;
+    callback paste;
+    callback key-input(string, int, bool, bool, bool);
+    public function focus-terminal() { terminal-focus.focus(); }
+    function key-code(text: string) -> int {
+        if text == Key.Return { return 1; }
+        if text == Key.Tab { return 2; }
+        if text == Key.Backspace { return 3; }
+        if text == Key.Escape { return 4; }
+        if text == Key.UpArrow { return 5; }
+        if text == Key.DownArrow { return 6; }
+        if text == Key.LeftArrow { return 7; }
+        if text == Key.RightArrow { return 8; }
+        if text == Key.Insert { return 9; }
+        if text == Key.Delete { return 10; }
+        if text == Key.Home { return 11; }
+        if text == Key.End { return 12; }
+        if text == Key.PageUp { return 13; }
+        if text == Key.PageDown { return 14; }
+        if text == Key.F1 { return 257; }
+        if text == Key.F2 { return 258; }
+        if text == Key.F3 { return 259; }
+        if text == Key.F4 { return 260; }
+        if text == Key.F5 { return 261; }
+        if text == Key.F6 { return 262; }
+        if text == Key.F7 { return 263; }
+        if text == Key.F8 { return 264; }
+        if text == Key.F9 { return 265; }
+        if text == Key.F10 { return 266; }
+        if text == Key.F11 { return 267; }
+        if text == Key.F12 { return 268; }
+        return 0;
+    }
+    cell-metric := Text { text: "0"; font-family: "monospace"; font-size: 14px; visible: false; }
+    VerticalLayout {
+        padding: 12px; spacing: 8px;
+        HorizontalLayout {
+            height: 32px; spacing: 8px;
+            GroupFilter { model: root.peers; system-count: 0; current-index <=> root.selected-peer; width: 210px; }
+            if root.hosting: SettingsButton {
+                text: root.allowed ? "撤销终端权限" : "允许管理员终端";
+                enabled: root.allowed || root.supported; clicked => { root.grant(!root.allowed); }
+            }
+            if !root.hosting: SettingsButton {
+                text: "新建 PowerShell"; enabled: root.allowed && root.supported && root.tabs.length < 5;
+                clicked => { root.new-session("powershell"); }
+            }
+            if !root.hosting: SettingsButton {
+                text: "新建 CMD"; enabled: root.allowed && root.supported && root.tabs.length < 5;
+                clicked => { root.new-session("cmd"); }
+            }
+        }
+        Text { text: root.status; color: #34445a; wrap: word-wrap; }
+        if root.notice != "": Text { text: root.notice; color: #b42318; wrap: word-wrap; }
+        HorizontalLayout {
+            height: 32px; spacing: 6px;
+            GroupFilter { model: root.tabs; system-count: 0; current-index <=> root.selected-tab; width: 160px; }
+            SettingsButton { text: "恢复"; enabled: root.tabs.length > 0 && !root.session-open; clicked => { root.resume-session(); } }
+            SettingsButton { text: "结束终端"; enabled: root.tabs.length > 0; clicked => { root.close-session(); } }
+            SettingsButton { text: "粘贴"; enabled: root.session-open; clicked => { root.paste(); } }
+            SettingsButton { text: root.history-open ? "返回终端" : "历史 / 复制"; clicked => { root.history-open = !root.history-open; if !root.history-open { root.focus-terminal(); } } }
+        }
+        Text { text: root.session-status; color: #66758b; overflow: elide; }
+        canvas := Rectangle {
+            background: #121822; clip: true; vertical-stretch: 1;
+            for span in root.spans: Rectangle {
+                visible: !root.history-open;
+                x: 8px + span.column * cell-metric.preferred-width;
+                y: 6px + span.row * root.cell-height;
+                width: span.cells * cell-metric.preferred-width; height: root.cell-height;
+                background: span.background;
+                Text {
+                    text: span.text; color: span.foreground; font-family: "monospace"; font-size: 14px;
+                    font-weight: span.bold ? 700 : 400; vertical-alignment: center;
+                }
+            }
+            terminal-focus := FocusScope {
+                visible: !root.history-open; focus-on-click: true;
+                key-pressed(event) => {
+                    if root.session-open && !root.history-open {
+                        root.key-input(event.text, root.key-code(event.text),
+                            event.modifiers.control, event.modifiers.alt, event.modifiers.shift);
+                    }
+                    accept
+                }
+                key-released => { accept }
+            }
+            if root.history-open: TextEdit { text: root.history; read-only: true; font-size: 14px; font-family: "monospace"; wrap: no-wrap; }
+        }
+        Text {
+            text: "最多 5 个终端。关闭窗口保留会话；断线保留 60 秒，恢复需重新授权。Ctrl+C 发送中断，历史页可选中文本复制。";
+            color: #66758b; font-size: 11px; wrap: word-wrap;
+        }
+    }
+}

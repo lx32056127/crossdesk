@@ -16,6 +16,7 @@
 #include "runtime/desktop_microphone.h"
 #include "runtime/desktop_power_control.h"
 #include "runtime/desktop_gamepad.h"
+#include "terminal_controller.h"
 #include <array>
 #include <atomic>
 #include <algorithm>
@@ -199,6 +200,18 @@ struct Session {
   // Android is only a power controller. It never executes host power actions.
   DesktopPowerControl power{false, {}};
   std::unique_ptr<DesktopGamepad> gamepad;
+  DesktopTerminal terminal{std::make_unique<android_controller::NoTerminalProcesses>()};
+  DesktopTerminal::Send TerminalSend() {
+    return [this](const auto& link, std::string_view bytes) {
+      return link == TerminalLink() && ToolsReady() &&
+          MiniRtcSendReliableDataFrame(controller, bytes.data(), bytes.size(), kTerminalStream) == 0;
+    };
+  }
+  void TickTerminal() {
+    std::vector<DesktopTerminal::Link> links;
+    if (ToolsReady()) links.push_back(TerminalLink());
+    terminal.Tick(links, TerminalSend());
+  }
   DesktopGamepad::Send GamepadControl() {
     return [this](const auto& link, std::string_view bytes) {
       return link == GamepadLink() && ToolsReady() &&
@@ -359,6 +372,7 @@ struct Session {
     // delivered input even when queued Java key-up events were cancelled.
     if (file_browser) file_browser->Stop();
     files.Cancel();
+    for (const auto& tab : terminal.Tabs()) terminal.Close(tab.id, TerminalSend());
     terminal.Shutdown();
     if (gamepad) {
       const auto status = gamepad->Snapshot(GamepadLink());
@@ -492,8 +506,13 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
     } catch (const std::exception&) { }
     return;
   }
-  if (name == kFileStream) { ctx->owner->files.Receive(data, size); return; }
-  if (name == kFileFeedbackStream) { ctx->owner->files.Ack(data, size); return; }
+  if (name == kFileStream) { if (ctx->owner->ToolsReady()) ctx->owner->files.Receive(data, size); return; }
+  if (name == kFileFeedbackStream) { if (ctx->owner->ToolsReady()) ctx->owner->files.Ack(data, size); return; }
+  if (name == kTerminalStream) {
+    if (ctx->owner->controller_connected && ctx->owner->secure_control)
+      ctx->owner->terminal.Receive(ctx->owner->TerminalLink(), data, size);
+    return;
+  }
   if (name == kControlStream) {
     if (DesktopGamepad::IsFrame(data, size)) {
       if (ctx->owner->gamepad && ctx->owner->controller_connected && ctx->owner->secure_control)
@@ -793,6 +812,11 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong 
   }
   s->Send(kControlStream, mobile_controller::DeviceTrustIdentity::Advertise(action.to_json()));
   FreeRemoteAction(action);
+}
+jbyteArray TerminalBytes(JNIEnv* env, std::string_view text) {
+  auto result = env->NewByteArray(static_cast<jsize>(text.size()));
+  if (result) env->SetByteArrayRegion(result, 0, text.size(), reinterpret_cast<const jbyte*>(text.data()));
+  return result;
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nGamepadStop)(JNIEnv*, jclass, jlong handle) {
   auto* s = From(handle);

@@ -1143,6 +1143,13 @@ struct GuiApplication::SlintUi {
   std::chrono::steady_clock::time_point account_refreshed{};
   std::string saved_account_binding;
   std::vector<DesktopTcpForward::Link> tcp_peers;
+  std::optional<slint::ComponentHandle<ui::TerminalWindow>> terminal;
+  std::vector<DesktopTcpForward::Link> terminal_peers;
+  std::vector<uint64_t> terminal_tabs;
+  std::vector<std::string> terminal_labels;
+  uint64_t terminal_screen_id = 0, terminal_revision = 0, terminal_resize_id = 0;
+  int terminal_columns = 0, terminal_rows = 0;
+  bool terminal_history = false;
   std::vector<std::string> tcp_rows;
   std::vector<int> tcp_rule_ids;
   std::vector<MicrophoneDevices::Device> mic_inputs, mic_outputs;
@@ -1897,6 +1904,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
+  main->on_open_terminal([this] { ShowTerminalWindow(); });
   main->on_gamepad_refresh([this, main] {
     ui_->gamepad_inputs = gamepad_.Inputs();
     std::vector<slint::SharedString> devices;
@@ -6623,6 +6631,156 @@ void GuiApplication::ExportDiagnosticLogs() {
 #endif
 }
 
+void GuiApplication::ShowTerminalWindow() {
+  if (!ui_) return;
+  ReleaseControl();
+  if (!ui_->terminal) {
+    ui_->terminal = ui::TerminalWindow::create();
+    auto* window = ui_->terminal->operator->();
+    const auto send = [this](const auto& link, auto data) { return SendTerminalFrame(link, data); };
+    const auto selected = [this, window]() -> uint64_t {
+      const int index = window->get_selected_tab();
+      return index >= 0 && size_t(index) < ui_->terminal_tabs.size() ? ui_->terminal_tabs[index] : 0;
+    };
+    window->on_grant([this, window](bool allowed) {
+      const int index = window->get_selected_peer();
+      if (index < 0 || size_t(index) >= ui_->terminal_peers.size()) return;
+      const auto link = ui_->terminal_peers[index];
+      if (!link.host || TcpLink(link.peer, true) != link) return;
+      if (allowed && !tool_access_deadlines_.CanGrant(link)) { window->set_notice("此会话的工具授权已暂停，请在敏感工具权限中解除暂停"); return; }
+      window->set_notice(terminal_.Grant(link, allowed) ? "" : "无法授权，请确认被控端以管理员身份运行");
+      TickTcpForward();
+    });
+    window->on_new_session([this, window, send](slint::SharedString shell) {
+      const int index = window->get_selected_peer();
+      if (index < 0 || size_t(index) >= ui_->terminal_peers.size()) return;
+      const auto link = ui_->terminal_peers[index];
+      if (link.host || TcpLink(link.peer, false) != link) return;
+      const auto id = terminal_.Open(link, std::string(shell), window->get_columns(), window->get_rows(), send);
+      window->set_notice(id ? "" : "无法新建终端，请检查连接、授权和会话数量");
+      SyncTerminalWindow();
+      if (id) {
+        window->set_selected_tab(int(ui_->terminal_tabs.size()) - 1);
+        window->set_history_open(false);
+        window->invoke_focus_terminal();
+      }
+    });
+    window->on_resume_session([this, window, selected, send] {
+      window->set_notice(terminal_.Resume(selected(), send) ? "" : "恢复失败，请重新连接原设备并在被控端授予终端权限");
+      SyncTerminalWindow();
+    });
+    window->on_close_session([this, selected, send] {
+      terminal_.Close(selected(), send); SyncTerminalWindow();
+    });
+    window->on_key_input([this, window, selected, send](slint::SharedString text, int key, bool ctrl, bool alt, bool shift) {
+      if (window->get_history_open()) return;
+      const auto id = selected(); auto* screen = terminal_.Screen(id);
+      if (!screen) return;
+      const auto bytes = screen->Key(std::string(text), key, ctrl, alt, shift);
+      if (!bytes.empty() && !terminal_.Input(id, bytes, send)) window->set_notice("输入未发送，请检查终端状态");
+    });
+    window->on_paste([this, window, selected, send] {
+      const auto id = selected(); auto* screen = terminal_.Screen(id);
+      if (!screen || !window->get_session_open()) return;
+      char* clipboard = SDL_GetClipboardText();
+      const std::string text = clipboard ? clipboard : ""; SDL_free(clipboard);
+      if (text.size() > 8000) { window->set_notice("每次粘贴最多 8000 字节，请分段粘贴"); return; }
+      const auto bytes = screen->Paste(text);
+      window->set_notice(bytes.empty() || terminal_.Input(id, bytes, send) ? "" : "粘贴未发送，请检查终端状态");
+      window->set_history_open(false); window->invoke_focus_terminal();
+    });
+    window->window().on_close_requested([] { return slint::CloseRequestResponse::HideWindow; });
+  }
+  (*ui_->terminal)->show();
+  SyncTerminalWindow();
+  (*ui_->terminal)->invoke_focus_terminal();
+}
+
+void GuiApplication::SyncTerminalWindow() {
+  if (!ui_ || !ui_->terminal || !(*ui_->terminal)->window().is_visible()) return;
+  auto* window = ui_->terminal->operator->();
+  if (ui_->terminal_peers != ui_->tcp_peers) {
+    const int old = window->get_selected_peer();
+    const auto previous = old >= 0 && size_t(old) < ui_->terminal_peers.size()
+        ? std::optional(ui_->terminal_peers[old]) : std::nullopt;
+    ui_->terminal_peers = ui_->tcp_peers;
+    std::vector<slint::SharedString> peers;
+    int selected = 0;
+    for (size_t i = 0; i < ui_->terminal_peers.size(); ++i) {
+      const auto& link = ui_->terminal_peers[i];
+      peers.push_back(UiText(link.peer + (link.host ? " · 控制端" : " · 被控端")));
+      if (previous == link) selected = int(i);
+    }
+    window->set_peers(std::make_shared<slint::VectorModel<slint::SharedString>>(peers));
+    window->set_selected_peer(selected);
+  }
+  const int peer = window->get_selected_peer();
+  const bool valid = peer >= 0 && size_t(peer) < ui_->terminal_peers.size();
+  const auto status = valid ? terminal_.Snapshot(ui_->terminal_peers[peer]) : DesktopTerminal::Status{};
+  const bool hosting = valid && ui_->terminal_peers[peer].host;
+  window->set_hosting(hosting);
+  window->set_allowed(valid && status.allowed);
+  window->set_supported(valid && status.known && status.unavailable.empty());
+  std::string description = "请选择已连接的设备";
+  if (valid) {
+    if (!status.known) description = status.unavailable.empty() ? "正在查询终端能力…" : "对端未响应或不支持远程终端";
+    else if (status.unavailable == "admin_required") description = "被控端需要以管理员身份运行 CrossDesk，再授予当前连接终端权限";
+    else if (status.unavailable == "windows_required") description = "被控端需要 Windows，其他系统可作为终端控制端";
+    else if (!status.unavailable.empty()) description = "被控端需要支持 ConPTY 的 Windows 交互式用户桌面";
+    else if (!status.allowed) description = hosting ? "尚未授权；允许后，此控制端可执行本机管理员命令" : "请在被控端为当前连接授予管理员终端权限";
+    else description = hosting ? "已允许此控制端使用管理员终端；撤销会结束其所有终端" : "已授权，可新建 PowerShell 或 CMD";
+  }
+  window->set_status(UiText(description));
+  const auto tabs = terminal_.Tabs();
+  std::vector<uint64_t> ids;
+  std::vector<std::string> labels;
+  for (const auto& tab : tabs) { ids.push_back(tab.id); labels.push_back(tab.peer + " · " + tab.shell + " #" + std::to_string(tab.id)); }
+  if (ids != ui_->terminal_tabs || labels != ui_->terminal_labels) {
+    const int old = window->get_selected_tab();
+    const uint64_t previous = old >= 0 && size_t(old) < ui_->terminal_tabs.size() ? ui_->terminal_tabs[old] : 0;
+    ui_->terminal_tabs = ids; ui_->terminal_labels = labels;
+    std::vector<slint::SharedString> names;
+    for (const auto& label : labels) names.push_back(UiText(label));
+    window->set_tabs(std::make_shared<slint::VectorModel<slint::SharedString>>(names));
+    const auto found = std::find(ids.begin(), ids.end(), previous);
+    window->set_selected_tab(found != ids.end() ? int(found - ids.begin()) : 0);
+  }
+  const int selected = window->get_selected_tab();
+  const auto* tab = selected >= 0 && size_t(selected) < tabs.size() ? &tabs[selected] : nullptr;
+  const bool open = tab && tab->state == "open";
+  window->set_session_open(open);
+  std::string state;
+  if (tab) {
+    state = tab->state == "open" ? "运行中" : tab->state == "opening" ? "正在打开…" :
+        tab->state == "detached" ? "连接已断开，可在 60 秒内重新授权并恢复" :
+        tab->state == "exited" ? "已退出，退出码 " + std::to_string(tab->exit_code) :
+        tab->state == "closed" ? "终端已关闭" : "终端操作失败";
+    if (!tab->error.empty()) state += " · " + tab->error;
+  }
+  window->set_session_status(UiText(state));
+  const uint64_t id = tab ? tab->id : 0;
+  const int columns = window->get_columns(), rows = window->get_rows();
+  if (open && (id != ui_->terminal_resize_id || columns != ui_->terminal_columns || rows != ui_->terminal_rows) &&
+      terminal_.Resize(id, columns, rows, [this](const auto& link, auto data) { return SendTerminalFrame(link, data); })) {
+    ui_->terminal_resize_id = id; ui_->terminal_columns = columns; ui_->terminal_rows = rows;
+  }
+  auto* screen = terminal_.Screen(id);
+  const auto revision = screen ? screen->Revision() : 0;
+  if (id != ui_->terminal_screen_id || revision != ui_->terminal_revision || ui_->terminal_history != window->get_history_open()) {
+    std::vector<ui::TerminalSpan> spans;
+    if (screen) for (const auto& span : screen->Spans()) {
+      ui::TerminalSpan item{}; item.row = span.row; item.column = span.column; item.cells = span.width;
+      item.text = UiText(span.text); item.bold = span.bold;
+      item.foreground = slint::Color::from_argb_encoded(0xff000000u | span.foreground);
+      item.background = slint::Color::from_argb_encoded(0xff000000u | span.background);
+      spans.push_back(std::move(item));
+    }
+    window->set_spans(std::make_shared<slint::VectorModel<ui::TerminalSpan>>(spans));
+    window->set_history(UiText(screen && window->get_history_open() ? screen->Text(true) : ""));
+    ui_->terminal_screen_id = id; ui_->terminal_revision = revision; ui_->terminal_history = window->get_history_open();
+  }
+}
+
 void GuiApplication::TickTcpForward() {
   if (!ui_->main->get_tcp_open() && tcp_forward_.Rules().empty()) return;
   std::vector<DesktopTcpForward::Link> links;
@@ -6762,6 +6920,7 @@ void GuiApplication::TickTcpForward() {
     ui_->tcp_rows = std::move(rows);
     ui_->tcp_rule_ids = std::move(ids);
   }
+  SyncTerminalWindow();
 }
 
 void GuiApplication::PollDiagnosticExport() {

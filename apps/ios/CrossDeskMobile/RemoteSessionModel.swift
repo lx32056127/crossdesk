@@ -391,6 +391,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     let gamepadInput = RemoteGamepadInput()
     private var controlMenuVisible = false
     private var gamepadForegroundFocused = false
+    @Published private(set) var remoteTerminal = RemoteTerminalState()
+    @Published private(set) var terminalHistory = ""
+    private var terminalVisible = false
 
     let bridge = CrossDeskRTCBridge()
     private let networkPath = NWPathMonitor()
@@ -1356,6 +1359,51 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     var powerTargetName: String { activeDisplayName.isEmpty ? activeRemoteID : activeDisplayName }
 
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveTerminalStatus message: Data) {
+        guard hasNetworkConsent, isConnected, appIsActive, terminalVisible,
+              let value = RemoteTerminalState.read(message, previous: remoteTerminal) else { return }
+        if value.selected != remoteTerminal.selected || value.epoch != remoteTerminal.epoch { terminalHistory = "" }
+        remoteTerminal = value
+    }
+
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveTerminalHistory text: Data, tab: UInt64, epoch: UInt64) {
+        guard terminalVisible, appIsActive, hasNetworkConsent, isConnected,
+              tab == remoteTerminal.selected, epoch == remoteTerminal.epoch, text.count <= 1024 * 1024 else { return }
+        terminalHistory = String(decoding: text, as: UTF8.self)
+    }
+
+    func setTerminalVisible(_ visible: Bool) {
+        terminalVisible = visible && appIsActive && hasNetworkConsent && isConnected
+        updateGamepadFocus()
+        terminalHistory = ""
+        bridge.setTerminal(visible: terminalVisible, selectedTab: remoteTerminal.selected)
+    }
+
+    func selectTerminal(_ tab: UInt64) {
+        guard terminalVisible, remoteTerminal.tabs.contains(where: { $0.id == tab }) else { return }
+        remoteTerminal.selected = tab
+        remoteTerminal.frame = nil
+        terminalHistory = ""
+        bridge.setTerminal(visible: true, selectedTab: tab)
+    }
+
+    @discardableResult
+    func terminalOperation(_ operation: Int, a: Int = 0, b: Int = 0, text: String = "") -> Bool {
+        guard hasNetworkConsent, appIsActive, isConnected, terminalVisible, !privacyScreen.unlockNotice,
+              remoteTerminal.epoch > 0, let bytes = RemoteTerminalState.input(text) else { return false }
+        if operation == 1 && !remoteTerminal.canOpen { return false }
+        if [3, 4, 5].contains(operation) && !remoteTerminal.canInput { return false }
+        bridge.terminalOperation(operation, tab: remoteTerminal.selected, a: a, b: b,
+                                 text: bytes, epoch: remoteTerminal.epoch)
+        return true
+    }
+
+    func requestTerminalHistory() {
+        guard terminalVisible, appIsActive, isConnected, remoteTerminal.selected > 0 else { return }
+        terminalHistory = ""
+        bridge.requestTerminalHistory(remoteTerminal.selected, epoch: remoteTerminal.epoch)
+    }
+
     private func resetVideoSettings() {
         stopGamepad()
         remoteGamepad = RemoteGamepadState()
@@ -1365,6 +1413,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         remotePower = RemotePowerState()
         remoteTcpForward = RemoteTcpForwardState()
         tcpPresets = []
+        setTerminalVisible(false)
+        remoteTerminal = RemoteTerminalState()
         displayResolutionTimeoutTask?.cancel(); displayResolutionTimeoutTask = nil
         displayResolutions = RemoteDisplayResolutionState()
         privacyTimer?.invalidate(); privacyTimer = nil

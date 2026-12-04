@@ -1361,6 +1361,9 @@ private struct FloatingSessionMenu: View {
         }
         .shadow(color: .black.opacity(0.34), radius: 18, y: 7)
         .environment(\.colorScheme, .light)
+        .fullScreenCover(isPresented: $showTerminal) { RemoteTerminalPanel(session: session) }
+        .onAppear { session.setControlMenuVisible(true) }
+        .onDisappear { session.setControlMenuVisible(false) }
         .task(id: session.selectedDisplay) {
             // This task survives ordinary video-frame redraws and is cancelled
             // when the menu closes. Rendering only reads the sampled values.

@@ -98,6 +98,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private AlertDialog disconnectDialog;
     private RemotePowerDialog powerDialog;
     private RemoteGamepadDialog gamepadDialog;
+    private RemoteTerminalDialog terminalDialog;
     private RemoteFilesDialog filesDialog;
     private RemoteFileTransfersDialog fileTransfersDialog;
     private AlertDialog connectionDialog;
@@ -605,6 +606,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void microphone(){toggleMicrophone();}
             public void power(){openPowerDialog();}
             public void gamepad(){openGamepadDialog();}
+            public void terminal(){openTerminalDialog();}
             public void files(){openFilesDialog();}
             public void transfers(){openFileTransfers(false);}
             public void gamepadMenuChanged(boolean open){if(session!=null)session.setGamepadMenuOpen(open);}
@@ -1022,6 +1024,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void powerChanged() {
         if (powerDialog != null) powerDialog.refresh();
     }
+    @Override public void terminalChanged() { if (terminalDialog != null) terminalDialog.refresh(); }
     @Override public void gamepadChanged() {
         if (gamepadDialog != null) gamepadDialog.refresh();
     }

@@ -35,6 +35,7 @@ final class NativeSession implements AutoCloseable {
         default void microphoneChanged() { }
         default void powerChanged() { }
         default void gamepadChanged() { }
+        default void terminalChanged() { }
         default void filesChanged() { }
         default void displayResolutionFailed(long requestId) { }
         default void signaling(int state, String deviceId) { }
@@ -82,6 +83,70 @@ final class NativeSession implements AutoCloseable {
     private String microphoneReport = "";
     private volatile RemotePower power = new RemotePower();
     private String powerReport = "";
+    private final TerminalRequestGate terminalGate = new TerminalRequestGate();
+    private volatile RemoteTerminal terminal = new RemoteTerminal();
+    RemoteTerminal terminal() { return terminal; }
+    long terminalSelection() { return terminalGate.selected(); }
+    void terminalVisible(boolean value) {
+        terminalGate.visible(value);
+        if (value) execute(this::refreshTerminal);
+    }
+    void selectTerminal(long id) { terminalGate.select(id); execute(this::refreshTerminal); }
+    void terminalOperation(int operation, int a, int b, String text, java.util.function.Consumer<Boolean> done) {
+        byte[] bytes = RemoteTerminal.input(text);
+        if (bytes == null) { if (done != null) done.accept(false); return; }
+        long ticket = terminalGate.generation(), tab = terminalGate.selected(), epoch = terminal.epoch;
+        long requestedAt = android.os.SystemClock.elapsedRealtime();
+        execute(() -> {
+            long result = 0;
+            if (connected && handle != 0 && terminalGate.accepts(ticket, tab, epoch, terminal.epoch,
+                    android.os.SystemClock.elapsedRealtime() - requestedAt)) {
+                result = nTerminalOperation(handle, epoch, operation, tab, a, b, bytes);
+            }
+            final boolean success = result != 0;
+            final long opened = result;
+            ui(() -> {
+                // A timed-out request still completes its local UI operation;
+                // only a changed tab/window/connection discards the callback.
+                if (!terminalGate.accepts(ticket, tab, epoch, terminal.epoch, 0)) return;
+                if (success && operation == 1) terminalGate.select(opened);
+                if (done != null) done.accept(success);
+                if (!success) listener.controlFeedback(L10n.tr("操作不可用或权限已变化，请刷新后重试"));
+                execute(this::refreshTerminal);
+            });
+        });
+    }
+    void terminalHistory(java.util.function.Consumer<String> done) {
+        long ticket = terminalGate.generation(), tab = terminalGate.selected(), epoch = terminal.epoch;
+        long requestedAt = android.os.SystemClock.elapsedRealtime();
+        execute(() -> {
+            if (handle == 0 || !terminalGate.accepts(ticket, tab, epoch, terminal.epoch,
+                    android.os.SystemClock.elapsedRealtime() - requestedAt)) return;
+            byte[] bytes = nTerminalHistory(handle, epoch, tab);
+            if (bytes != null) ui(() -> {
+                if (terminalGate.accepts(ticket, tab, epoch, terminal.epoch,
+                        android.os.SystemClock.elapsedRealtime() - requestedAt)) done.accept(new String(bytes, StandardCharsets.UTF_8));
+            });
+        });
+    }
+    private void refreshTerminal() {
+        if (handle == 0) return;
+        long selected = terminalGate.visible() ? terminalGate.selected() : 0;
+        RemoteTerminal previous = terminal;
+        long revision = previous.frame != null && previous.frame.id == selected ? previous.frame.revision : 0;
+        byte[] bytes = nTerminalTick(handle, selected, revision);
+        if (bytes == null) return;
+        try {
+            terminal = new RemoteTerminal(new JSONObject(new String(bytes, StandardCharsets.UTF_8)), previous);
+            if (terminalGate.visible()) ui(() -> listener.terminalChanged());
+        } catch (org.json.JSONException ignored) { }
+    }
+    private final Runnable terminalTick = new Runnable() { public void run() {
+        execute(() -> {
+            refreshTerminal();
+            if (!closed) main.postDelayed(this, terminalGate.visible() ? 50 : 100);
+        });
+    }};
     private final GamepadInput gamepadInput = new GamepadInput();
     private volatile boolean gamepadForeground;
     private long requestedGamepadGeneration;
@@ -778,6 +843,9 @@ final class NativeSession implements AutoCloseable {
     private static native String nMicrophoneTick(long handle);
     private static native String nPowerTick(long handle);
     private static native String nGamepadTick(long handle);
+    private static native byte[] nTerminalTick(long handle, long selected, long revision);
+    private static native long nTerminalOperation(long handle, long epoch, int operation, long tab, int a, int b, byte[] text);
+    private static native byte[] nTerminalHistory(long handle, long epoch, long tab);
     private static native boolean nGamepadStart(long handle, int device, long epoch);
     private static native void nGamepadStop(long handle);
     private static native boolean nPowerRequest(long handle, String action, int delaySeconds, long epoch);

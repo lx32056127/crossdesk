@@ -128,6 +128,10 @@ typedef struct {
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceivePowerStatus:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveMicrophoneStatus:(NSData *)message;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveGamepadStatus:(NSData *)message;
+- (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveTerminalStatus:(NSData *)message;
+- (void)rtcBridge:(CrossDeskRTCBridge *)bridge didReceiveTerminalHistory:(NSData *)text
+            tab:(uint64_t)tab epoch:(uint64_t)epoch;
+- (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didFailDisplayResolutionRequest:(uint32_t)requestID;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveAnnouncementMessage:(NSData *)message;
@@ -199,6 +203,11 @@ typedef struct {
                      signalPort:(NSInteger)signalPort;
 - (void)requestPowerAction:(NSString *)action delaySeconds:(NSInteger)delay epoch:(uint64_t)epoch
     NS_SWIFT_NAME(requestPower(action:delaySeconds:epoch:));
+- (void)setTerminalVisible:(BOOL)visible selectedTab:(uint64_t)tab
+    NS_SWIFT_NAME(setTerminal(visible:selectedTab:));
+- (void)terminalOperation:(NSInteger)operation tab:(uint64_t)tab a:(NSInteger)a b:(NSInteger)b
+                    text:(NSData *)text epoch:(uint64_t)epoch;
+- (void)requestTerminalHistory:(uint64_t)tab epoch:(uint64_t)epoch;
 - (void)setVideoAdaptationPolicy:(CrossDeskVideoAdaptationPolicy)policy;
 - (void)sendVideoSettingsWithQuality:(NSInteger)quality
                           frameRate:(NSInteger)frameRate

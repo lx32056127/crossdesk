@@ -933,6 +933,7 @@ export component MainWindow inherits Window {
     callback gamepad-refresh;
     callback gamepad-grant(bool);
     callback gamepad-toggle;
+    callback open-terminal;
     changed gamepad-open => { if root.gamepad-open { root.gamepad-error = ""; root.gamepad-refresh(); } }
     changed gamepad-selected => { root.gamepad-device = 0; root.gamepad-error = ""; }
     changed mic-open => { if root.mic-open { root.mic-error = ""; root.mic-refresh(); } }
@@ -3580,6 +3581,7 @@ export component MainWindow inherits Window {
                 open-forwarding => { root.tcp-error = ""; root.tcp-open = true; }
                 open-microphone => { root.mic-open = true; }
                 open-gamepad => { root.gamepad-open = true; }
+                open-terminal => { root.open-terminal(); }
                 open-wake => { root.wake-open = true; }
                 if root.settings-tab == 3: SettingsGroup {
                     title: GalleryStrings.texts[120];
