@@ -568,6 +568,8 @@ jobs:
           xmake f -vD -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --USE_CUDA=true -y 2>&1 | Tee-Object -FilePath $configureLog
           $code = $LASTEXITCODE
           if ($code -ne 0) {
+            Select-String -Path $configureLog -Pattern 'CMake Error' -Context 0,5 |
+              Select-Object -First 5 | ForEach-Object { Write-Host "::error::$($_.ToString())" }
             Select-String -Path $configureLog -Pattern '\berror:|\.\. failed' |
               Select-Object -Last 8 | ForEach-Object { Write-Host "::error::$($_.Line)" }
             exit $code
@@ -586,17 +588,33 @@ jobs:
             }
           }
 
+      - name: Stage Windows build diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:GITHUB_WORKSPACE 'windows-build-diagnostics'
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          foreach ($name in 'crossdesk-configure.log', 'crossdesk-build.log', 'crossdesk-cli-build.log') {
+            $source = Join-Path $env:RUNNER_TEMP $name
+            if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $destination }
+          }
+          $cache = 'D:\xmake_global\.xmake\cache\packages'
+          if (Test-Path -LiteralPath $cache) {
+            Get-ChildItem -LiteralPath $cache -Recurse -File -Filter '*.txt' |
+              Where-Object { $_.FullName -match '\\(?:logs|meson-logs)\\' } |
+              ForEach-Object {
+                $target = Join-Path $destination ('packages\' + $_.FullName.Substring($cache.Length + 1))
+                New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+                Copy-Item -LiteralPath $_.FullName -Destination $target
+              }
+          }
+
       - name: Upload Windows build diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: windows-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/crossdesk-configure.log
-            ${{ runner.temp }}/crossdesk-build.log
-            ${{ runner.temp }}/crossdesk-cli-build.log
-            D:/xmake_global/.xmake/cache/packages/**/logs/*.txt
-            D:/xmake_global/.xmake/cache/packages/**/meson-logs/meson-log.txt
+          path: windows-build-diagnostics/
           include-hidden-files: true
           if-no-files-found: error
 
