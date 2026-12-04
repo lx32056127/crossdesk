@@ -82,10 +82,8 @@ void VideoChannelReceive::Destroy() {
 }
 
 int VideoChannelReceive::OnReceiveRtpPacket(const char* data, size_t size) {
-  if (ice_io_statistics_) {
-    ice_io_statistics_->UpdateVideoInboundBytes((uint32_t)size);
-  }
-
+  // RtpVideoReceiver counts each received RTP packet exactly once, before FEC
+  // reconstruction. The channel wrapper must not count its payload again.
   if (rtp_video_receiver_) {
     if (size < kFixedHeaderSize) {
       LOG_ERROR("Received RTP packet is too small, size={}", size);

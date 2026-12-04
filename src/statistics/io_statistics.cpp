@@ -1,6 +1,8 @@
 #include "io_statistics.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "log.h"
 
@@ -41,14 +43,18 @@ void IOStatistics::Process() {
     cond_var_.wait_for(lock, std::chrono::milliseconds(interval_),
                        [this] { return !running_; });
 
-    video_inbound_bitrate_ = video_inbound_bytes_.load() * 1000 * 8 / interval_;
-    video_outbound_bitrate_ =
-        video_outbound_bytes_.load() * 1000 * 8 / interval_;
-    audio_inbound_bitrate_ = audio_inbound_bytes_.load() * 1000 * 8 / interval_;
-    audio_outbound_bitrate_ =
-        audio_outbound_bytes_.load() * 1000 * 8 / interval_;
-    data_inbound_bitrate_ = data_inbound_bytes_.load() * 1000 * 8 / interval_;
-    data_outbound_bitrate_ = data_outbound_bytes_.load() * 1000 * 8 / interval_;
+    const auto take_bitrate = [this](std::atomic<uint32_t>& bytes) {
+      // Multiplying in 32 bits overflowed above ~4.3 Mbps. Take and reset in
+      // one operation so concurrent sends/receives remain in the next period.
+      const uint64_t bits = uint64_t(bytes.exchange(0)) * 8000 / interval_;
+      return static_cast<uint32_t>(std::min(bits, uint64_t(std::numeric_limits<uint32_t>::max())));
+    };
+    video_inbound_bitrate_ = take_bitrate(video_inbound_bytes_);
+    video_outbound_bitrate_ = take_bitrate(video_outbound_bytes_);
+    audio_inbound_bitrate_ = take_bitrate(audio_inbound_bytes_);
+    audio_outbound_bitrate_ = take_bitrate(audio_outbound_bytes_);
+    data_inbound_bitrate_ = take_bitrate(data_inbound_bytes_);
+    data_outbound_bitrate_ = take_bitrate(data_outbound_bytes_);
     total_inbound_bitrate_ =
         video_inbound_bitrate_ + audio_inbound_bitrate_ + data_inbound_bitrate_;
     total_outbound_bitrate_ = video_outbound_bitrate_ +
@@ -109,12 +115,6 @@ void IOStatistics::Process() {
       data_rtp_pkt_loss_rate_ = 0;
     }
 
-    video_inbound_bytes_.store(0);
-    video_outbound_bytes_.store(0);
-    audio_inbound_bytes_.store(0);
-    audio_outbound_bytes_.store(0);
-    data_inbound_bytes_.store(0);
-    data_outbound_bytes_.store(0);
     video_rtp_pkt_loss_cnt_.store(0);
     audio_rtp_pkt_loss_cnt_.store(0);
     data_rtp_pkt_loss_cnt_.store(0);
