@@ -39,13 +39,19 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
 }
 
+def enableQuic = providers.gradleProperty('enableQuic').getOrElse('true')
+if (!(enableQuic in ['true', 'false'])) {
+    throw new GradleException('enableQuic must be true or false')
+}
 tasks.register('buildMiniRtc', Exec) {
     workingDir rootProject.projectDir
     commandLine 'python3', 'scripts/build_native.py'
+    args(enableQuic == 'true' ? '--enable-quic' : '--disable-quic')
     environment 'ANDROID_HOME', androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath
 }
 tasks.named('preBuild').configure { dependsOn 'buildMiniRtc' }
 tasks.register('generateNotices', Exec) {
+    dependsOn 'buildMiniRtc'
     workingDir rootProject.projectDir
     commandLine 'python3', 'scripts/generate_notices.py'
 }

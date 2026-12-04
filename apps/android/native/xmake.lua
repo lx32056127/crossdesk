@@ -40,5 +40,34 @@ target("crossdesk_android")
     add_syslinks("android", "log")
     add_shflags("-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384", {force = true})
     set_targetdir("../app/build/native/arm64-v8a")
+    after_build(function(target)
+        import("core.base.json")
+        -- Record the dependency actually linked into this build, avoiding a
+        -- stale package from a different configuration in the shared cache.
+        local components = json.mark_as_array({})
+        local found = false
+        if has_config("MINIRTC_ENABLE_QUIC") then
+            for _, dependency in ipairs(table.join({target}, target:orderdeps())) do
+                for _, package in ipairs(dependency:orderpkgs()) do
+                    if package:name() == "picoquic" and not found then
+                        found = true
+                        local documents = json.mark_as_array({})
+                        for _, name in ipairs({"picoquic-LICENSE.txt", "picoquic-source-LICENSE.txt",
+                            "picotls-LICENSE.txt", "micro-ecc-LICENSE.txt", "cifra-LICENSE.txt"}) do
+                            local file = path.join(package:installdir(), "share/licenses/picoquic", name)
+                            table.insert(documents, {title = name, text = assert(io.readfile(file))})
+                        end
+                        table.insert(components, {id = "picoquic", name = "picoquic / picotls",
+                            version = package:get("version"), license = "MIT / ISC / BSD-2-Clause",
+                            sourceURL = "https://github.com/private-octopus/picoquic/tree/353b1f611bb884b0055695557407349be87e0457",
+                            documents = documents})
+                    end
+                end
+            end
+            assert(found, "QUIC was enabled but its runtime notices were not found")
+        end
+        io.writefile(path.join(os.projectdir(), "../.native/runtime-notices.json"),
+            json.encode({quic = has_config("MINIRTC_ENABLE_QUIC") and true or false, components = components}))
+    end)
 
 includes("../../../deps/patches")

@@ -27,7 +27,7 @@ def find_xmake():
     return xmake
 
 
-def main(configure_only=False):
+def main(configure_only=False, enable_quic=True):
     sdk = Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
                or Path.home() / 'Library/Android/sdk')
     ndk = sdk / 'ndk/28.2.13676358'
@@ -47,6 +47,7 @@ def main(configure_only=False):
     subprocess.run([xmake, 'f', '-P', str(work), '-y', '-p', 'android', '-a', 'arm64-v8a',
                     '-m', 'release', '--ndk=' + str(ndk), '--ndk_sdkver=26',
                     '--runtimes=c++_static',
+                    '--MINIRTC_ENABLE_QUIC=' + ('y' if enable_quic else 'n'),
                     '--policies=package.precompiled:n,package.librarydeps.strict_compatibility',
                     '-o', str(CACHE / 'build')], cwd=work, env=env, check=True)
     if configure_only:
@@ -58,8 +59,14 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--configure-only', action='store_true',
                         help='Install native dependencies before compiling application targets.')
+    quic = parser.add_mutually_exclusive_group()
+    quic.add_argument('--enable-quic', dest='enable_quic', action='store_true',
+                      help='Enable authenticated QUIC reliable data over ICE (default).')
+    quic.add_argument('--disable-quic', dest='enable_quic', action='store_false',
+                      help='Use the legacy KCP reliable data transport.')
+    parser.set_defaults(enable_quic=True)
     args = parser.parse_args()
     CACHE.mkdir(parents=True, exist_ok=True)
     with (CACHE / 'build.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        main(configure_only=args.configure_only)
+        main(configure_only=args.configure_only, enable_quic=args.enable_quic)
