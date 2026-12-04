@@ -154,6 +154,12 @@ void PeerEventHandler::OnReceiveDataBuffer(
     }
     return;
   }
+  if (source_id == runtime->control_data_label_ && DesktopWakeOnLan::IsFrame(data, size)) {
+    if (!runtime->unattended_host_) {
+      if (auto link = runtime->TcpLink(remote_id, !viewer)) runtime->wake_on_lan_.Receive(*link, data, size);
+    }
+    return;
+  }
   if (source_id == runtime->control_data_label_ && DesktopTcpForward::IsFrame(data, size)) {
     if (!runtime->unattended_host_) {
       if (auto link = runtime->TcpLink(remote_id, !viewer))

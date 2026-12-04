@@ -161,6 +161,7 @@ export component AccountSettings inherits ScrollView {
             spacing: 8px;
             Heading { text: "TCP 转发"; }
             Action { text: "管理转发规则"; clicked => { root.open-forwarding(); } }
+            Action { text: "远程唤醒（WoL）"; clicked => { root.open-wake(); } }
             Heading { text: "ADB 工具"; }
             Caption { text: "留空使用安装包内置版本。"; }
             HorizontalLayout {

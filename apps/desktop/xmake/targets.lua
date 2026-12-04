@@ -296,6 +296,15 @@ function setup_targets()
         add_files("apps/desktop/tests/power_control_test.cpp",
             "apps/desktop/src/gui/runtime/desktop_power_control.cpp")
 
+    target("wake_on_lan_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("crossdesk_wire")
+        add_includedirs("apps/desktop/src/gui")
+        add_files("apps/desktop/tests/wake_on_lan_test.cpp",
+            "apps/desktop/src/gui/runtime/desktop_wake_on_lan.cpp")
+
     target("file_browser_mutation_test")
         set_kind("binary")
         set_default(false)

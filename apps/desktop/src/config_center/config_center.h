@@ -10,6 +10,7 @@
 #include <minirtc.h>
 #include <clipboard_policy.h>
 #include <video_profiles.h>
+#include <wake_on_lan.h>
 
 #include <atomic>
 #include <initializer_list>
@@ -91,6 +92,8 @@ class ConfigCenter {
   VideoProfiles GetVideoProfiles(const std::string& device) const;
   int RememberVideoProfile(const std::string& device, VideoSettings settings);
   int RememberVideoBitrate(const std::string& device, int mode, int mbps);
+  std::vector<wake_on_lan::Target> GetWakeTargets() const;
+  int SetWakeTargets(const std::vector<wake_on_lan::Target>& targets);
   int SetPortableServicePromptSuppressed(bool suppressed);
   int SetLastPresentedRelease(const std::string& version);
   int SetFileTransferSavePath(const std::string& path);
@@ -183,6 +186,8 @@ class ConfigCenter {
   std::map<std::string, ClipboardPolicy> clipboard_policies_;
   mutable std::mutex video_profiles_mutex_;
   std::map<std::string, VideoProfiles> video_profiles_;
+  mutable std::mutex wake_targets_mutex_;
+  std::vector<wake_on_lan::Target> wake_targets_;
   bool portable_service_prompt_suppressed_ = false;
   std::string last_presented_release_;
   std::string file_transfer_save_path_ = "";

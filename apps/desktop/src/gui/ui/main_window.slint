@@ -883,8 +883,30 @@ export component MainWindow inherits Window {
     in-out property <string> power-confirm;
     callback power-grant(bool);
     callback power-action(string, string);
+    in-out property <bool> wake-open;
+    in-out property <bool> wake-proxy;
+    in-out property <int> wake-selected: -1;
+    in property <bool> wake-hosting;
+    in property <bool> wake-supported;
+    in property <bool> wake-allowed;
+    in property <bool> wake-waiting;
+    in property <string> wake-status;
+    in-out property <string> wake-error;
+    in-out property <string> wake-mac;
+    in-out property <string> wake-broadcast: "255.255.255.255";
+    in property <[string]> wake-presets;
+    in-out property <int> wake-preset: -1;
+    callback wake-refresh();
+    callback wake-store();
+    callback wake-load(int);
+    callback wake-delete(int);
+    callback wake-grant(bool);
+    callback wake-send();
     changed power-selected => { root.power-confirm = ""; root.power-error = ""; }
     changed power-open => { root.power-confirm = ""; root.power-error = ""; }
+    changed wake-open => { root.wake-error = ""; if root.wake-open { root.wake-refresh(); } }
+    changed wake-selected => { root.wake-error = ""; }
+    changed wake-proxy => { root.wake-error = ""; }
     in-out property <bool> account-open: false;
     in-out property <int> password-access-mode;
     in property <string> account-adb-path;
@@ -1461,6 +1483,10 @@ export component MainWindow inherits Window {
                         if root.power-confirm != "" { root.power-confirm = ""; }
                         else { root.power-open = false; }
                     }
+                    return accept;
+                }
+                if root.wake-open {
+                    if event.text == Key.Escape { root.wake-open = false; }
                     return accept;
                 }
                 if root.tcp-open {
@@ -3517,6 +3543,7 @@ export component MainWindow inherits Window {
                 request(op, a, b, c) => { root.account-action(op, a, b, c); }
                 configure => { root.self-host-settings-open = true; }
                 open-forwarding => { root.tcp-error = ""; root.tcp-open = true; }
+                open-wake => { root.wake-open = true; }
                 if root.settings-tab == 3: SettingsGroup {
                     title: GalleryStrings.texts[120];
                     rows: 5 + (root.privacy-black-screen-available ? 1 : 0)
@@ -3658,6 +3685,81 @@ export component MainWindow inherits Window {
             SettingsButton {
                 x: parent.width - 116px; y: parent.height - 48px; width: 92px; primary: true;
                 text: UiStrings.ok; clicked => { root.autostart-guide-open = false; }
+            }
+        }
+    }
+
+    if root.wake-open: Rectangle {
+        z: 54; background: #15223850;
+        TouchArea {}
+        wake-focus := FocusScope {
+            width: parent.width; height: parent.height;
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.wake-open = false; return accept; }
+                reject
+            }
+            Timer { interval: 1ms; running: true; triggered => { self.running = false; wake-focus.focus(); } }
+            SettingsDialog {
+                x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+                width: min(550px, parent.width - 16px); height: min(520px, parent.height - 16px);
+                title: "远程唤醒（WoL）"; close-label: "关闭"; close => { root.wake-open = false; }
+                wake-scroll := ScrollView {
+                    x: 22px; y: parent.content-top; width: parent.width - 44px; height: parent.height - self.y - 16px;
+                    viewport-width: self.width; horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        padding-right: 10px; spacing: 10px; alignment: start;
+                        HorizontalLayout {
+                            spacing: 8px; height: 32px;
+                            SettingsButton { width: (wake-scroll.width - 18px)/2; text: "本机所在局域网"; primary: !root.wake-proxy; clicked => { root.wake-proxy = false; } }
+                            SettingsButton { width: (wake-scroll.width - 18px)/2; text: "通过在线设备代发"; primary: root.wake-proxy; clicked => { root.wake-proxy = true; } }
+                        }
+                        Text {
+                            text: root.wake-proxy ? "选择在线代理。由代理端指定要唤醒的设备并授权，目标电脑应与代理在同一局域网。"
+                                : "向本机所在局域网发送唤醒包。目标电脑须在 BIOS 和网卡设置中启用 WoL，并保持网卡供电。";
+                            wrap: word-wrap; color: WorkbenchStyle.muted;
+                        }
+                        if root.wake-proxy && root.power-peers.length > 0: GroupFilter {
+                            height: 32px; model: root.power-peers; system-count: 0; current-index <=> root.wake-selected;
+                        }
+                        if !root.wake-proxy || root.wake-hosting: VerticalLayout {
+                            spacing: 8px;
+                            if root.wake-presets.length > 0: HorizontalLayout {
+                                spacing: 6px;
+                                ComboBox { model: root.wake-presets; current-index <=> root.wake-preset; }
+                                SettingsButton { width: 60px; text: "载入"; enabled: root.wake-preset >= 0 && (!root.wake-proxy || !root.wake-allowed); clicked => { root.wake-load(root.wake-preset); } }
+                                SettingsButton { width: 60px; text: "删除"; enabled: root.wake-preset >= 0; clicked => { root.wake-delete(root.wake-preset); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "MAC 地址"; width: 85px; vertical-alignment: center; color: WorkbenchStyle.text; }
+                                RoundedLineEdit { height: 32px; text <=> root.wake-mac; placeholder-text: "00:11:22:33:44:55"; enabled: !root.wake-proxy || !root.wake-allowed; }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "广播地址"; width: 85px; vertical-alignment: center; color: WorkbenchStyle.text; }
+                                RoundedLineEdit { height: 32px; text <=> root.wake-broadcast; placeholder-text: "192.168.1.255"; enabled: !root.wake-proxy || !root.wake-allowed; }
+                            }
+                            SettingsButton { width: 140px; text: "保存唤醒目标"; clicked => { root.wake-store(); } }
+                        }
+                        if root.wake-proxy: Text { text: root.wake-status; wrap: word-wrap; color: WorkbenchStyle.text; }
+                        if root.wake-error != "": Text { text: root.wake-error; wrap: word-wrap; color: #b42318; }
+                        if root.wake-proxy && root.wake-hosting: SettingsButton {
+                            width: wake-scroll.width - 10px;
+                            text: root.wake-allowed ? "撤销此会话的唤醒权限" : "允许此会话唤醒上述目标";
+                            enabled: root.wake-supported;
+                            clicked => { root.wake-grant(!root.wake-allowed); }
+                        }
+                        if !root.wake-proxy || !root.wake-hosting: SettingsButton {
+                            text: "发送唤醒包"; primary: true;
+                            enabled: !root.wake-proxy || (root.wake-supported && root.wake-allowed && !root.wake-waiting);
+                            clicked => { root.wake-send(); }
+                        }
+                        Text {
+                            text: "发出唤醒包不表示目标已经开机。代发授权只在当前连接有效，保存目标不会保存授权。";
+                            font-size: 11px; wrap: word-wrap; color: WorkbenchStyle.muted;
+                        }
+                    }
+                }
             }
         }
     }

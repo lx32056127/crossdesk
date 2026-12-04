@@ -154,6 +154,7 @@ private:
   rich_clipboard::Bundle last_rich_;
   std::shared_ptr<const std::string> rich_encoded_;
   bool local_rich_ = false;
+  std::atomic<int64_t> progress_wake_ms_{0};
   std::atomic<uint64_t> clipboard_revision_{0};
   std::vector<std::string> last_files_;
   // No sample until the first eligible peer establishes a local baseline.

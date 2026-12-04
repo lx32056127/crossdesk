@@ -1905,6 +1905,62 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     LOG_INFO("Power permission changed: peer={}, allowed={}", link.peer, allowed);
     TickTcpForward();
   });
+  const auto refresh_wake = [this, main] {
+    std::vector<slint::SharedString> names;
+    for (const auto& target : config_center_->GetWakeTargets()) names.push_back(UiText(target.mac + " · " + target.broadcast));
+    main->set_wake_presets(std::make_shared<slint::VectorModel<slint::SharedString>>(names));
+    main->set_wake_preset(-1);
+  };
+  main->on_wake_refresh(refresh_wake);
+  main->on_wake_store([this, main, refresh_wake] {
+    const auto target = wake_on_lan::Normalize({std::string(main->get_wake_mac()), std::string(main->get_wake_broadcast())});
+    if (!target) { main->set_wake_error("请输入有效的单播 MAC 和 IPv4 广播地址"); return; }
+    auto targets = config_center_->GetWakeTargets();
+    if (std::find(targets.begin(), targets.end(), *target) == targets.end()) targets.push_back(*target);
+    if (config_center_->SetWakeTargets(targets) != 0) { main->set_wake_error("保存失败，最多可保存 32 个唤醒目标"); return; }
+    refresh_wake(); main->set_wake_error("目标已保存，未发送唤醒包");
+  });
+  main->on_wake_load([this, main](int index) {
+    const auto targets = config_center_->GetWakeTargets();
+    if (index < 0 || size_t(index) >= targets.size() || (main->get_wake_proxy() && main->get_wake_allowed())) return;
+    main->set_wake_mac(UiText(targets[index].mac)); main->set_wake_broadcast(UiText(targets[index].broadcast));
+    main->set_wake_error("");
+  });
+  main->on_wake_delete([this, main, refresh_wake](int index) {
+    auto targets = config_center_->GetWakeTargets();
+    if (index < 0 || size_t(index) >= targets.size()) return;
+    targets.erase(targets.begin() + index);
+    if (config_center_->SetWakeTargets(targets) != 0) { main->set_wake_error("删除保存目标失败"); return; }
+    refresh_wake(); main->set_wake_error("");
+  });
+  main->on_wake_grant([this, main](bool allowed) {
+    const int index = main->get_wake_selected();
+    if (index < 0 || size_t(index) >= ui_->tcp_peers.size()) return;
+    const auto link = ui_->tcp_peers[index];
+    if (!link.host || TcpLink(link.peer, true) != link) return;
+    if (allowed && !tool_access_deadlines_.CanGrant(link)) { main->set_wake_error("此会话的工具授权已暂停，请在敏感工具权限中解除暂停"); return; }
+    if (!wake_on_lan_.Grant(link, allowed, {std::string(main->get_wake_mac()), std::string(main->get_wake_broadcast())}))
+      main->set_wake_error("无法授权，请检查 MAC、广播地址及连接状态");
+    else main->set_wake_error("");
+    TickTcpForward();
+  });
+  main->on_wake_send([this, main] {
+    main->set_wake_error("");
+    if (main->get_wake_proxy()) {
+      const int index = main->get_wake_selected();
+      if (index < 0 || size_t(index) >= ui_->tcp_peers.size()) return;
+      const auto link = ui_->tcp_peers[index];
+      if (link.host || TcpLink(link.peer, false) != link ||
+          !wake_on_lan_.Request(link, [this](const auto& peer, auto bytes) { return SendTcpFrame(peer, bytes); }))
+        main->set_wake_error("未发送，请确认代理在线并已为此连接授权");
+      TickTcpForward(); return;
+    }
+    const auto target = wake_on_lan::Normalize({std::string(main->get_wake_mac()), std::string(main->get_wake_broadcast())});
+    if (!target) { main->set_wake_error("请输入有效的单播 MAC 和 IPv4 广播地址"); return; }
+    const auto error = ExecuteNativeWake(*target);
+    main->set_wake_error(error.empty() ? "唤醒包已发出，请等待目标上线" :
+        error == "broadcast_not_on_local_network" ? "广播地址不属于本机已连接的局域网，请检查网卡及子网" : "唤醒包发送失败，请检查网卡和系统网络权限");
+  });
   main->on_power_action([this, main](slint::SharedString action, slint::SharedString delay) {
     main->set_power_error("");
     const int index = main->get_power_selected();
@@ -6547,11 +6603,32 @@ void GuiApplication::TickTcpForward() {
       else power_status = "已允许当前会话控制电源";
     }
     window->set_power_status(UiText(power_status));
+    const int wake_selected = window->get_wake_selected();
+    const bool wake_valid = wake_selected >= 0 && size_t(wake_selected) < links.size();
+    const auto wake = wake_valid ? wake_on_lan_.Snapshot(links[wake_selected]) : DesktopWakeOnLan::Status{};
+    window->set_wake_hosting(wake_valid && links[wake_selected].host);
+    window->set_wake_supported(wake.known && wake.supported);
+    window->set_wake_allowed(wake.allowed);
+    window->set_wake_waiting(wake.waiting);
+    std::string wake_status = "请选择已连接的代理设备，或切换到本机发送";
+    if (wake_valid) {
+      if (!wake.known) wake_status = wake.error == "timeout" ? "对端未响应或不支持唤醒代发" : "正在查询唤醒能力…";
+      else if (!wake.supported) wake_status = "对端不支持唤醒代发";
+      else if (!wake.allowed) wake_status = links[wake_selected].host ? "请填写目标并为此会话授权" : "请在代理端指定唤醒目标并授权此连接";
+      else {
+        wake_status = "目标 " + wake.target.mac + " · " + wake.target.broadcast + "\n";
+        if (!wake.error.empty()) wake_status += wake.error == "broadcast_not_on_local_network" ? "广播地址不属于代理所在局域网" :
+            wake.error == "rate_limited" ? "请求过于频繁，请稍后重试" : "发送未完成，请检查代理网络或重新授权";
+        else if (wake.sent) wake_status += "唤醒包已发出，请等待目标上线";
+        else wake_status += "已允许当前会话唤醒此目标";
+      }
+    }
+    window->set_wake_status(UiText(wake_status));
   }
   std::vector<std::string> rows;
   std::vector<int> ids;
   for (const auto& rule : tcp_forward_.Rules()) {
-    std::string description = rule.link.host ? "共享 " + std::to_string(rule.service)
+    std::string description = rule.link.host ? "共享 " + rule.target + ":" + std::to_string(rule.service)
         : "127.0.0.1:" + std::to_string(rule.local) + " → " + std::to_string(rule.service);
     rows.push_back(description + " · " + rule.link.peer + " · " +
                    (rule.streams ? std::to_string(rule.streams) + " 个连接" : rule.status));

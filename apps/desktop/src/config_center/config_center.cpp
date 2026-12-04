@@ -283,6 +283,18 @@ int ConfigCenter::Load() {
   portable_service_prompt_suppressed_ =
       ini_->GetBoolValue(section_, "portable_service_prompt_suppressed",
                         portable_service_prompt_suppressed_);
+  {
+    std::lock_guard lock(wake_targets_mutex_);
+    wake_targets_.clear();
+    const auto targets = nlohmann::json::parse(ini_->GetValue(section_, "wake_targets", "[]"), nullptr, false);
+    if (targets.is_array()) for (const auto& value : targets) {
+      if (wake_targets_.size() >= 32) break;
+      if (!value.is_object() || !value.contains("mac") || !value["mac"].is_string() ||
+          !value.contains("broadcast") || !value["broadcast"].is_string()) continue;
+      const auto target = wake_on_lan::Normalize({value["mac"].get<std::string>(), value["broadcast"].get<std::string>()});
+      if (target && std::find(wake_targets_.begin(), wake_targets_.end(), *target) == wake_targets_.end()) wake_targets_.push_back(*target);
+    }
+  }
   last_presented_release_ = ini_->GetValue(
       section_, "last_presented_release",
       ini_->GetValue(section_, "sponsorship_prompt_dismissed_version", ""));
@@ -879,6 +891,22 @@ int ConfigCenter::RememberVideoBitrate(const std::string& device, int mode, int 
   return 0;
 }
 
+std::vector<wake_on_lan::Target> ConfigCenter::GetWakeTargets() const {
+  std::lock_guard lock(wake_targets_mutex_); return wake_targets_;
+}
+int ConfigCenter::SetWakeTargets(const std::vector<wake_on_lan::Target>& targets) {
+  if (targets.size() > 32) return -1;
+  auto value = nlohmann::json::array();
+  std::vector<wake_on_lan::Target> normalized;
+  for (const auto& target : targets) {
+    const auto valid = wake_on_lan::Normalize(target); if (!valid) return -1;
+    if (std::find(normalized.begin(), normalized.end(), *valid) != normalized.end()) continue;
+    normalized.push_back(*valid); value.push_back({{"mac", valid->mac}, {"broadcast", valid->broadcast}});
+  }
+  std::lock_guard lock(wake_targets_mutex_);
+  if (StoreValues({{"wake_targets", value.dump()}}) != 0) return -1;
+  wake_targets_ = std::move(normalized); return 0;
+}
 int ConfigCenter::SetPortableServicePromptSuppressed(bool suppressed) {
   portable_service_prompt_suppressed_ = suppressed;
   ini_->SetBoolValue(section_, "portable_service_prompt_suppressed",
