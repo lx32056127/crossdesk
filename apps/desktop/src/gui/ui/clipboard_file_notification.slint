@@ -1,5 +1,5 @@
 import { DialogSurface, FontAwesomeIcons, IconButton } from "common.slint";
-import { WorkbenchStyle } from "workbench_controls.slint";
+import { WorkbenchStyle, WorkbenchButton } from "workbench_controls.slint";
 import { UiSurface } from "ui_surface.slint";
 
 // One quiet, receiving-side card for the whole clipboard selection.
@@ -15,12 +15,14 @@ export component ClipboardFileNotification inherits Window {
     in property <string> detail;
     in property <string> summary;
     in property <string> action-label;
+    in property <string> cancel-label;
     in property <float> progress;
     in property <bool> active;
     in property <bool> completed;
     in property <bool> failed;
     in property <bool> unavailable;
     callback action-requested;
+    callback cancel-requested;
     private property <color> tone: root.failed ? #d92d20 : root.completed
         ? WorkbenchStyle.success : root.active ? WorkbenchStyle.accent : WorkbenchStyle.muted;
 
@@ -77,7 +79,7 @@ export component ClipboardFileNotification inherits Window {
             }
         }
         Text {
-            x: 16px; y: 80px; width: parent.width - (root.unavailable ? 32px : 82px);
+            x: 16px; y: 80px; width: parent.width - (root.unavailable ? 32px : root.active ? 144px : 82px);
             height: root.unavailable ? 28px : 16px;
             text: root.summary; color: WorkbenchStyle.muted;
             font-size: 11px; overflow: elide; vertical-alignment: center;
@@ -88,6 +90,11 @@ export component ClipboardFileNotification inherits Window {
             text: root.active || root.completed ? round(root.progress * 100) + "%" : "";
             color: root.tone; font-size: 11px; font-weight: 600;
             horizontal-alignment: right; vertical-alignment: center;
+        }
+        if root.active: WorkbenchButton {
+            x: parent.width - 126px; y: 76px; width: 56px; height: 24px;
+            text: root.cancel-label;
+            clicked => { root.cancel-requested(); }
         }
     }
 }

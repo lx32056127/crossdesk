@@ -117,6 +117,7 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_file_browser = false;
   info.supports_file_clipboard = false;
   info.file_clipboard_version = 0;
+  info.supports_clipboard_policy = false;
 }
 
 void CopyHostName(HostInfo& info, const std::string& host_name) {
@@ -393,7 +394,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_deskhub_bandwidth", action.i.supports_deskhub_bandwidth},
           {"supports_file_browser", action.i.supports_file_browser},
           {"supports_file_clipboard", action.i.supports_file_clipboard},
-          {"file_clipboard_version", action.i.file_clipboard_version}};
+          {"file_clipboard_version", action.i.file_clipboard_version},
+          {"supports_clipboard_policy", action.i.supports_clipboard_policy}};
       if (!action.display_resolutions.empty())
         object["host_info"]["display_resolutions"] =
             DisplayResolutionsJson(action.display_resolutions);
@@ -708,6 +710,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.i.supports_file_clipboard =
             host_info_object.value("supports_file_clipboard", false);
         output.i.file_clipboard_version = host_info_object.value("file_clipboard_version", 0);
+        output.i.supports_clipboard_policy = host_info_object.value("supports_clipboard_policy", false);
         const std::string host_name =
             host_info_object.at("host_name").get<std::string>();
         CopyHostName(output.i, host_name);

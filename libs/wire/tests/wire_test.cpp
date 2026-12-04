@@ -143,6 +143,9 @@ int main() {
   host.i.top = top;
   host.i.right = right;
   host.i.bottom = bottom;
+  host.i.supports_clipboard_policy = true;
+  host.i.supports_file_clipboard = true;
+  host.i.file_clipboard_version = 3;
   crossdesk::RemoteAction parsed_host{};
   ok &= Expect(parsed_host.from_json(host.to_json()) &&
                    parsed_host.i.display_num == 1 &&
@@ -154,12 +157,16 @@ int main() {
                    parsed_host.i.right[0] == 2560 &&
                    parsed_host.i.bottom[0] == 1600,
                "host information JSON round trip failed");
+  ok &= Expect(parsed_host.i.supports_clipboard_policy && parsed_host.i.supports_file_clipboard &&
+                   parsed_host.i.file_clipboard_version == 3,
+               "clipboard capabilities should survive host information round trip");
   crossdesk::FreeRemoteAction(parsed_host);
 
   auto advertised = crossdesk::MakeHostInformation("Host", {}, true,
                                                    "1.5.3-20260928");
   ok &= Expect(parsed_host.from_json(advertised.to_json()) &&
-                   std::string(parsed_host.i.app_version) == "1.5.3-20260928",
+                   std::string(parsed_host.i.app_version) == "1.5.3-20260928" &&
+                   !parsed_host.i.supports_clipboard_policy && parsed_host.i.file_clipboard_version == 0,
                "host factory should advertise the app version");
   crossdesk::FreeRemoteAction(parsed_host);
   crossdesk::FreeRemoteAction(advertised);

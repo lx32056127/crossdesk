@@ -268,6 +268,7 @@ void FileTransferManager::UpdateProgress(FileTransferState& state,
 }
 
 bool FileTransferManager::CancelSend(uint32_t file_id) {
+  if (owner_.clipboard_.CancelFileSend(file_id)) return true;
   using Status = FileTransferState::FileTransferStatus;
   const auto cancel = [file_id](FileTransferState& state) {
     std::lock_guard lock(state.file_transfer_list_mutex_);
@@ -458,6 +459,14 @@ void FileTransferManager::Poll() {
     info.rate_bps = static_cast<uint32_t>((std::min)(bytes * 8.0 / seconds,
         static_cast<double>((std::numeric_limits<uint32_t>::max)())));
     sample->second = {now, info.sent_bytes};
+  {
+    std::lock_guard lock(received_state_.file_transfer_list_mutex_);
+    sample_rates(received_state_, receive_rate_samples_);
+    sample_rates(received_state_, clipboard_receive_samples_);
+  }
+  {
+    std::lock_guard lock(global_state_.file_transfer_list_mutex_);
+    sample_rates(global_state_, clipboard_send_samples_);
   }
 }
 
@@ -504,7 +513,8 @@ bool FileTransferManager::OpenBrowser(const std::string& remote) {
 void FileTransferManager::CancelBrowserTransfer(const std::string& remote, uint32_t file_id) {
   for (const auto& info : BrowserTransfers(remote)) {
     if (info.file_id != file_id) continue;
-    if (info.receiving) browser_.CancelTransfer(remote, info.wire_file_id);
+    if (info.receiving && info.clipboard) owner_.clipboard_.CancelFileReceive(info.file_id);
+    else if (info.receiving) browser_.CancelTransfer(remote, info.wire_file_id);
     else CancelSend(file_id);
     return;
   }
@@ -578,7 +588,11 @@ FileTransferManager::BrowserTransfers(const std::string& remote) {
   const auto collect = [&](auto& state) {
     std::lock_guard lock(state.file_transfer_list_mutex_);
     for (const auto& info : state.file_transfer_list_)
-      if (info.remote_id == remote) result.push_back(info);
+      if (info.remote_id == remote) {
+        result.push_back(info);
+        if (info.receiving && !info.clipboard)
+          result.back().flow_supported = flow_supported;
+      }
   };
   collect(global_state_); collect(received_state_);
   if (auto props = owner_.FindRemoteSession(remote)) collect(props->file_transfer_);

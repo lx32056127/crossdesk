@@ -4,10 +4,12 @@
 #include <CoreServices/CoreServices.h>
 #include <copyfile.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <atomic>
+#include <cstring>
 #include <fstream>
 #include <thread>
 
@@ -55,6 +57,48 @@ struct NativeOffer {
 };
 std::unique_ptr<NativeOffer> current;
 
+bool CopyTree(int source, int destination, unsigned depth = 0) {
+  if (depth > 32) return false;
+  DIR* children = fdopendir(dup(source));
+  if (!children) return false;
+  bool success = true;
+  while (success) {
+    errno = 0;
+    const auto* entry = readdir(children);
+    if (!entry) { success = errno == 0; break; }
+    const std::string name(entry->d_name);
+    if (name == "." || name == "..") continue;
+    struct stat info{};
+    if (fstatat(source, name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0 ||
+        (!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode))) { success = false; break; }
+    const bool folder = S_ISDIR(info.st_mode);
+    if (folder && mkdirat(destination, name.c_str(), 0700) != 0) { success = false; break; }
+    const int input = openat(source, name.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | (folder ? O_DIRECTORY : 0));
+    const int output = openat(destination, name.c_str(), O_NOFOLLOW | O_CLOEXEC |
+        (folder ? O_RDONLY | O_DIRECTORY : O_WRONLY | O_CREAT | O_EXCL), 0600);
+    success = input >= 0 && output >= 0 && (folder ? CopyTree(input, output, depth + 1)
+        : fcopyfile(input, output, nullptr, COPYFILE_DATA) == 0);
+    if (input >= 0) close(input);
+    if (output >= 0) close(output);
+  }
+  closedir(children);
+  return success;
+}
+
+void RemoveStaging(int directory, const char* name) {
+  const int child = openat(directory, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (child >= 0) {
+    if (DIR* entries = fdopendir(dup(child))) {
+      while (const auto* entry = readdir(entries)) {
+        if (std::strcmp(entry->d_name, ".") && std::strcmp(entry->d_name, "..")) RemoveStaging(child, entry->d_name);
+      }
+      closedir(entries);
+    }
+    close(child);
+    unlinkat(directory, name, AT_REMOVEDIR);
+  } else unlinkat(directory, name, 0);
+}
+
 bool WriteFile(int directory, const std::string& source, const std::string& token, size_t index) {
   const auto path = PathFromUtf8(source);
   const auto native_name = path.filename().u8string();
@@ -62,13 +106,19 @@ bool WriteFile(int directory, const std::string& source, const std::string& toke
   const std::string staging = ".crossdesk-receiving-" + token + "-" + std::to_string(index);
   const int input = open(source.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
   if (input < 0) return false;
+  struct stat info{};
+  if (fstat(input, &info) != 0 || (!S_ISDIR(info.st_mode) && !S_ISREG(info.st_mode))) { close(input); return false; }
+  const bool folder = S_ISDIR(info.st_mode);
+  if (folder && mkdirat(directory, staging.c_str(), 0700) != 0) { close(input); return false; }
   const int output =
-      openat(directory, staging.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+      openat(directory, staging.c_str(), O_NOFOLLOW | O_CLOEXEC |
+          (folder ? O_RDONLY | O_DIRECTORY : O_WRONLY | O_CREAT | O_EXCL), 0600);
   if (output < 0) {
     close(input);
+    if (folder) RemoveStaging(directory, staging.c_str());
     return false;
   }
-  const bool copied = fcopyfile(input, output, nullptr, COPYFILE_DATA) == 0;
+  const bool copied = folder ? CopyTree(input, output) : fcopyfile(input, output, nullptr, COPYFILE_DATA) == 0;
   close(input);
   close(output);
   bool placed = false;
@@ -90,7 +140,7 @@ bool WriteFile(int directory, const std::string& source, const std::string& toke
       if (errno != EEXIST) break;
     }
   }
-  if (!placed) unlinkat(directory, staging.c_str(), 0);
+  if (!placed) RemoveStaging(directory, staging.c_str());
   return placed;
 }
 
@@ -130,6 +180,7 @@ void ObservePaste(const std::shared_ptr<PasteState>& state, const char* value) {
     const auto files = state->offer->Wait();
     if (files) {
       for (size_t i = 0; i < files->paths.size(); ++i) {
+        if (state->offer->entries()[i].name.find('/') != std::string::npos) continue;
         if (!WriteFile(directory, files->paths[i], task, i)) {
           state->offer->Fail();
           LOG_WARN("Could not finish Finder clipboard file paste");

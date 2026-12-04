@@ -2522,6 +2522,25 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 
 void GuiApplication::BindStreamCallbacks(StreamView& view) {
   auto& stream = view.window;
+  const auto clipboard_policy = clipboard_.LocalPolicy(view.session->remote_id_);
+  stream->set_clipboard_send_enabled(clipboard_policy.send);
+  stream->set_clipboard_receive_enabled(clipboard_policy.receive);
+  stream->on_change_clipboard_policy([this, &view](bool send, bool receive) {
+    const auto old = clipboard_.LocalPolicy(view.session->remote_id_);
+    if (!clipboard_.SetLocalPolicy(view.session->remote_id_, {send, receive})) {
+      view.window->set_clipboard_send_enabled(old.send);
+      view.window->set_clipboard_receive_enabled(old.receive);
+      view.window->set_clipboard_settings_error(UiText(localization::Literal(
+          "保存失败，请重试", localization_language_index_)));
+      return;
+    }
+    for (auto& [_, other] : ui_->streams) {
+      if (other.session->device_preference_key_ != view.session->device_preference_key_) continue;
+      other.window->set_clipboard_send_enabled(send);
+      other.window->set_clipboard_receive_enabled(receive);
+      other.window->set_clipboard_settings_error("");
+    }
+  });
 #if defined(__APPLE__)
   stream->on_fullscreen_video_inset([&view](float width, float height) {
     return StreamWindowVideoTransitionInset(view.window->window().appkit_view(), width, height);
@@ -5366,7 +5385,7 @@ void GuiApplication::SyncClipboardFileNotification() {
   using OfferError = Clipboard::FileOfferError;
   const bool unavailable = snapshot->offer_error != OfferError::NoError;
   const auto now = std::chrono::steady_clock::now();
-  if (!active && now - snapshot->updated > (failed ? 6s : 3s)) {
+  if (!active && now - snapshot->updated >= 5s) {
     clipboard_.DismissFileReceive(snapshot->id); hide(); return;
   }
   if (ui_->clipboard_notification_id != snapshot->id) {
@@ -5381,10 +5400,10 @@ void GuiApplication::SyncClipboardFileNotification() {
     const auto action = [this, id = snapshot->id] {
       const auto current = clipboard_.FileReceiveSnapshot();
       if (!current || current->id != id) return;
-      if (current->transfer.status == Status::Receiving) clipboard_.CancelFileReceive(id);
-      else clipboard_.DismissFileReceive(id);
+      clipboard_.DismissFileReceive(id);
     };
     component->on_action_requested(action);
+    component->on_cancel_requested([this, id = snapshot->id] { clipboard_.CancelFileReceive(id); });
     component->window().on_close_requested([action] {
       action(); return slint::CloseRequestResponse::KeepWindowShown;
     });
@@ -5422,8 +5441,8 @@ void GuiApplication::SyncClipboardFileNotification() {
       : progress.files ? static_cast<float>(progress.completed_files) / progress.files : 0.0f;
   component->set_progress(std::clamp(fraction, 0.0f, 1.0f));
   component->set_active(active); component->set_completed(completed); component->set_failed(failed);
-  component->set_action_label(active ? UiText(localization::cancel[localization_language_index_])
-                                     : text("关闭"));
+  component->set_action_label(text("关闭"));
+  component->set_cancel_label(UiText(localization::cancel[localization_language_index_]));
   SDL_Rect bounds{};
   if (!SDL_GetDisplayUsableBounds(ui_->clipboard_notification_display, &bounds)) {
     ui_->clipboard_notification_display = SDL_GetPrimaryDisplay();

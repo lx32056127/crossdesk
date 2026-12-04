@@ -32,6 +32,7 @@ final class NativeSession implements AutoCloseable {
         default void fileTransfer(String name,double progress,boolean sending,File received) { }
         default void controlFeedback(String message) { }
         default void privacyChanged() { }
+        default void filesChanged() { }
         default void displayResolutionFailed(long requestId) { }
         default void signaling(int state, String deviceId) { }
         default void signalingEnded(String reason) { ended(reason); }
@@ -74,8 +75,25 @@ final class NativeSession implements AutoCloseable {
     private volatile AudioPlayer audio;
     private final SessionDocuments documents;
     private boolean sendingFile;
+    private volatile boolean clipboardSendEnabled = true, clipboardReceiveEnabled = true;
+    private String clipboardPreferenceKey() { return "clipboard:" + scope + ":" + remote; }
+    boolean clipboardSendEnabled() { return clipboardSendEnabled; }
+    boolean clipboardReceiveEnabled() { return clipboardReceiveEnabled; }
+    boolean setClipboardPolicy(boolean send, boolean receive) {
+        var prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        if (!prefs.edit().putBoolean(clipboardPreferenceKey() + ":send", send)
+                .putBoolean(clipboardPreferenceKey() + ":receive", receive).commit()) return false;
+        clipboardSendEnabled = send; clipboardReceiveEnabled = receive;
+        execute(() -> { if (handle != 0) nClipboardPolicy(handle, send, receive); });
+        return true;
+    }
     private final Runnable fileTick=new Runnable(){public void run(){
-        execute(()->{boolean sending=connected&&handle!=0&&nPumpFiles(handle);if(!closed)main.postDelayed(this,sending?10:1000);});
+        execute(()->{
+            boolean sending=connected&&handle!=0&&nPumpFiles(handle);
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (handle != 0 && now >= nextFilesUi) { nextFilesUi = now + 100; refreshFiles(); }
+            if(!closed)main.postDelayed(this,sending?10:100);
+        });
     }};
     private final RemoteNetworkStatistics networkStatistics=new RemoteNetworkStatistics();
     private final Runnable statisticsTick=new Runnable(){public void run(){
@@ -97,6 +115,9 @@ final class NativeSession implements AutoCloseable {
         secrets = new SecretStore(this.context);
         resolutionStore = new RemoteResolutionStore(this.context);
         documents = new SessionDocuments(this.context);
+        var prefs = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE);
+        clipboardSendEnabled = prefs.getBoolean(clipboardPreferenceKey() + ":send", true);
+        clipboardReceiveEnabled = prefs.getBoolean(clipboardPreferenceKey() + ":receive", true);
     }
     void start() {
         if (started || closed) return;
@@ -111,6 +132,7 @@ final class NativeSession implements AutoCloseable {
                 if (!logs.isDirectory() && !logs.mkdirs()) throw new IllegalStateException("Log directory unavailable");
                 handle = nCreate(this, host, port, identity, logs.getAbsolutePath(), certificates, trustKey(context), controllerOnly);
                 if (handle == 0) { fail(L10n.tr("原生连接初始化失败")); return; }
+                nClipboardPolicy(handle, clipboardSendEnabled, clipboardReceiveEnabled);
                 nFileDirectory(handle,new File(documents.directory,"received").getAbsolutePath());
                 if (direct) join("");
                 if (surface != null && surface.isValid()) nSurface(handle, surface);
@@ -202,7 +224,7 @@ final class NativeSession implements AutoCloseable {
                     } else if (!identity.startsWith(value + "@")) identity = value;
                     publishSignaling(); return;
                 }
-                if (type == 6) { ui(() -> listener.clipboard(value)); return; }
+                if (type == 6) { ui(() -> { if (clipboardReceiveEnabled) listener.clipboard(value); }); return; }
                 JSONObject event = new JSONObject(value);
                 if (type == 1) {
                     int status = event.getInt("status");
@@ -460,7 +482,7 @@ final class NativeSession implements AutoCloseable {
     }
     void sendClipboard(byte[] bytes) {
         execute(() -> {
-            boolean sent = connected && nClipboard(handle, bytes);
+            boolean sent = connected && clipboardSendEnabled && nClipboard(handle, bytes);
             ui(() -> listener.controlFeedback(sent ? L10n.tr("已发送，请在远端粘贴") : L10n.tr("指令发送失败，请重试")));
         });
     }
@@ -529,6 +551,7 @@ final class NativeSession implements AutoCloseable {
     private static native boolean nAnnouncementRequest(long handle,byte[] data);
     private static native boolean nPresenceRequest(long handle,byte[] data);
     private static native boolean nClipboard(long handle, byte[] data);
+    private static native void nClipboardPolicy(long handle, boolean send, boolean receive);
     private static native boolean nSecureAttention(long handle);
     private static native boolean nPrivacy(long handle,int flag,boolean blockLocalInput);
     private static native void nFileDirectory(long handle,String directory);

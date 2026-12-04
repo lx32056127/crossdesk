@@ -1008,16 +1008,39 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         } catch (SecurityException denied) {
             input.setError(L10n.tr("无法访问剪贴板，请重试。"));
         }
+        LinearLayout clipboardPanel = column();
+        clipboardPanel.setPadding(dp(20), 0, dp(20), 0);
+        android.widget.CheckBox sendClipboard = new android.widget.CheckBox(this);
+        sendClipboard.setText(L10n.tr("剪贴板：本机 → 远端"));
+        sendClipboard.setChecked(target.clipboardSendEnabled());
+        android.widget.CheckBox receiveClipboard = new android.widget.CheckBox(this);
+        receiveClipboard.setText(L10n.tr("剪贴板：远端 → 本机"));
+        receiveClipboard.setChecked(target.clipboardReceiveEnabled());
+        clipboardPanel.addView(sendClipboard); clipboardPanel.addView(receiveClipboard); clipboardPanel.addView(input);
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(L10n.tr("剪贴板")).setView(input)
+                .setTitle(L10n.tr("剪贴板")).setView(clipboardPanel)
                 .setMessage(L10n.tr("发送后，在远程键盘中点击“粘贴”。接收的远端文本可手动复制到本机。"))
                 .setNegativeButton(L10n.tr("关闭"), null)
                 .setNeutralButton(L10n.tr("复制远端文本"), (d, w) -> {
-                    if (!remoteClipboard.isEmpty()) {
+                    if (target.clipboardReceiveEnabled() && !remoteClipboard.isEmpty()) {
                         clipboard.setPrimaryClip(ClipData.newPlainText("CrossDesk", remoteClipboard));
                     }
                 })
                 .setPositiveButton(L10n.tr("发送文本"), null).show();
+        Runnable applyClipboardPolicy = () -> {
+            if (!target.setClipboardPolicy(sendClipboard.isChecked(), receiveClipboard.isChecked())) {
+                sendClipboard.setChecked(target.clipboardSendEnabled());
+                receiveClipboard.setChecked(target.clipboardReceiveEnabled());
+                toast(L10n.tr("保存失败，请重试"));
+            }
+            if (!target.clipboardReceiveEnabled()) remoteClipboard = "";
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(target.clipboardSendEnabled());
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(target.clipboardReceiveEnabled());
+        };
+        sendClipboard.setOnCheckedChangeListener((button, checked) -> applyClipboardPolicy.run());
+        receiveClipboard.setOnCheckedChangeListener((button, checked) -> applyClipboardPolicy.run());
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(target.clipboardSendEnabled());
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(target.clipboardReceiveEnabled());
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String text = input.getText().toString();
             if (text.isEmpty()) {

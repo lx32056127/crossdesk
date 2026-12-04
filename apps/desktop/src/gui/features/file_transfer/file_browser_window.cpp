@@ -605,6 +605,8 @@ bool FileBrowserWindow::Tick() {
     row.active = task.status == Status::Queued || task.status == Status::Sending || task.status == Status::Receiving || task.status == Status::Cancelling;
     row.failed = task.status == Status::Failed;
     row.can_cancel = task.status == Status::Queued || task.status == Status::Sending || task.status == Status::Receiving;
+    row.can_control = !task.clipboard && task.flow_supported &&
+        (task.status == Status::Sending || task.status == Status::Receiving);
     row.progress = task.status == Status::Completed ? 1.f : task.file_size ? std::clamp(float(task.sent_bytes) / task.file_size, 0.f, 1.f) : 0.f;
     const auto detail = Tr("已传输 ", "Transferred ") + Size(task.sent_bytes) +
         (task.rate_bps ? "  ·  " + Size(task.rate_bps / 8) + "/s" : "");

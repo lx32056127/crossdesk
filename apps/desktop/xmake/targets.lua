@@ -464,6 +464,42 @@ function setup_targets()
                 "apps/desktop/src/screen_capturer/captured_nv12_frame.cpp")
             add_syslinks("d3d11", "dxgi", "d3dcompiler", "user32", "gdi32", "Setupapi", "shell32", "advapi32")
     end
+
+    target("clipboard_transfer_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++20")
+        add_deps("crossdesk_wire")
+        add_includedirs("apps/desktop/src/gui", "apps/desktop/src/tools",
+            "apps/desktop/src/common", "libs/controller/include")
+        add_files("apps/desktop/tests/clipboard_transfer_test.cpp",
+            "apps/desktop/src/gui/features/clipboard/clipboard_file_transfer.cpp",
+            "apps/desktop/src/tools/clipboard_file_promise.cpp")
+        if is_os("linux") then add_syslinks("pthread") end
+
+    if is_os("linux") then
+        target("linux_clipboard_tree_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_packages("libsdl3", "spdlog")
+            add_includedirs("apps/desktop/src", "apps/desktop/src/tools", "apps/desktop/src/log", "libs/wire/include")
+            add_files("apps/desktop/tests/linux_clipboard_tree_test.cpp",
+                "apps/desktop/src/platform/linux/clipboard_file_offer.cpp",
+                "apps/desktop/src/tools/clipboard_file_promise.cpp")
+            add_syslinks("pthread")
+    end
+
+        target("windows_clipboard_offer_test")
+            set_kind("binary")
+            set_default(false)
+            set_languages("c++20")
+            add_includedirs("apps/desktop/src", "apps/desktop/src/tools", "apps/desktop/src/common")
+            add_files("apps/desktop/tests/windows_clipboard_offer_test.cpp",
+                "apps/desktop/src/tools/clipboard_file_promise.cpp")
+            add_syslinks("ole32", "shell32", "uuid", "user32")
+    end
+
     target("crossdesk_ui")
         set_kind("static")
         set_languages("c++20")

@@ -231,6 +231,7 @@ typedef struct {
 - (void)switchToDisplay:(NSInteger)displayIndex;
 - (void)setAudioEnabled:(BOOL)enabled;
 - (void)sendClipboardText:(NSString *)text;
+- (void)setClipboardSendEnabled:(BOOL)send receiveEnabled:(BOOL)receive;
 - (void)sendFileAtURL:(NSURL *)fileURL;
 - (void)sendSecureAttentionSequence;
 - (void)sendPrivacyCommand:(BOOL)enable

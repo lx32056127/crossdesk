@@ -20,6 +20,7 @@
 #include <app_version.h>
 #include <file_transfer_format.h>
 #include <remote_action.h>
+#include <clipboard_policy.h>
 #include <stream_names.h>
 #include "minirtc.h"
 #include "../../../../libs/controller/include/mobile_game_input.h"
@@ -38,7 +39,6 @@ using crossdesk::KeyFlag;
 using crossdesk::MouseFlag;
 using crossdesk::RemoteAction;
 using crossdesk::ServiceCommandFlag;
-using crossdesk::kFileAckMagic;
 using crossdesk::kAudioStream;
 using crossdesk::kClipboardStream;
 using crossdesk::kControlStream;
@@ -49,19 +49,6 @@ using crossdesk::kFileStream;
 using crossdesk::kKeyboardStream;
 using crossdesk::kMaxClipboardBytes;
 using crossdesk::kMouseStream;
-
-struct IncomingFile {
-  std::string name;
-  std::string path;
-  uint64_t total_size = 0;
-  uint64_t received = 0;
-  FILE *handle = nullptr;
-};
-
-struct OutgoingFile {
-  std::string name;
-  uint64_t total_size = 0;
-};
 
 enum class PeerRole { Identity, Controller };
 
@@ -78,6 +65,7 @@ struct PresenceRequest {
 };
 
 struct RTCState {
+  crossdesk::ClipboardPolicyState clipboard_policy;
   crossdesk::mobile_controller::GameInput game;
   crossdesk::mobile_controller::GamePointer game_pointer;
   void GameEvent(crossdesk::mobile_controller::GameControl control, float x = 0,
@@ -1166,11 +1154,20 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   [self sendMessage:action.to_json() reliable:YES stream:kControlStream];
 }
 
+- (void)setClipboardSendEnabled:(BOOL)send receiveEnabled:(BOOL)receive {
+  _state->clipboard_policy.SetLocal({bool(send), bool(receive)});
+  if (_state->clipboard_policy.supported())
+    [self sendMessage:_state->clipboard_policy.Message() reliable:YES stream:crossdesk::kClipboardPolicyStream];
+}
+
 - (void)sendClipboardText:(NSString *)text {
+  if (!_state->clipboard_policy.Effective().send) return;
   NSData *utf8 = [text dataUsingEncoding:NSUTF8StringEncoding];
   if (!utf8.length || utf8.length > kMaxClipboardBytes) return;
   const std::string bytes(static_cast<const char *>(utf8.bytes), utf8.length);
   [self sendMessage:bytes reliable:YES stream:kClipboardStream];
+}
+
 }
 
 - (void)sendFileAtURL:(NSURL *)fileURL {
@@ -1328,6 +1325,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   dispatch_async(_rtcQueue, ^{
     if (![self isControllerGenerationActive:generation] ||
         !self->_state->controller_peer) return;
+    if (owned_stream == kClipboardStream && !self->_state->clipboard_policy.Effective().send) return;
     if (reliable) {
       MiniRtcSendReliableDataFrame(self->_state->controller_peer,
                             owned_message.data(), owned_message.size(),
@@ -1371,6 +1369,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
 }
 
 - (void)createControllerPeer {
+  _state->clipboard_policy.ResetRemote();
   const bool direct = _state->pending_remote_id.find(':') != std::string::npos;
   if (_state->controller_peer || _state->pending_remote_id.empty() ||
       (!direct && _state->identity_base.empty())) {
@@ -1402,6 +1401,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   MiniRtcAddDataStream(_state->controller_peer, kFileStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kFileFeedbackStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kClipboardStream, true);
+  MiniRtcAddDataStream(_state->controller_peer, crossdesk::kClipboardPolicyStream, true);
 
   if (direct) {
     __weak CrossDeskRTCBridge *owner = self;
@@ -1719,6 +1719,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       action.i.platform = crossdesk::HostPlatform::IOS;
       action.i.supports_privacy_screen = true;
       action.i.supports_video_codec_status = true;
+      action.i.supports_clipboard_policy = true;
       CopyCString(action.i.host_name, sizeof(action.i.host_name),
                   controller_name);
       action.i.host_name_size = std::strlen(action.i.host_name);
@@ -2077,6 +2078,9 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
       return;
     }
     if (action.type != ControlType::host_infomation) return;
+    _state->clipboard_policy.SetSupported(action.i.supports_clipboard_policy);
+    if (action.i.supports_clipboard_policy)
+      [self sendMessage:_state->clipboard_policy.Message() reliable:YES stream:crossdesk::kClipboardPolicyStream];
     const BOOL supports_video_settings = action.i.supports_video_settings;
     const BOOL supports_high_frame_rate = action.i.supports_high_frame_rate;
     const BOOL supports_text_input = action.i.supports_text_input;
@@ -2173,7 +2177,12 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     return;
   }
 
+  if (source == crossdesk::kClipboardPolicyStream) {
+    _state->clipboard_policy.Receive(data, size);
+    return;
+  }
   if (source == kClipboardStream) {
+    if (!_state->clipboard_policy.Effective().receive) return;
     if (size > kMaxClipboardBytes || std::memchr(data, '\0', size)) return;
     NSString *text = [[NSString alloc] initWithBytes:data
                                               length:size
@@ -2181,6 +2190,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     if (!text) return;
     DispatchMain(^{
       if (![self isControllerGenerationActive:generation]) return;
+      if (!self->_state->clipboard_policy.Effective().receive) return;
       id<CrossDeskRTCBridgeDelegate> delegate = self.delegate;
       if ([delegate respondsToSelector:
               @selector(rtcBridge:didReceiveClipboardText:)]) {

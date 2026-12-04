@@ -177,6 +177,7 @@ struct HostInfo {
   bool supports_file_browser;
   bool supports_file_clipboard;
   int file_clipboard_version;
+  bool supports_clipboard_policy;
 };
 
 struct ServiceStatus {

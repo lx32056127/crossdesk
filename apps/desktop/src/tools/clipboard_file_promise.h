@@ -26,6 +26,7 @@ class ClipboardFilePromise {
     uint32_t id;
     std::string name;
     uint64_t size;
+    bool directory = false;
   };
   struct Files {
     std::filesystem::path directory;

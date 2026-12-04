@@ -13,6 +13,10 @@ struct ClipboardController::FileSession {
   std::weak_ptr<PeerEventHandler> events;
   std::weak_ptr<gui_detail::RemoteSession> viewer;
   bool controlling = false;
+  bool sending_enabled = true;
+  uint64_t offered_revision = 0;
+  bool offered_tree = false;
+  bool offered_paged = false;
   std::unique_ptr<ClipboardFileTransfer> transfer;
 };
 
@@ -56,6 +60,9 @@ void ClipboardController::SetFileSupport(const std::string& remote, PeerEventHan
           [this, remote, weak](const std::string& packet) {
             const auto session = weak.lock();
             if (!FileSessionActive(remote, session)) return false;
+            const auto type = static_cast<uint8_t>(packet[0]);
+            if ((type == 8 || type == 10 || type == 11 || type == 12 || type == 3) && !CanSend(remote, false)) return false;
+            if ((type == 2 || type == 13) && !CanReceive(remote, false)) return false;
             const auto events = session->events.lock();
             if (!events) return false;
             auto callback = events->EnterCallback();
@@ -71,19 +78,17 @@ void ClipboardController::SetFileSupport(const std::string& remote, PeerEventHan
           }, [this, remote, weak]() -> std::optional<uint64_t> {
             const auto session = weak.lock();
             if (!FileSessionActive(remote, session)) return {};
-            if (session->controlling) {
-              const auto viewer = session->viewer.lock();
-              if (!viewer || !viewer->clipboard_allowed_.load()) return {};
-            }
+            if (!CanReceive(remote)) return {};
             std::lock_guard lock(pending_mutex_);
             return clipboard_revision_.load();
           }, [this, remote, weak](std::shared_ptr<ClipboardFilePromise> offer,
                                   uint64_t revision, uint32_t token) {
             if (!FileSessionActive(remote, weak.lock())) { offer->Cancel(); return; }
             const std::weak_ptr<ClipboardFilePromise> pending_offer = offer;
-            offer->SetRequest([weak, pending_offer, token] {
+            offer->SetRequest([this, remote, weak, pending_offer, token] {
               const auto session = weak.lock();
-              if (session && session->transfer->Current(token)) session->transfer->Paste(token);
+              if (session && FileSessionActive(remote, session) && CanReceive(remote, false) &&
+                  session->transfer->Current(token)) session->transfer->Paste(token);
               else if (const auto offer = pending_offer.lock()) offer->Cancel();
             });
             std::optional<PendingFiles> previous;
@@ -101,7 +106,12 @@ void ClipboardController::SetFileSupport(const std::string& remote, PeerEventHan
             if (token != progress.token) {
               token = progress.token; id = ++next_file_progress_id_;
             }
+            owner_.transfers_.ClipboardProgress(remote, static_cast<uint32_t>(id), progress.name,
+                progress.total, progress.received, true, state);
+            WakeProgress(!active);
             std::lock_guard lock(file_progress_mutex_);
+            if (active) file_receivers_[id] = {weak, token};
+            else file_receivers_.erase(id);
             if (id <= dismissed_file_progress_id_ || (file_progress_ && file_progress_->id > id)) return;
             const auto now = std::chrono::steady_clock::now();
             if (!file_progress_ || file_progress_->id != id)
@@ -167,7 +177,7 @@ void ClipboardController::SendLocalFiles(bool changed) {
 
 void ClipboardController::ApplyPendingFiles() {
 #ifndef __OHOS__
-  if (file_offer_ && (!file_offer_->offer->valid() ||
+  if (file_offer_ && (!file_offer_->offer->valid() || !CanReceive(file_offer_->remote, false) ||
       !FileSessionActive(file_offer_->remote, file_offer_->session.lock()))) ClearFileOffer();
   std::optional<PendingFiles> pending;
   { std::lock_guard lock(pending_mutex_); pending.swap(pending_files_); }
@@ -210,7 +220,8 @@ void ClipboardController::ApplyPendingFiles() {
   }
   ++clipboard_revision_;
   last_files_.clear();
-  last_text_.clear(); local_files_ = false;
+  last_text_.clear(); local_files_ = local_text_ = false;
+  ResetLocalRich();
   deferred_file_session_.reset(); deferred_local_session_.reset();
   file_offer_ = std::move(pending);
 #endif
@@ -241,12 +252,25 @@ void ClipboardController::StopFiles() {
   { std::lock_guard lock(file_sessions_mutex_); sessions.swap(file_sessions_); }
   for (const auto& [_, session] : sessions) session->transfer->Stop();
   { std::lock_guard lock(pending_mutex_); pending_files_.reset(); }
-  { std::lock_guard lock(file_progress_mutex_); file_progress_.reset(); file_progress_session_.reset(); }
+  { std::lock_guard lock(file_progress_mutex_); file_progress_.reset(); file_progress_session_.reset(); file_senders_.clear(); file_receivers_.clear(); }
 }
 
 std::optional<ClipboardController::FileReceiveProgress> ClipboardController::FileReceiveSnapshot() {
   std::lock_guard lock(file_progress_mutex_);
   return file_progress_;
+}
+
+bool ClipboardController::CancelFileSend(uint32_t id) {
+  std::shared_ptr<FileSession> session;
+  {
+    std::lock_guard lock(file_progress_mutex_);
+    const auto found = file_senders_.find(id);
+    if (found == file_senders_.end()) return false;
+    session = found->second.lock();
+  }
+  if (!session) return false;
+  session->transfer->CancelSend(id);
+  return true;
 }
 
 void ClipboardController::CancelFileReceive(uint64_t id) {
@@ -258,9 +282,26 @@ void ClipboardController::CancelFileReceive(uint64_t id) {
         file_progress_->transfer.status != file_transfer::ReceiveStatus::Receiving) return;
     session = file_progress_session_.lock(); token = file_progress_->transfer.token;
   }
-  if (file_offer_ && file_offer_->token == token && file_offer_->session.lock() == session)
-    file_offer_->offer->Cancel();
   if (session) session->transfer->CancelReceive(token);
+}
+
+void ClipboardController::EnforceFilePolicy() {
+  std::vector<std::pair<std::string, std::shared_ptr<FileSession>>> sessions;
+  {
+    std::lock_guard lock(file_sessions_mutex_);
+    for (const auto& entry : file_sessions_) sessions.push_back(entry);
+  }
+  for (const auto& [remote, session] : sessions) {
+    const bool enabled = CanSend(remote, false);
+    if (session->sending_enabled != enabled) {
+      session->sending_enabled = enabled;
+      session->transfer->Copy({});
+      session->offered_revision = 0;
+    }
+    if (!CanReceive(remote, false)) {
+      if (const auto token = session->transfer->CurrentReceiveToken()) session->transfer->CancelReceive(token);
+    }
+  }
 }
 
 void ClipboardController::DismissFileReceive(uint64_t id) {

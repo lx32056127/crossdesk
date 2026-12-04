@@ -264,6 +264,15 @@ int ConfigCenter::Load() {
       ini_->GetValue(section_, "device_stream_window_sizes", "{}"), nullptr, false);
   ini_->stream_window_sizes = sizes.is_object() ? std::move(sizes) : nlohmann::json::object();
   {
+    std::lock_guard lock(clipboard_policy_mutex_);
+    clipboard_policies_.clear();
+    const auto policies = nlohmann::json::parse(
+        ini_->GetValue(section_, "device_clipboard_policy", "{}"), nullptr, false);
+    if (policies.is_object()) for (const auto& [device, value] : policies.items())
+      if (const auto policy = ReadClipboardPolicy(value); !device.empty() && policy)
+        clipboard_policies_.emplace(device, *policy);
+  }
+  {
     std::lock_guard lock(video_profiles_mutex_);
     video_profiles_.clear();
     const auto profiles = nlohmann::json::parse(
@@ -819,6 +828,24 @@ int ConfigCenter::SetStreamWindowSize(const std::string& device, StreamWindowSiz
   sizes[device] = {size.width, size.height};
   if (StoreValues({{"device_stream_window_sizes", sizes.dump()}}) != 0) return -1;
   ini_->stream_window_sizes = std::move(sizes);
+  return 0;
+}
+
+ClipboardPolicy ConfigCenter::GetClipboardPolicy(const std::string& device) const {
+  std::lock_guard lock(clipboard_policy_mutex_);
+  const auto found = clipboard_policies_.find(device);
+  return found == clipboard_policies_.end() ? ClipboardPolicy{} : found->second;
+}
+
+int ConfigCenter::SetClipboardPolicy(const std::string& device, ClipboardPolicy policy) {
+  if (device.empty()) return -1;
+  std::lock_guard lock(clipboard_policy_mutex_);
+  auto policies = clipboard_policies_;
+  policies[device] = policy;
+  auto value = nlohmann::json::object();
+  for (const auto& [id, entry] : policies) value[id] = ClipboardPolicyJson(entry);
+  if (StoreValues({{"device_clipboard_policy", value.dump()}}) != 0) return -1;
+  clipboard_policies_ = std::move(policies);
   return 0;
 }
 

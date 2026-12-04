@@ -39,7 +39,8 @@ class FileMount : public clipboard_detail::FileSystem {
       return false;
     }
     for (size_t i = 0; i < offer_->entries().size(); ++i)
-      paths_.push_back(directory_ + "/" + std::to_string(i) + "/" + offer_->entries()[i].name);
+      if (offer_->entries()[i].name.find('/') == std::string::npos)
+        paths_.push_back(directory_ + "/" + offer_->entries()[i].name);
     return true;
   }
   const auto& paths() const { return paths_; }
@@ -48,15 +49,18 @@ class FileMount : public clipboard_detail::FileSystem {
   int ReadDirectory(const char* path, const std::function<int(const char*)>& fill) const override {
     if (!offer_->valid()) return -ENOENT;
     if (fill(".") || fill("..")) return 0;
-    if (std::strcmp(path, "/") == 0) {
-      for (size_t i = 0; i < offer_->entries().size(); ++i)
-        if (fill(std::to_string(i).c_str())) break;
-      return 0;
+    std::string prefix;
+    if (std::strcmp(path, "/") != 0) {
+      bool directory = false;
+      const int index = Index(path, directory);
+      if (index < 0 || !directory) return -ENOENT;
+      prefix = offer_->entries()[index].name + "/";
     }
-    bool directory = false;
-    const int index = Index(path, directory);
-    if (index < 0 || !directory) return -ENOENT;
-    fill(offer_->entries()[index].name.c_str());
+    for (const auto& entry : offer_->entries()) {
+      if (entry.name.compare(0, prefix.size(), prefix) != 0) continue;
+      const auto child = entry.name.substr(prefix.size());
+      if (!child.empty() && child.find('/') == std::string::npos && fill(child.c_str())) break;
+    }
     return 0;
   }
   int Open(const char* path, int flags, uint64_t& handle) override {
@@ -102,17 +106,14 @@ class FileMount : public clipboard_detail::FileSystem {
   };
   int Index(const char* path, bool& directory) const {
     if (!offer_->valid() || !path || *path != '/') return -1;
-    std::string_view value(path + 1);
-    const auto slash = value.find('/');
-    const auto number = value.substr(0, slash);
-    size_t index = 0;
-    const auto parsed = std::from_chars(number.data(), number.data() + number.size(), index);
-    if (parsed.ec != std::errc{} || parsed.ptr != number.data() + number.size() ||
-        index >= offer_->entries().size())
-      return -1;
-    directory = slash == std::string_view::npos;
-    if (!directory && value.substr(slash + 1) != offer_->entries()[index].name) return -1;
-    return static_cast<int>(index);
+    const std::string_view value(path + 1);
+    for (size_t i = 0; i < offer_->entries().size(); ++i) {
+      if (value == offer_->entries()[i].name) {
+        directory = offer_->entries()[i].directory;
+        return static_cast<int>(i);
+      }
+    }
+    return -1;
   }
   int Stat(const char* path, struct stat* out) const override {
     if (!offer_->valid()) return -ENOENT;

@@ -30,6 +30,8 @@ export global StreamStrings {
     in-out property <string> remote-update: "Update the remote device to the latest version for improved features and performance.";
     in-out property <string> remote-update-dismiss: "Got it";
     in-out property <string> settings: "Settings";
+    in-out property <string> clipboard-send: "Clipboard: local to remote";
+    in-out property <string> clipboard-receive: "Clipboard: remote to local";
     in-out property <string> mouse-sensitivity: "Pointer sensitivity";
     in-out property <string> wheel-sensitivity: "Scroll sensitivity";
     in-out property <string> remote-resolution: "Resolution";
@@ -463,6 +465,10 @@ export component StreamWindow inherits Window {
     in-out property <string> video-bitrate-input: "0";
     changed video-bitrate-mbps => { root.video-bitrate-input = "\{root.video-bitrate-mbps}"; }
     callback change-video-bitrate(string);
+    in-out property <bool> clipboard-send-enabled: true;
+    in-out property <bool> clipboard-receive-enabled: true;
+    in property <string> clipboard-settings-error;
+    callback change-clipboard-policy(bool, bool);
     in-out property <float> mouse-sensitivity-percent: 100;
     in-out property <float> wheel-sensitivity-percent: 100;
     in property <string> sensitivity-error;
@@ -1985,6 +1991,19 @@ export component StreamWindow inherits Window {
                         }
                         if root.sensitivity-error != "": Text {
                             text: root.sensitivity-error; color: #59636d; font-size: 11px; wrap: word-wrap;
+                        }
+                        CheckBox {
+                            text: StreamStrings.clipboard-send;
+                            checked <=> root.clipboard-send-enabled;
+                            toggled => { root.change-clipboard-policy(self.checked, root.clipboard-receive-enabled); }
+                        }
+                        CheckBox {
+                            text: StreamStrings.clipboard-receive;
+                            checked <=> root.clipboard-receive-enabled;
+                            toggled => { root.change-clipboard-policy(root.clipboard-send-enabled, self.checked); }
+                        }
+                        if root.clipboard-settings-error != "": Text {
+                            text: root.clipboard-settings-error; color: #b42318; font-size: 11px; wrap: word-wrap;
                         }
                     }
                 }

@@ -30,12 +30,13 @@ class Clipboard {
 
   static bool HasText();
 
+
   // Main/UI thread only. File paths are UTF-8; a nonempty list takes precedence
   // over a file manager's accompanying text representation. No move/delete.
   static std::optional<std::vector<std::string>> GetFiles();
   static bool SetFiles(const std::vector<std::string>& paths);
   static uint64_t ChangeCount();
-  // Windows prefetches a local file drop. Other backends render files on demand.
+  // Publish metadata only. Native paste consumers request file contents on demand.
   // Keep enumerators distinct from X11 macros, including None and Success.
   enum class FileOfferError { NoError, UnavailableRuntime, MountFailed, PublishFailed };
   static bool SetFileOffer(std::shared_ptr<ClipboardFilePromise> offer,

@@ -6,6 +6,7 @@
 #include <libyuv.h>
 #include <minirtc.h>
 #include <remote_action.h>
+#include <clipboard_policy.h>
 #include <app_version.h>
 #include <stream_names.h>
 #include <display_stream_id.h>
@@ -57,6 +58,7 @@ using android_controller::VideoPicture;
 void RenderVideo(Session* s, VideoPicture picture);
 struct CallbackContext { Session* owner; bool controller; DeviceLogin login; };
 struct Session {
+  ClipboardPolicyState clipboard_policy;
   android_host::ScreenHost screen_host;
   jobject owner = nullptr;
   jmethodID event_method, audio_method, frame_method;
@@ -294,15 +296,22 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
     }
     RemoteAction action{};
     if (action.from_json(std::string(data, size))) {
+      if (action.type == host_infomation) {
+        ctx->owner->clipboard_policy.SetSupported(action.i.supports_clipboard_policy);
+        if (action.i.supports_clipboard_policy)
+          ctx->owner->Send(kClipboardPolicyStream, ctx->owner->clipboard_policy.Message());
+      }
       const auto message = action.to_json();
       ctx->owner->Event(4, message.data(), message.size());
       FreeRemoteAction(action);
     }
   }
-  if (name == kClipboardStream) ctx->owner->Event(6, data, size);
+  if (name == kClipboardPolicyStream) { ctx->owner->clipboard_policy.Receive(data, size); return; }
+  if (name == kClipboardStream && ctx->owner->clipboard_policy.Effective().receive)
+    ctx->owner->Event(6, data, size);
 }
 void Audio(const char* data, size_t size, const char*, size_t,
-           const char*, size_t, void* user) {
+           const char* stream, size_t stream_size, void* user) {
   auto* ctx = static_cast<CallbackContext*>(user);
   auto* s = ctx->owner;
   if (!ctx->controller || s->stopping || !data || !size || size > 23040) return;
@@ -511,7 +520,7 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
   MiniRtcAddAudioStream(s->controller, kAudioStream);
   MiniRtcAddDataStream(s->controller, kDataStream, false);
   for (const char* name : {kMouseStream, kKeyboardStream, kControlStream,
-                          kClipboardStream, kFileStream, kFileFeedbackStream}) MiniRtcAddDataStream(s->controller, name, true);
+                          kClipboardStream, kClipboardPolicyStream, kFileStream, kFileFeedbackStream, kTerminalStream}) MiniRtcAddDataStream(s->controller, name, true);
   if (s->remote.find(':') != std::string::npos) {
     return s->direct.Start(s->controller, s->remote, String(env, password),
         String(env, expectedKey), saved, [s](MiniRtcConnectionStatus status, const std::string& detail) {
@@ -524,8 +533,10 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong handle, jbyteArray preferences) {
   auto* s = From(handle); if (!s || !s->controller) return;
+  s->controller_ready = true;
   auto action = MakeHostInformation("CrossDesk Android", {}, true, "1.6.0", HostPlatform::Android);
   action.i.supports_video_codec_status = true;
+  action.i.supports_clipboard_policy = true;
   if (preferences && env->GetArrayLength(preferences) <= 65536) {
     std::string bytes(env->GetArrayLength(preferences), '\0');
     env->GetByteArrayRegion(preferences, 0, bytes.size(), reinterpret_cast<jbyte*>(bytes.data()));
@@ -534,6 +545,7 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong 
   }
   s->Send(kControlStream, mobile_controller::DeviceTrustIdentity::Advertise(action.to_json()));
   FreeRemoteAction(action);
+}
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nTouch)(
     JNIEnv* env, jclass, jlong handle, jint display, jfloatArray values) {
@@ -779,10 +791,18 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPresenceRequest)(
       !message.contains("subscribe") || message["subscribe"] != true) return false;
   return MiniRtcSendSignalMessage(s->identity, bytes.data(), bytes.size()) == 0;
 }
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nClipboardPolicy)(
+    JNIEnv*, jclass, jlong handle, jboolean send, jboolean receive) {
+  auto* s = From(handle);
+  if (!s || s->stopping) return;
+  s->clipboard_policy.SetLocal({bool(send), bool(receive)});
+  if (s->clipboard_policy.supported()) s->Send(kClipboardPolicyStream, s->clipboard_policy.Message());
+}
+
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nClipboard)(
     JNIEnv* env, jclass, jlong handle, jbyteArray data) {
   auto* s = From(handle);
-  if (!s || !s->controller || s->stopping || !data) return false;
+  if (!s || !s->controller || s->stopping || !data || !s->clipboard_policy.Effective().send) return false;
   const auto size = env->GetArrayLength(data);
   if (!size || size > static_cast<int>(kMaxClipboardBytes)) return false;
   std::string bytes(size, '\0');

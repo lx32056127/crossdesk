@@ -4,6 +4,7 @@
 #include <random>
 
 #include "filesystem_utf8.h"
+#include "clipboard_file_manifest.h"
 
 namespace crossdesk {
 namespace {
@@ -54,7 +55,7 @@ void ClipboardFileTransfer::Stop() {
   if (worker_.joinable()) worker_.join();
 }
 
-void ClipboardFileTransfer::Copy(std::vector<std::string> paths) {
+void ClipboardFileTransfer::Copy(std::vector<std::string> paths, bool tree, bool paged) {
   std::lock_guard lock(mutex_);
   if (stopping_) return;
   copy_ = std::move(paths);
@@ -87,6 +88,12 @@ void ClipboardFileTransfer::CancelReceive(uint32_t token) {
   wake_.notify_all();
 }
 
+void ClipboardFileTransfer::CancelSend(uint32_t id) {
+  std::lock_guard lock(mutex_);
+  if (stopping_ || !id || send_cancellations_.size() >= 128) return;
+  send_cancellations_.push_back(id);
+  wake_.notify_all();
+}
 bool ClipboardFileTransfer::SendPacket(uint8_t type, uint32_t token, const char* data, size_t size) {
   std::string packet(kHeader, '\0');
   packet[0] = static_cast<char>(type);
@@ -121,13 +128,35 @@ void ClipboardFileTransfer::FinishReceive(file_transfer::ReceiveStatus status) {
   receiving_.reset();
 }
 
-void ClipboardFileTransfer::StartCopy(const std::vector<std::string>& paths) {
+void ClipboardFileTransfer::StartCopy(const std::vector<std::string>& paths, bool tree, bool paged) {
   if (offered_send_token_) SendPacket(kCancel, offered_send_token_);
   offered_send_token_ = 0;
   ResetOutgoing();
-  if (paths.empty() || paths.size() > kMaxFiles) return;
+  const size_t max_entries = tree ? (paged ? clipboard_manifest::kMaxPagedEntries : clipboard_manifest::kMaxEntries) : kMaxFiles;
+  const size_t max_bytes = paged ? clipboard_manifest::kMaxPagedBytes : kMaxOffer;
+  if (paths.empty() || paths.size() > (paged ? max_entries : kMaxFiles)) return;
   Json list = Json::array();
   std::vector<Item> items;
+  std::vector<ClipboardFilePromise::Entry> entries;
+  const auto add = [&](const std::filesystem::path& path, const std::string& name) {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (ec || std::filesystem::is_symlink(status)) return false;
+    const bool directory = std::filesystem::is_directory(status);
+    if ((!directory && !std::filesystem::is_regular_file(status)) || (directory && !tree)) return false;
+    const auto size = directory ? uint64_t{0} : std::filesystem::file_size(path, ec);
+    if (ec || size > INT64_MAX || !clipboard_manifest::ValidName(name, tree) ||
+        entries.size() >= max_entries) return false;
+    const auto id = file_transfer::Session::NextFileId();
+    Json entry{{"id", id}, {"name", name}, {"size", size}};
+    if (tree) entry["directory"] = directory;
+    metadata_bytes += entry.dump().size() + 1;
+    if (metadata_bytes > max_bytes) return false;
+    list.push_back(std::move(entry));
+    entries.push_back({id, name, size, directory});
+    if (!directory) items.push_back({id, Utf8(path), Utf8(path.filename()), size});
+    return true;
+  };
   for (const auto& value : paths) {
     const auto path = PathFromUtf8(value);
     std::error_code ec;
@@ -139,8 +168,9 @@ void ClipboardFileTransfer::StartCopy(const std::vector<std::string>& paths) {
     list.push_back({{"id", id}, {"name", name}, {"size", size}});
     items.push_back({id, value, name, size});
   }
-  const auto offer = list.dump();
-  if (offer.size() > kMaxOffer) return;
+  if (!clipboard_manifest::Validate(entries, tree, paged)) return;
+  auto offer = list.dump();
+  if (offer.size() > max_bytes) return;
   send_token_ = file_transfer::Session::NextFileId();
   offered_send_token_ = send_token_;
   items_ = std::move(items);
@@ -149,6 +179,18 @@ void ClipboardFileTransfer::StartCopy(const std::vector<std::string>& paths) {
   send_activity_ = Clock::now();
   if (!SendPacket(kOffer, send_token_, offer.data(), offer.size()))
     ResetOutgoing(file_transfer::Status::Failed);
+void ClipboardFileTransfer::PumpManifest() {
+  if (!sending_manifest_ || !sending_manifest_->accepted) return;
+  auto& manifest = *sending_manifest_;
+  while (manifest.sent < manifest.bytes.size() && manifest.sent - manifest.acknowledged < clipboard_manifest::kPageWindow) {
+    const auto length = std::min(clipboard_manifest::kPageBytes, manifest.bytes.size() - manifest.sent);
+    auto payload = Write32(static_cast<uint32_t>(manifest.sent));
+    payload.append(manifest.bytes, manifest.sent, length);
+    if (!SendPacket(kManifestPage, send_token_, payload.data(), payload.size())) {
+      SendPacket(kFailed, send_token_); ResetOutgoing(file_transfer::Status::Failed); return;
+    }
+    manifest.sent += length;
+  }
 }
 
 void ClipboardFileTransfer::StartNext() {
@@ -223,6 +265,37 @@ void ClipboardFileTransfer::StartReceive(uint32_t token) {
   if (!SendPacket(kReady, token)) {
     FinishReceive(file_transfer::ReceiveStatus::Failed); ResetIncoming();
   }
+void ClipboardFileTransfer::ApplyOffer(uint32_t token, const char* data, size_t size,
+                                       bool tree, bool paged, uint64_t revision) {
+  const auto reject = [&] { current_receive_token_ = 0; SendPacket(kReject, token); };
+  const auto list = size <= (paged ? clipboard_manifest::kMaxPagedBytes : kMaxOffer) ? Json::parse(data, data + size, nullptr, false) : Json{};
+  if (!list.is_array() || list.empty() || list.size() > (tree ? (paged ? clipboard_manifest::kMaxPagedEntries : clipboard_manifest::kMaxEntries) : kMaxFiles)) {
+    reject(); return;
+  }
+  std::map<uint32_t, uint64_t> expected;
+  std::vector<ClipboardFilePromise::Entry> entries;
+  uint64_t total = 0;
+  for (const auto& entry : list) {
+    if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_number_unsigned() ||
+        !entry.contains("size") || !entry["size"].is_number_unsigned() ||
+        !entry.contains("name") || !entry["name"].is_string()) { reject(); return; }
+    const auto id = entry["id"].get<uint64_t>(), bytes = entry["size"].get<uint64_t>();
+    if (tree && (!entry.contains("directory") || !entry["directory"].is_boolean())) { reject(); return; }
+    const bool directory = tree && entry["directory"].get<bool>();
+    if (!id || id > UINT32_MAX || bytes > INT64_MAX || bytes > UINT64_MAX - total) {
+      reject(); return;
+    }
+    const auto name = entry["name"].get<std::string>();
+    entries.push_back({static_cast<uint32_t>(id), name, bytes, directory});
+    if (!directory) expected.emplace(static_cast<uint32_t>(id), bytes);
+    total += bytes;
+  }
+  if (!clipboard_manifest::Validate(entries, tree, paged)) { reject(); return; }
+  receive_token_ = token;
+  expected_ = std::move(expected);
+  offered_token_ = token;
+  offered_ = std::make_shared<ClipboardFilePromise>(std::move(entries));
+  offer_(offered_, revision, token);
 }
 
 void ClipboardFileTransfer::Handle(const std::string& packet) {
@@ -240,38 +313,28 @@ void ClipboardFileTransfer::Handle(const std::string& packet) {
     ResetIncoming();
     const auto reject = [&] { current_receive_token_ = 0; SendPacket(kReject, token); };
     const auto revision = begin_();
-    const auto list = size <= kMaxOffer ? Json::parse(data, data + size, nullptr, false) : Json{};
-    if (!revision || !list.is_array() || list.empty() || list.size() > kMaxFiles) {
-      reject(); return;
+    if (!revision) { current_receive_token_ = 0; SendPacket(kReject, token); return; }
+    ApplyOffer(token, data, size, tree, false, *revision);
+  } else if (type == kManifestBegin) {
+    if (!BeginOffer(token)) return;
+    const auto revision = begin_();
+    const auto total = size == 4 ? Read32(data) : 0;
+    if (!revision || total < 2 || total > clipboard_manifest::kMaxPagedBytes) {
+      current_receive_token_ = 0; SendPacket(kReject, token); return;
     }
-    std::map<uint32_t, uint64_t> expected;
-    std::vector<uint32_t> order;
-    std::vector<ClipboardFilePromise::Entry> entries;
-    uint64_t total = 0;
-    for (const auto& entry : list) {
-      if (!entry.is_object() || !entry.contains("id") || !entry["id"].is_number_unsigned() ||
-          !entry.contains("size") || !entry["size"].is_number_unsigned() ||
-          !entry.contains("name") || !entry["name"].is_string()) { reject(); return; }
-      const auto id = entry["id"].get<uint64_t>(), bytes = entry["size"].get<uint64_t>();
-      if (!id || id > UINT32_MAX || bytes > INT64_MAX || bytes > UINT64_MAX - total ||
-          !expected.emplace(static_cast<uint32_t>(id), bytes).second) {
-        reject(); return;
-      }
-      const auto name = entry["name"].get<std::string>();
-      if (name.empty() || name.size() > 240 || name == "." || name == ".." ||
-          name.find_first_of("/\\") != std::string::npos || name.find('\0') != std::string::npos) {
-        reject(); return;
-      }
-      entries.push_back({static_cast<uint32_t>(id), name, bytes});
-      order.push_back(static_cast<uint32_t>(id));
-      total += bytes;
+    receiving_manifest_ = ReceivingManifest{token, total, *revision, {}, Clock::now()};
+    const auto ack = Write32(0);
+    if (!SendPacket(kManifestAck, token, ack.data(), ack.size())) {
+      current_receive_token_ = 0; ResetIncoming();
     }
-    receive_token_ = token;
-    expected_ = std::move(expected); order_ = std::move(order);
-    offered_token_ = token;
-    offered_ = std::make_shared<ClipboardFilePromise>(std::move(entries));
-    offer_(offered_, *revision, token);
-  } else if (type == kReady && !size && token == send_token_ && !ready_) {
+    if (!Current(token) || size <= 4 || size - 4 != std::min(clipboard_manifest::kPageBytes, remaining) ||
+        offset != manifest.bytes.size()) {
+      current_receive_token_ = 0; SendPacket(kReject, token); ResetIncoming(); return;
+    }
+    if (acknowledged > manifest.sent || (acknowledged % clipboard_manifest::kPageBytes && acknowledged != manifest.bytes.size())) {
+      SendPacket(kFailed, token); ResetOutgoing(file_transfer::Status::Failed); return;
+    }
+  } else if (type == kReady && !size && token == send_token_ && !ready_ && !sending_manifest_) {
     ready_ = true; send_activity_ = Clock::now(); StartNext();
   } else if (type == kChunk && incoming_ && token == receive_token_) {
     FileChunkView chunk;
@@ -335,7 +398,8 @@ void ClipboardFileTransfer::Run() {
       {
         std::unique_lock lock(mutex_);
         wake_.wait_for(lock, std::chrono::milliseconds(5),
-            [this] { return stopping_ || copy_.has_value() || !packets_.empty() || !cancellations_.empty() || paste_; });
+            [this] { return stopping_ || copy_.has_value() || !packets_.empty() ||
+                !cancellations_.empty() || !send_cancellations_.empty() || paste_; });
         if (stopping_) break;
         packets.swap(packets_); queued_bytes_ = 0; copy.swap(copy_);
         cancellations.swap(cancellations_);

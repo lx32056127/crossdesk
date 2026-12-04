@@ -357,6 +357,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published var selectedDisplay = 0
     @Published var audioEnabled = true
     @Published private(set) var clipboardStatus = ""
+    @Published private(set) var clipboardSendEnabled = true
+    @Published private(set) var clipboardReceiveEnabled = true
     @Published private(set) var keyboardInputStatus = ""
     @Published var nativeTouchEnabled = false
     @Published private(set) var supportsNativeTouch = false
@@ -687,6 +689,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         videoSettings = RemoteVideoSettingsState(settings: RemoteVideoProfileStore.selected(
             key: resolutionPreferenceKey, fallback: videoAdaptationPolicy.bridgeValue.rawValue))
         let clipboardKey = "clipboard:" + resolutionPreferenceKey
+        clipboardSendEnabled = UserDefaults.standard.object(forKey: clipboardKey + ":send") as? Bool ?? true
+        clipboardReceiveEnabled = UserDefaults.standard.object(forKey: clipboardKey + ":receive") as? Bool ?? true
+        bridge.setClipboardSendEnabled(clipboardSendEnabled, receiveEnabled: clipboardReceiveEnabled)
         activeDisplayName = ""
         displaySizes = []
         connectionRecorded = false
@@ -1311,10 +1316,19 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         bridge.setAudioEnabled(audioEnabled)
         if videoSettings.supportsBitrate { updateVideoSettings() }
     }
+
+    func setClipboardPolicy(send: Bool, receive: Bool) {
+        guard !resolutionPreferenceKey.isEmpty else { return }
+        clipboardSendEnabled = send
+        clipboardReceiveEnabled = receive
+        let key = "clipboard:" + resolutionPreferenceKey
+        UserDefaults.standard.set(send, forKey: key + ":send")
+        UserDefaults.standard.set(receive, forKey: key + ":receive")
+        bridge.setClipboardSendEnabled(send, receiveEnabled: receive)
     }
 
     func sendClipboard() {
-        guard hasNetworkConsent, isConnected else { return }
+        guard hasNetworkConsent, isConnected, clipboardSendEnabled else { return }
         guard let text = UIPasteboard.general.string, !text.isEmpty else {
             clipboardStatus = NSLocalizedString("剪贴板中没有文本", comment: "")
             return
@@ -1731,7 +1745,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveClipboardText text: String) {
-        guard hasNetworkConsent, isConnected else { return }
+        guard hasNetworkConsent, isConnected, clipboardReceiveEnabled else { return }
         UIPasteboard.general.string = text
         clipboardStatus = NSLocalizedString("已接收远端剪贴板", comment: "")
     }

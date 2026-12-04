@@ -88,6 +88,8 @@ class FileTransferManager {
   FileTransferState received_state_;
   // Guarded by received_state_.file_transfer_list_mutex_.
   std::unordered_map<uint32_t, ReceiveRateSample> receive_rate_samples_;
+  // Protected by the corresponding sending/receiving state list mutex.
+  std::unordered_map<uint32_t, ReceiveRateSample> clipboard_send_samples_, clipboard_receive_samples_;
   std::mutex browser_mutex_;
   std::map<std::string, std::shared_ptr<PeerEventHandler>> browser_peers_;
   std::set<std::string> browser_opened_;

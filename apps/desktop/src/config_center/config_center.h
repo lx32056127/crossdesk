@@ -8,6 +8,7 @@
 #define _CONFIG_CENTER_H_
 
 #include <minirtc.h>
+#include <clipboard_policy.h>
 #include <video_profiles.h>
 
 #include <atomic>
@@ -85,6 +86,8 @@ class ConfigCenter {
   int SetPauseVideoWhenMinimized(bool enabled);
   int SetInputSensitivity(const std::string& device, int mouse_percent, int wheel_percent);
   int SetStreamWindowSize(const std::string& device, StreamWindowSize size);
+  int SetClipboardPolicy(const std::string& device, ClipboardPolicy policy);
+  ClipboardPolicy GetClipboardPolicy(const std::string& device) const;
   VideoProfiles GetVideoProfiles(const std::string& device) const;
   int RememberVideoProfile(const std::string& device, VideoSettings settings);
   int RememberVideoBitrate(const std::string& device, int mode, int mbps);
@@ -176,6 +179,8 @@ class ConfigCenter {
   std::atomic<int> mouse_sensitivity_percent_{100};
   int legacy_wheel_sensitivity_percent_ = 100;
   std::map<std::string, int> device_wheel_sensitivity_;
+  mutable std::mutex clipboard_policy_mutex_;
+  std::map<std::string, ClipboardPolicy> clipboard_policies_;
   mutable std::mutex video_profiles_mutex_;
   std::map<std::string, VideoProfiles> video_profiles_;
   bool portable_service_prompt_suppressed_ = false;

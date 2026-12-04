@@ -1511,6 +1511,7 @@ private struct FloatingSessionMenu: View {
                     }
                     FloatingControlButton(title: NSLocalizedString("剪贴板", comment: ""), symbol: "doc.on.clipboard",
                                           action: session.sendClipboard)
+                        .disabled(!session.clipboardSendEnabled)
                     if session.privacyScreen.desktopAvailable {
                         FloatingControlButton(
                             title: session.privacyScreen.buttonTitle(at: session.privacyClock),
@@ -1525,6 +1526,15 @@ private struct FloatingSessionMenu: View {
                         .accessibilityHint(session.privacyScreen.active ? NSLocalizedString("关闭隐私屏", comment: "") : NSLocalizedString("开启隐私屏", comment: ""))
                     }
                 }
+
+                Toggle(NSLocalizedString("剪贴板：本机 → 远端", comment: ""), isOn: Binding(
+                    get: { session.clipboardSendEnabled },
+                    set: { session.setClipboardPolicy(send: $0, receive: session.clipboardReceiveEnabled) }))
+                    .font(.caption).toggleStyle(.switch)
+                Toggle(NSLocalizedString("剪贴板：远端 → 本机", comment: ""), isOn: Binding(
+                    get: { session.clipboardReceiveEnabled },
+                    set: { session.setClipboardPolicy(send: session.clipboardSendEnabled, receive: $0) }))
+                    .font(.caption).toggleStyle(.switch)
 
                 let privacyFeedback = session.privacyScreen.feedback(at: session.privacyClock)
                 if !privacyFeedback.isEmpty {

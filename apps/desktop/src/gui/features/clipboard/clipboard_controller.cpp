@@ -45,7 +45,8 @@ uint32_t ClipboardController::event_type() const { return event_type_; }
 void ClipboardController::Initialize() {
   sampled_change_.reset();
   next_poll_ = {};
-  last_text_.clear();
+  last_text_.clear(); local_text_ = false; text_sent_revisions_.clear();
+  ResetLocalRich();
   deferred_local_session_.reset();
   last_files_.clear();
   local_files_ = false;
@@ -57,6 +58,8 @@ void ClipboardController::Initialize() {
 void ClipboardController::Shutdown() {
   events_enabled_.store(false, std::memory_order_release);
   StopFiles();
+  StopRich();
+  { std::lock_guard lock(policy_mutex_); peer_policies_.clear(); }
   deferred_local_session_.reset();
   {
     std::lock_guard lock(web_sessions_mutex_);
@@ -82,8 +85,8 @@ bool ClipboardController::WebSessionActive(
 }
 
 void ClipboardController::ForgetWeb(const std::string& remote_id) {
-  std::lock_guard lock(web_sessions_mutex_);
-  web_sessions_.erase(remote_id);
+  { std::lock_guard lock(web_sessions_mutex_); web_sessions_.erase(remote_id); }
+  { std::lock_guard lock(policy_mutex_); peer_policies_.erase(remote_id); }
 }
 
 void ClipboardController::ReceiveWeb(const char* data, size_t size,
@@ -132,9 +135,15 @@ void ClipboardController::ReceiveWeb(const char* data, size_t size,
   if ((kind == clip::kRead || kind == clip::kClear) &&
       (!session->ready.load(std::memory_order_acquire) || !request ||
        size != clip::kHeaderBytes)) return;
+  if ((kind == clip::kRead && !CanSend(remote_id)) ||
+      (kind != clip::kRead && !CanReceive(remote_id))) {
+    const auto rejected = clip::Frame(clip::kRejected, request);
+    owner_.SendControllerData(remote_id, rejected.data(), rejected.size(), clip::kStream);
+    return;
+  }
   if (kind == clip::kRead) {
     const auto send = [this, remote_id, session](const std::string& frame) {
-      return WebSessionActive(remote_id, session) &&
+      return WebSessionActive(remote_id, session) && CanSend(remote_id) &&
           owner_.SendControllerData(remote_id, frame.data(), frame.size(), clip::kStream) == 0;
     };
     if (!QueueRead([send, request](std::optional<std::string> text) {
@@ -149,7 +158,7 @@ void ClipboardController::ReceiveWeb(const char* data, size_t size,
   if (message.empty()) return;
   const std::weak_ptr<WebSession> weak = session;
   auto allowed = [this, remote_id, weak] {
-    return WebSessionActive(remote_id, weak.lock());
+    return WebSessionActive(remote_id, weak.lock()) && CanReceive(remote_id);
   };
   auto complete = [this, remote_id, request, allowed](bool applied) {
     if (!allowed()) return;
@@ -163,6 +172,7 @@ void ClipboardController::ReceiveWeb(const char* data, size_t size,
 
 int ClipboardController::SendToController(const std::string& remote_id,
                                           const std::string& text) {
+  if (!CanSend(remote_id)) return 0;
   std::shared_ptr<WebSession> session;
   {
     std::lock_guard lock(web_sessions_mutex_);
@@ -202,9 +212,8 @@ void ClipboardController::QueueRemoteText(const char* data, size_t size,
 
   const auto session =
       remote_id.empty() ? nullptr : owner_.FindRemoteSession(remote_id);
-  if (!remote_id.empty() && (!session || !session->clipboard_allowed_.load()))
+  if (!remote_id.empty() && (!session || !CanReceive(remote_id)))
     return;
-  const auto generation = session ? session->input_generation_.load() : 0;
   std::function<void(bool)> superseded;
   {
     std::lock_guard<std::mutex> lock(pending_mutex_);
@@ -216,7 +225,6 @@ void ClipboardController::QueueRemoteText(const char* data, size_t size,
     pending_remote_text_ = std::string(data, size);
     pending_remote_id_ = remote_id;
     pending_session_ = session;
-    pending_generation_ = generation;
     superseded = std::move(pending_complete_);
     pending_complete_ = std::move(complete);
     pending_allowed_ = std::move(allowed);
@@ -248,8 +256,10 @@ void ClipboardController::ApplyPendingRemoteText() {
   if (!events_enabled_.load(std::memory_order_acquire)) {
     return;
   }
+  EnforceFilePolicy();
   ApplyPendingWrite();
   ApplyPendingFiles();
+  PumpRich();
   std::deque<std::function<void(std::optional<std::string>)>> reads;
   {
     std::lock_guard lock(pending_mutex_);
@@ -267,7 +277,6 @@ void ClipboardController::ApplyPendingWrite() {
   std::optional<std::string> pending_text;
   std::string source_id;
   std::weak_ptr<gui_detail::RemoteSession> source_session;
-  uint64_t generation = 0;
   std::function<void(bool)> complete;
   std::function<bool()> allowed;
   {
@@ -275,15 +284,13 @@ void ClipboardController::ApplyPendingWrite() {
     pending_text.swap(pending_remote_text_);
     source_id.swap(pending_remote_id_);
     source_session.swap(pending_session_);
-    generation = pending_generation_;
     complete.swap(pending_complete_);
     allowed.swap(pending_allowed_);
   }
   if (!source_id.empty()) {
     auto props = owner_.FindRemoteSession(source_id);
     if (!props || props != source_session.lock() ||
-        !props->clipboard_allowed_.load() ||
-        props->input_generation_.load() != generation) {
+        !CanReceive(source_id)) {
       if (complete) complete(false);
       return;
     }
@@ -308,6 +315,13 @@ bool ClipboardController::SetLocalTextWithoutSync(std::string text) {
 
   // Record the write before SDL delivers its clipboard update event.
   last_text_ = std::move(text);
+  ResetLocalRich();
+  local_text_ = false;
+#ifndef __OHOS__
+  // Remember our own OS write so a subsequent local copy of identical text
+  // is still a new revision, while our delayed SDL event cannot echo it back.
+  sampled_change_ = Clipboard::ChangeCount();
+#endif
   ++clipboard_revision_;
   last_files_.clear(); local_files_ = false;
   deferred_file_session_.reset();
@@ -338,6 +352,8 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
       sampled_change_.reset();
       last_files_.clear();
       last_text_.clear();
+      ResetLocalRich();
+      local_text_ = false;
       local_files_ = false;
       deferred_file_session_.reset();
       deferred_local_session_.reset();
@@ -382,6 +398,7 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
     if (changed) {
       if (!baseline) ++clipboard_revision_;
       last_files_ = std::move(files); last_text_.clear(); local_files_ = !baseline;
+      ResetLocalRich(); local_text_ = false;
       deferred_local_session_.reset(); deferred_file_session_.reset();
     }
     if (!baseline) SendLocalFiles(changed);
@@ -393,10 +410,27 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
     last_files_.clear(); local_files_ = false; deferred_file_session_.reset();
     SendLocalFiles(true);
   }
+#ifndef __OHOS__
+  auto rich = Clipboard::GetRich();
+  if (!rich || (change && Clipboard::ChangeCount() != change)) return;
+  const bool new_copy = change && sampled_change_ != change;
+  sampled_change_ = change;
+  if (*rich == last_rich_ && !new_copy) { SendDeferredLocalText(); return; }
+  last_rich_ = std::move(*rich);
+  local_rich_ = !baseline && !last_rich_.empty();
+  if (rich_encoded_ && rich_encoded_->empty()) { rich_encoded_.reset(); local_rich_ = false; }
+  last_text_.clear();
+  local_text_ = !baseline && !last_text_.empty();
+  deferred_local_session_.reset();
+  if (baseline) return;
+  ++clipboard_revision_;
+  SendToPeers(last_text_);
+#else
   if (!SDL_HasClipboardText()) {
     sampled_change_ = change;
     if (!last_text_.empty()) ++clipboard_revision_;
     last_text_.clear();
+    local_text_ = false;
     deferred_local_session_.reset();
     return;
   }
@@ -409,8 +443,9 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
 
   std::string text(clipboard_text);
   SDL_free(clipboard_text);
+  const bool new_copy = change && sampled_change_ != change;
   sampled_change_ = change;
-  if (text == last_text_) {
+  if (text == last_text_ && !new_copy) {
     SendDeferredLocalText();
     return;
   }
@@ -418,6 +453,7 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
   // Record the value before sending. Duplicate SDL notifications and a
   // remote write of the same value must not create a clipboard feedback loop.
   last_text_ = std::move(text);
+  local_text_ = !baseline;
   deferred_local_session_.reset();
   if (baseline) return;
   ++clipboard_revision_;
@@ -428,35 +464,11 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
   }
 
   SendToPeers(last_text_);
+#endif
 }
 
 void ClipboardController::SendDeferredLocalText() {
-  const auto session = deferred_local_session_.lock();
-  if (!session) {
-    return;
-  }
-
-  std::shared_lock lock(owner_.remote_sessions_mutex_);
-  const auto current = owner_.remote_sessions_.find(session->remote_id_);
-  if (current == owner_.remote_sessions_.end() || current->second != session ||
-      !ConnectedViewer(*session) ||
-      !session->stream_window_open_ || !session->last_focused_stream_ ||
-      !session->control_mouse_) {
-    deferred_local_session_.reset();
-    return;
-  }
-  if (!session->clipboard_allowed_.load()) {
-    return;
-  }
-
-  const int ret = MiniRtcSendReliableDataFrame(
-      session->peer_, last_text_.data(), last_text_.size(),
-      session->clipboard_label_.c_str());
-  if (ret != 0) {
-    LOG_WARN("Failed to send deferred clipboard data, ret={}", ret);
-    return;
-  }
-  deferred_local_session_.reset();
+  if (local_rich_ || (local_text_ && !last_text_.empty())) SendToPeers(last_text_);
 }
 
 int ClipboardController::SendToPeers(const std::string &text) {
@@ -465,32 +477,23 @@ int ClipboardController::SendToPeers(const std::string &text) {
     if (!props || !ConnectedViewer(*props)) {
       continue;
     }
-    if (!props->clipboard_allowed_.load()) {
-      // Copying in another local app temporarily releases keyboard control.
-      // Keep this copy for the same selected stream, without sharing it with
-      // background windows or DeskHub previews.
-      if (props->stream_window_open_ && props->last_focused_stream_ && props->control_mouse_) {
-        deferred_local_session_ = props;
-      }
-      continue;
-    }
-
-    const int ret =
-        MiniRtcSendReliableDataFrame(props->peer_, text.data(), text.size(),
-                              props->clipboard_label_.c_str());
-    if (ret != 0) {
-      LOG_WARN("Failed to send clipboard data, ret={}", ret);
-      return ret;
-    }
+    if (text.empty() ||
+        text_sent_revisions_[session->remote_id_] == clipboard_revision_) continue;
+    std::shared_lock lock(owner_.remote_sessions_mutex_);
+    if (session->closing_ || !session->peer_) continue;
+    const int ret = MiniRtcSendReliableDataFrame(session->peer_, text.data(), text.size(),
+                                                session->clipboard_label_.c_str());
+    if (ret != 0) { LOG_WARN("Failed to send clipboard data, ret={}", ret); result = ret; }
+    else text_sent_revisions_[session->remote_id_] = clipboard_revision_.load();
   }
-
-  lock.unlock();
   for (const auto& id : owner_.ConnectedControllers()) {
+    if (!CanSend(id)) continue;
+    if (text.empty() || text_sent_revisions_[id] == clipboard_revision_) continue;
     const int ret = SendToController(id, text);
-    if (ret != 0) return ret;
+    if (ret != 0) result = ret;
+    else text_sent_revisions_[id] = clipboard_revision_.load();
   }
-
-  return 0;
+  return result;
 }
 
 } // namespace crossdesk

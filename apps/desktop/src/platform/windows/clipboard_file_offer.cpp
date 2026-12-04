@@ -7,160 +7,12 @@
 #include <thread>
 
 #include "clipboard.h"
-#include "clipboard_file_drop.h"
+#include "clipboard_file_data_object.h"
 
 namespace crossdesk {
 namespace {
 
-// A paste target can keep using the paths after the next Ctrl+C. Tie the
-// underlying cache to the returned STGMEDIUM as well as the clipboard object.
-class FileDropMedium final : public IUnknown {
- public:
-  FileDropMedium(HGLOBAL memory, std::shared_ptr<ClipboardFilePromise::Files> files)
-      : memory_(memory), files_(std::move(files)) {}
-
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
-    if (!out) return E_POINTER;
-    *out = nullptr;
-    if (iid != IID_IUnknown) return E_NOINTERFACE;
-    *out = static_cast<IUnknown*>(this);
-    AddRef();
-    return S_OK;
-  }
-  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
-  ULONG STDMETHODCALLTYPE Release() override {
-    const auto refs = --refs_;
-    if (!refs) delete this;
-    return refs;
-  }
-
- private:
-  ~FileDropMedium() { GlobalFree(memory_); }
-  std::atomic<ULONG> refs_{1};
-  HGLOBAL memory_;
-  std::shared_ptr<ClipboardFilePromise::Files> files_;
-};
-
-class FileDataObject final : public IDataObject, public IDataObjectAsyncCapability {
- public:
-  explicit FileDataObject(std::shared_ptr<ClipboardFilePromise> offer) : offer_(std::move(offer)) {
-    effect_ = static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"Preferred DropEffect"));
-  }
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
-    if (!out) return E_POINTER;
-    *out = nullptr;
-    if (iid == IID_IUnknown || iid == IID_IDataObject)
-      *out = static_cast<IDataObject*>(this);
-    else if (iid == __uuidof(IDataObjectAsyncCapability))
-      *out = static_cast<IDataObjectAsyncCapability*>(this);
-    else
-      return E_NOINTERFACE;
-    AddRef();
-    return S_OK;
-  }
-  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
-  ULONG STDMETHODCALLTYPE Release() override {
-    const auto n = --refs_;
-    if (!n) delete this;
-    return n;
-  }
-  HRESULT STDMETHODCALLTYPE QueryGetData(FORMATETC* format) override {
-    if (!format) return E_POINTER;
-    if (!files_ && !offer_->valid()) return DV_E_FORMATETC;
-    if (format->dwAspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
-    if ((format->cfFormat == CF_HDROP || format->cfFormat == effect_) &&
-        (format->tymed & TYMED_HGLOBAL) && format->lindex == -1)
-      return S_OK;
-    return DV_E_FORMATETC;
-  }
-  HRESULT STDMETHODCALLTYPE GetData(FORMATETC* format, STGMEDIUM* medium) override {
-    if (!medium) return E_POINTER;
-    *medium = {};
-    const auto supported = QueryGetData(format);
-    if (FAILED(supported)) return supported;
-    HGLOBAL memory = nullptr;
-    if (format->cfFormat == CF_HDROP) {
-      // The transfer worker resolves the complete batch. An early paste waits
-      // on this OLE apartment while the application continues receiving data.
-      if (!files_) files_ = offer_->Wait();
-      if (!files_) return E_ABORT;
-      memory = MakeFileDrop(files_->paths);
-      if (!memory) return E_OUTOFMEMORY;
-      medium->pUnkForRelease = new (std::nothrow) FileDropMedium(memory, files_);
-      if (!medium->pUnkForRelease) {
-        GlobalFree(memory);
-        return E_OUTOFMEMORY;
-      }
-    } else {
-      memory = GlobalAlloc(GMEM_MOVEABLE, sizeof(DWORD));
-      if (memory) {
-        auto* effect = static_cast<DWORD*>(GlobalLock(memory));
-        if (!effect) { GlobalFree(memory); return E_OUTOFMEMORY; }
-        *effect = DROPEFFECT_COPY;
-        GlobalUnlock(memory);
-      }
-    }
-    if (!memory) return E_OUTOFMEMORY;
-    medium->tymed = TYMED_HGLOBAL;
-    medium->hGlobal = memory;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE GetDataHere(FORMATETC*, STGMEDIUM*) override { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE GetCanonicalFormatEtc(FORMATETC*, FORMATETC* out) override {
-    if (!out) return E_POINTER;
-    out->ptd = nullptr;
-    return E_NOTIMPL;
-  }
-  HRESULT STDMETHODCALLTYPE SetData(FORMATETC*, STGMEDIUM*, BOOL) override { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE EnumFormatEtc(DWORD direction, IEnumFORMATETC** out) override {
-    if (direction != DATADIR_GET) return E_NOTIMPL;
-    FORMATETC formats[] = {{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL},
-                           {effect_, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL}};
-    return SHCreateStdEnumFmtEtc(2, formats, out);
-  }
-  HRESULT STDMETHODCALLTYPE DAdvise(FORMATETC*, DWORD, IAdviseSink*, DWORD*) override {
-    return OLE_E_ADVISENOTSUPPORTED;
-  }
-  HRESULT STDMETHODCALLTYPE DUnadvise(DWORD) override { return OLE_E_ADVISENOTSUPPORTED; }
-  HRESULT STDMETHODCALLTYPE EnumDAdvise(IEnumSTATDATA**) override {
-    return OLE_E_ADVISENOTSUPPORTED;
-  }
-  HRESULT STDMETHODCALLTYPE SetAsyncMode(BOOL value) override {
-    async_ = value;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE GetAsyncMode(BOOL* value) override {
-    if (!value) return E_POINTER;
-    *value = async_;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE StartOperation(IBindCtx*) override {
-    if (!operation_) {
-      operation_ = TRUE;
-      AddRef();
-    }
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE InOperation(BOOL* value) override {
-    if (!value) return E_POINTER;
-    *value = operation_;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE EndOperation(HRESULT, IBindCtx*, DWORD) override {
-    if (operation_) {
-      operation_ = FALSE;
-      Release();
-    }
-    return S_OK;
-  }
-
- private:
-  std::atomic<ULONG> refs_{1};
-  std::shared_ptr<ClipboardFilePromise> offer_;
-  std::shared_ptr<ClipboardFilePromise::Files> files_;
-  CLIPFORMAT effect_;
-  BOOL async_ = TRUE, operation_ = FALSE;
-};
+using clipboard_detail::FileDataObject;
 
 // OLE can synchronously render data on its owning STA. Give that STA a separate
 // message loop so even a synchronous paste leaves the desktop/progress UI live.
@@ -275,10 +127,6 @@ bool Clipboard::SetFileOffer(std::shared_ptr<ClipboardFilePromise> offer, FileOf
   if (!offer || offer->entries().empty()) return false;
   if (!apartment) apartment = std::make_unique<ClipboardApartment>();
   if (!apartment->Set(offer)) return false;
-  if (!offer->Request()) {
-    apartment->Clear();
-    return false;
-  }
   if (error) *error = FileOfferError::NoError;
   return true;
 }
