@@ -156,7 +156,11 @@ void MobileFileBrowser::Receive(uint64_t epoch, Json message) {
 std::vector<MobileFileBrowser::Json> MobileFileBrowser::TakePackets(uint64_t epoch) {
   std::lock_guard lock(mutex_);
   if (!ready_ || stopped_ || epoch != epoch_) return {};
-  std::erase_if(downloads_, [](const auto& entry) { return std::chrono::steady_clock::now() >= entry.second.expires; });
+  const auto now = std::chrono::steady_clock::now();
+  for (auto it = downloads_.begin(); it != downloads_.end();) {
+    if (now >= it->second.expires) it = downloads_.erase(it);
+    else ++it;
+  }
   std::vector<Json> result;
   while (!packets_.empty()) { result.push_back(std::move(packets_.front())); packets_.pop_front(); }
   return result;
