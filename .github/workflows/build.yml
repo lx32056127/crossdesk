@@ -202,6 +202,7 @@ jobs:
           test -f /opt/crossdesk-pipewire-sdk/include/spa-0.2/spa/param/video/format-utils.h
 
       - name: Build CrossDesk
+        shell: bash
         env:
           CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
           CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
@@ -210,12 +211,23 @@ jobs:
         run: |
           # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
           # meson/meson~host self-test directory races and preserving full errors.
-          xmake f -v --CROSSDESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
-            --cc=gcc-10 --cxx=g++-10 --root -y
-          xmake b -vy --root crossdesk
-          xmake b -vy --root crossdesk-cli
-          xmake b --root device_totp_test
-          build/linux/x86_64/release/device_totp_test
+          set -o pipefail
+          {
+            xmake f -v --CROSSDESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
+              --cc=gcc-10 --cxx=g++-10 --root -y
+            xmake b -vy --root crossdesk
+            xmake b -vy --root crossdesk-cli
+            xmake b --root device_totp_test
+            build/linux/x86_64/release/device_totp_test
+          } > >(tee linux-build.log) 2>&1
+
+      - name: Upload Linux compiler diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: linux-build-diagnostics-${{ matrix.arch }}-${{ github.run_id }}
+          path: linux-build.log
+          if-no-files-found: ignore
 
       - uses: actions/setup-node@v4
         with:
