@@ -458,7 +458,9 @@ SlintVideoPresenter::PresentResult SlintVideoPresenter::Present(
     (*impl_->stream)->set_frame(slint::Image(std::move(pixels)));
     (*impl_->stream)->set_has_frame(true);
     (*impl_->stream)->set_receiving_text("");
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
     (*impl_->stream)->window().request_redraw_now();
+#endif
     frame.timing.MarkSubmitted();
     result.width = frame.width; result.height = frame.height;
     result.new_frames += impl_->MarkPresented(frame.sequence);
