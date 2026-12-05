@@ -158,7 +158,7 @@ struct RTCState {
   crossdesk::DesktopTcpForward::Send TcpSend() {
     return [this](const auto& link, std::string_view bytes) {
       return link == TcpLink() && ToolsReady() &&
-          MiniRtcSendReliableDataFrame(controller_peer, bytes.data(), bytes.size(), crossdesk::kTcpForwardStream) == 0;
+          MiniRtcSendReliableDataFrame(controller_peer, bytes.data(), bytes.size(), kControlStream) == 0;
     };
   }
   crossdesk::DesktopTerminal::Link TerminalLink() const {
@@ -1849,7 +1849,6 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
   MiniRtcAddDataStream(_state->controller_peer, kMouseStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kKeyboardStream, true);
   MiniRtcAddDataStream(_state->controller_peer, kControlStream, true);
-  MiniRtcAddDataStream(_state->controller_peer, crossdesk::kTcpForwardStream, true);
   MiniRtcAddDataStream(_state->controller_peer, crossdesk::kTerminalStream, true);
   MiniRtcAddDataStream(_state->controller_peer, crossdesk::kGamepadStream, false);
   MiniRtcAddDataStream(_state->controller_peer, kFileStream, true);
@@ -2511,8 +2510,7 @@ MiniRtcParams MakeParams(const RTCState &state, const std::string &user_id,
     });
     return;
   }
-  if (source == crossdesk::kTcpForwardStream) {
-    if (!crossdesk::DesktopTcpForward::IsFrame(data, size)) return;
+  if (source == kControlStream && crossdesk::DesktopTcpForward::IsFrame(data, size)) {
     const std::string message(data, size);
     const uint64_t epoch = _state->tools_epoch.load();
     const uint64_t foreground = _state->tools_foreground_epoch.load();
