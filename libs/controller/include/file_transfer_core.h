@@ -8,7 +8,7 @@
 #define _FILE_TRANSFER_CORE_H_
 
 #include <file_transfer_format.h>
-#include <file_transfer_flow.h>
+#include "file_transfer_flow.h"
 #include <stream_names.h>
 #include <algorithm>
 #include <array>
