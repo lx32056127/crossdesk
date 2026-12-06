@@ -39,6 +39,10 @@ export struct MobileIcon {
       case 'lock': return ["M7.0 10.0H17.0Q19.0 10.0 19.0 12.0V20.0Q19.0 22.0 17.0 22.0H7.0Q5.0 22.0 5.0 20.0V12.0Q5.0 10.0 7.0 10.0Z", "M8 10V6a4 4 0 0 1 8 0v4M12 15v2"];
       case 'eye': return ["M2 12c5-9 15-9 20 0-5 9-15 9-20 0z", "M9.0 12.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0"];
       case 'sliders': return ["M3 6h3m4 0h11M3 12h10m4 0h4M3 18h3m4 0h11", "M6.0 6.0a2.0 2.0 0 1 0 4.0 0a2.0 2.0 0 1 0 -4.0 0", "M13.0 12.0a2.0 2.0 0 1 0 4.0 0a2.0 2.0 0 1 0 -4.0 0", "M6.0 18.0a2.0 2.0 0 1 0 4.0 0a2.0 2.0 0 1 0 -4.0 0"];
+      case 'toolbar': return ["M4 7h16M7 11h10M8 15l4 4 4-4"];
+      case 'collapse': return ["M5 14l7-7 7 7"];
+      case 'touch': return ["M8 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0M11 6v8l3-2 6 2-2 7H9l-4-6 2-1 4 3"];
+      case 'upload': return ["M4 15v6h16v-6M12 16V3m-5 5 5-5 5 5"];
       case 'close': return ["M6 6l12 12M18 6L6 18"];
       case 'eye_off': return ["M3 3l18 18M10 5c5-1 9 3 12 7a21 21 0 0 1-4 5M6 6a22 22 0 0 0-4 6c5 8 11 9 16 5M10 10a3 3 0 0 0 4 4"];
       case 'chevron': return ["M9 5l7 7-7 7"];

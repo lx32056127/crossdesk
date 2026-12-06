@@ -80,7 +80,7 @@ final class RemoteTerminalDialog implements AutoCloseable {
         execute = action(inputActions, L10n.tr("发送并回车"), () -> sendText(true));
         body.addView(horizontal(inputActions));
         body.addView(ui.text(L10n.tr("关闭窗口保留终端；结束终端会停止其中的进程。"), 11, false));
-        dialog = new AlertDialog.Builder(activity).setTitle(L10n.tr("远程终端") + " · " + device)
+        dialog = ui.dialog(activity).setTitle(L10n.tr("远程终端") + " · " + device)
                 .setView(body).setNegativeButton(L10n.tr("关闭"), null).create();
         dialog.setOnDismissListener(ignored -> {
             closing = true; dialog = null; session.terminalVisible(false);
@@ -124,7 +124,7 @@ final class RemoteTerminalDialog implements AutoCloseable {
         TextView content = ui.text(text, 12, false); content.setTypeface(Typeface.MONOSPACE);
         content.setTextIsSelectable(true); content.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
         ScrollView scroll = new ScrollView(activity); scroll.addView(content);
-        history = new AlertDialog.Builder(activity).setTitle(L10n.tr("历史 / 复制"))
+        history = ui.dialog(activity).setTitle(L10n.tr("历史 / 复制"))
                 .setView(scroll).setNegativeButton(L10n.tr("关闭"), null).create();
         history.setOnDismissListener(ignored -> history = null); history.show();
     }

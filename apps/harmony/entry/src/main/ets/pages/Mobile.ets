@@ -148,20 +148,17 @@ struct Mobile {
   }
   @Builder
   ConnectionCard() {
-    Column({ space: 16 }) {
-      Text(tr("远程桌面")).fontSize(20).fontWeight(600).fontColor(MobileTheme.ink).width('100%')
-      Row({ space: 10 }) {
-        TextInput({ text: this.formatId(this.state.remote), placeholder: tr("设备 ID、IP 或域名") }).type(InputType.Normal)
-          .fontSize(20).fontWeight(500).fontColor(MobileTheme.ink).placeholderColor(MobileTheme.secondary)
-          .height(54).layoutWeight(1).backgroundColor(MobileTheme.background).borderRadius(12)
-          .border({ width: this.idFocused ? 2 : 1, color: this.idFocused ? MobileTheme.blue : MobileTheme.line })
-          .padding({ left: 14, right: 14 }).onFocus(() => this.idFocused = true).onBlur(() => this.idFocused = false)
-          .onChange((value: string) => this.state.remote = this.deviceId(value)).onSubmit(() => this.controller?.requestConnection(this.state.remote))
-        Column() {
-          MobilePrimaryButton({ label: tr("连接"), buttonHeight: 54, available: this.state.remote.length > 0,
-            action: () => this.controller?.requestConnection(this.state.remote) })
-        }.width(96)
-      }.width('100%')
+    Column({ space: 10 }) {
+      Text(tr("连接远程桌面")).fontSize(20).fontWeight(600).fontColor(MobileTheme.ink).width('100%')
+      TextInput({ text: this.formatId(this.state.remote), placeholder: tr("设备 ID、IP 或域名") }).type(InputType.Normal)
+        .fontSize(20).fontWeight(500).fontColor(MobileTheme.ink).placeholderColor(MobileTheme.secondary)
+        .height(52).width('100%').backgroundColor(MobileTheme.background).borderRadius(12)
+        .border({ width: this.idFocused ? 2 : 1, color: this.idFocused ? MobileTheme.blue : MobileTheme.line })
+        .padding({ left: 14, right: 14 }).onFocus(() => this.idFocused = true).onBlur(() => this.idFocused = false)
+        .onChange((value: string) => this.state.remote = this.deviceId(value))
+        .onSubmit(() => this.controller?.requestConnection(this.state.remote))
+      MobilePrimaryButton({ label: tr("连接"), buttonHeight: 48, available: this.state.remote.length > 0,
+        action: () => this.controller?.requestConnection(this.state.remote) })
     }.padding(18).width('100%').backgroundColor(Color.White).borderRadius(20)
       .border({ width: 0.5, color: MobileTheme.line }).shadow({ radius: 14, color: '#0E000000', offsetY: 5 })
   }
@@ -297,13 +294,15 @@ struct Mobile {
   Home() {
     Column() {
       Row({ space: 12 }) {
-        Button({ type: ButtonType.Normal }) {
-          Row({ space: 6 }) {
-            Row() {}.width(6).height(6).borderRadius(3).backgroundColor(this.state.signal === 1 ? MobileTheme.green : MobileTheme.secondary)
-            Text(this.state.signalText).fontSize(12).fontWeight(600).fontColor(this.state.signal === 1 ? MobileTheme.green : MobileTheme.secondary)
-          }
-        }.padding({ left: 11, right: 11 }).height(34).backgroundColor(Color.White).borderRadius(17).onClick(() => this.controller?.reconnect())
-        Blank()
+        Column({ space: 2 }) {
+          Text(tr("设备")).fontSize(26).fontWeight(700).fontColor(MobileTheme.ink)
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 6 }) {
+              Row() {}.width(6).height(6).borderRadius(3).backgroundColor(this.state.signal === 1 ? MobileTheme.green : MobileTheme.secondary)
+              Text(this.state.signalText).fontSize(12).fontWeight(600).fontColor(this.state.signal === 1 ? MobileTheme.green : MobileTheme.secondary)
+            }
+          }.padding({ left: 11, right: 11 }).height(28).backgroundColor(Color.White).borderRadius(17).onClick(() => this.controller?.reconnect())
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         Stack({ alignContent: Alignment.TopEnd }) {
           MobileIconButton({ icon: 'envelope', label: tr("通知公告"), action: () => this.navigate('announcements') })
           if (this.state.unread > 0) {
@@ -319,19 +318,19 @@ struct Mobile {
               .backgroundColor(MobileTheme.red).borderRadius(8).translate({ x: 5, y: -3 }).hitTestBehavior(HitTestMode.None)
           }
         }
-      }.padding({ left: 20, right: 20 }).height(56).width('100%').constraintSize({ maxWidth: 1200 })
+      }.padding({ left: 20, right: 20 }).height(64).width('100%').constraintSize({ maxWidth: 1200 })
       Scroll() {
         if (this.viewWidth >= 900) {
           Row({ space: 24 }) {
             Column() { this.ConnectionCard() }.width(360)
             Column() { this.Recent() }.layoutWeight(1).height('100%')
           }.alignItems(VerticalAlign.Top).width('100%').constraintSize({ maxWidth: 1200 })
-            .height(Math.max(360, this.viewHeight - 56)).padding({ left: 20, right: 20, top: 24, bottom: 12 })
+            .height(Math.max(360, this.viewHeight - 64)).padding({ left: 20, right: 20, top: 12, bottom: 12 })
         } else {
           Column({ space: 20 }) {
             this.ConnectionCard()
             Column() { this.Recent() }.layoutWeight(1).width('100%')
-          }.width('100%').height(Math.max(440, this.viewHeight - 56)).padding({ left: 20, right: 20, top: 24, bottom: 12 })
+          }.width('100%').height(Math.max(440, this.viewHeight - 64)).padding({ left: 20, right: 20, top: 12, bottom: 12 })
         }
       }.layoutWeight(1).width('100%').align(Alignment.Top).scrollBar(BarState.Off)
     }.width('100%').height('100%')
@@ -659,6 +658,8 @@ struct Mobile {
       Column({ space: 14 }) {
         LoadingProgress().width(34).height(34).color(MobileTheme.blue)
         Text(tr("正在连接")).fontSize(20).fontWeight(600).fontColor(MobileTheme.ink)
+        Text(this.formatId(this.state.remote)).fontSize(13).fontWeight(600).fontColor(MobileTheme.blue)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.state.deliveryStatus === 'checking' ? tr("正在确认设备状态…") : this.state.deliveryStatus === 'received' ? tr("正在建立远程连接") : this.state.signal === 1 ? tr("正在建立安全连接…") : this.state.signalText).fontSize(14).fontColor(MobileTheme.secondary).textAlign(TextAlign.Center).constraintSize({ minHeight: 36 })
       }.padding({ left: 26, right: 26, top: 24, bottom: 20 }).width('100%')
       this.Rule()

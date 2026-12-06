@@ -28,9 +28,9 @@ final class RemoteShortcutPanel {
     void platform(String value){String next=RemoteShortcuts.platform(value);if(!platform.equals(next)){platform=next;page=0;close();}}
     private void hideEditor(){if(manager!=null&&manager.getWindow()!=null)context.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(manager.getWindow().getDecorView().getWindowToken(),0);}
     void close(){if(manager!=null){hideEditor();manager.dismiss();manager=null;}}
-    private boolean dark(){return (context.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;}
+    private boolean dark(){return ui.remote || (context.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;}
     private int ink(){return dark()?Color.WHITE:0xFF202124;}
-    private int surface(){return dark()?0xFF202124:0xFFF1F3F6;}
+    private int surface(){return dark()?0xFF303137:0xFFF1F3F6;}
     private TextView text(String value,int size){TextView text=ui.text(value,size,false);text.setTextColor(ink());return text;}
     private TextView button(String value,Runnable action){TextView button=ui.action(value,ink(),action);button.setTextSize(13);button.setMinHeight(ui.dp(44));button.setPadding(ui.dp(8),0,ui.dp(8),0);return button;}
     private void refresh(){changed.run();}

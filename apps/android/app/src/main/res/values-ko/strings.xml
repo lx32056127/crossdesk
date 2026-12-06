@@ -568,6 +568,12 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_e1506406a5bd8f02" formatted="false">"장치"</string>
+    <string name="text_51da9693e6cbbbb4" formatted="false">"제어 센터"</string>
+    <string name="text_629ea49a5d93f997" formatted="false">"빠른 도구"</string>
+    <string name="text_fa2b23aa788bc2eb" formatted="false">"입력 및 주변 기기"</string>
+    <string name="text_7c23cdc0498d95f4" formatted="false">"파일 및 클립보드"</string>
+    <string name="text_414b5b5f520862d4" formatted="false">"연결 및 보안"</string>
     <string name="text_0542b7f63404edef" formatted="false">"내 기기"</string>
     <string name="text_7867fffad32c880a" formatted="false">"원격 지원"</string>
     <string name="text_311bb313fdeca6aa" formatted="false">"계정"</string>
@@ -592,4 +598,25 @@
     <string name="text_9590cee4daa07839" formatted="false">"계정 요청 시간이 초과되었습니다"</string>
     <string name="text_9d2ca261281a158a" formatted="false">"나중에"</string>
     <string name="text_65d8f92232ae77b0" formatted="false">"장치 이름"</string>
+    <string name="text_ed31fbb483ee1b0a" formatted="false">"조작"</string>
+    <string name="text_4e1449e7d5e50593" formatted="false">"디스플레이"</string>
+    <string name="text_afb63a620bdcff15" formatted="false">"보안"</string>
+    <string name="text_3c0d93f66b28da96" formatted="false">"모든 창 표시"</string>
+    <string name="text_5a767b28ce1b0564" formatted="false">"원격 제어 종료"</string>
+    <string name="text_5809b1531fd7298a" formatted="false">"화면 회전"</string>
+    <string name="text_66fa8c7999229c6f" formatted="false">"보기 전용"</string>
+    <string name="text_86250386dbe9dca0" formatted="false">"전체 화면"</string>
+    <string name="text_906fec90ace905e6" formatted="false">"화면 터치"</string>
+    <string name="text_a34dc213ad56b0db" formatted="false">"마우스 포인터"</string>
+    <string name="text_324e52ddde0ab9d3" formatted="false">"마우스 버튼 표시"</string>
+    <string name="text_949926cfe6197f3c" formatted="false">"주변 기기"</string>
+    <string name="text_86ffbbfc5084e14c" formatted="false">"추가 설정"</string>
+    <string name="text_6c01a96ea61d7b81" formatted="false">"키 매핑 사용"</string>
+    <string name="text_e585b96aaec14817" formatted="false">"조작 레이아웃 변경"</string>
+    <string name="text_85fc3ea3a8c47c5a" formatted="false">"현재 레이아웃 편집"</string>
+    <string name="text_841a13a5b5a8741b" formatted="false">"도구 모음 자동 숨김"</string>
+    <string name="text_f7d574508ec10e8b" formatted="false">"키 매핑 사용 중 숨김"</string>
+    <string name="text_1dc1573bc9dcc79d" formatted="false">"항상 자동 숨김"</string>
+    <string name="text_518d04cab4f4b4cc" formatted="false">"항상 표시"</string>
+    <string name="text_bfba86eadbd37ae1" formatted="false">"빠른 조작에 마이크 표시"</string>
 </resources>

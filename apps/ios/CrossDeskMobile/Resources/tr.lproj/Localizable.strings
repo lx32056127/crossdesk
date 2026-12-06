@@ -429,3 +429,9 @@
 "远端系统已接受电源请求" = "Uzak sistem güç isteğini kabul etti";
 "重启远端" = "Uzak bilgisayarı yeniden başlat";
 "锁定远端" = "Uzak cihazı kilitle";
+"设备" = "Cihaz";
+"控制中心" = "Denetim merkezi";
+"常用工具" = "Hızlı araçlar";
+"操作与外设" = "Giriş ve çevre birimleri";
+"文件与剪贴板" = "Dosyalar ve pano";
+"连接与安全" = "Bağlantı ve güvenlik";

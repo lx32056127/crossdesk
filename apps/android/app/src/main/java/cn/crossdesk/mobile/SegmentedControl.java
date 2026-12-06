@@ -27,10 +27,10 @@ final class SegmentedControl extends LinearLayout {
     SegmentedControl(MobileUi ui,String[] titles,int selection,boolean enabled,IntConsumer changed){
         super(ui.context);this.changed=changed;selected=Math.max(0,Math.min(titles.length-1,selection));
         int inset=ui.dp(MobileUi.SEGMENT_INSET),height=ui.dp(MobileUi.SEGMENT_HEIGHT)-inset*2;
-        radius=height/2f;
-        setGravity(Gravity.CENTER_VERTICAL);setPadding(inset,inset,inset,inset);setBackground(ui.background(0xFFE9E9EF,MobileUi.SEGMENT_HEIGHT/2));paint.setColor(Color.WHITE);
+        radius=ui.remote?ui.dp(4):height/2f;
+        setGravity(Gravity.CENTER_VERTICAL);setPadding(inset,inset,inset,inset);setBackground(ui.background(ui.remote?0xFF33373D:0xFFE9E9EF,ui.remote?6:MobileUi.SEGMENT_HEIGHT/2));paint.setColor(ui.remote?MobileUi.BLUE:Color.WHITE);
         for(int i=0;i<titles.length;i++){
-            final int index=i;TextView choice=ui.action(titles[i],MobileUi.INK,()->select(index));
+            final int index=i;TextView choice=ui.action(titles[i],ui.foreground(),()->select(index));
             choice.setTextSize(13);choice.setSingleLine();choice.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);choice.setMinHeight(height);choice.setSelected(i==selected);choice.setEnabled(enabled);choice.setAlpha(enabled?1:.45f);
             addView(choice,new LayoutParams(0,height,1));
         }

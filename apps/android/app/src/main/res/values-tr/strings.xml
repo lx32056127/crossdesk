@@ -568,6 +568,12 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_e1506406a5bd8f02" formatted="false">"Cihaz"</string>
+    <string name="text_51da9693e6cbbbb4" formatted="false">"Denetim merkezi"</string>
+    <string name="text_629ea49a5d93f997" formatted="false">"Hızlı araçlar"</string>
+    <string name="text_fa2b23aa788bc2eb" formatted="false">"Giriş ve çevre birimleri"</string>
+    <string name="text_7c23cdc0498d95f4" formatted="false">"Dosyalar ve pano"</string>
+    <string name="text_414b5b5f520862d4" formatted="false">"Bağlantı ve güvenlik"</string>
     <string name="text_0542b7f63404edef" formatted="false">"Cihazlarım"</string>
     <string name="text_7867fffad32c880a" formatted="false">"Uzaktan yardım"</string>
     <string name="text_311bb313fdeca6aa" formatted="false">"Hesap"</string>
@@ -592,4 +598,25 @@
     <string name="text_9590cee4daa07839" formatted="false">"Hesap isteği zaman aşımına uğradı"</string>
     <string name="text_9d2ca261281a158a" formatted="false">"Daha sonra"</string>
     <string name="text_65d8f92232ae77b0" formatted="false">"Cihaz adı"</string>
+    <string name="text_ed31fbb483ee1b0a" formatted="false">"Kontroller"</string>
+    <string name="text_4e1449e7d5e50593" formatted="false">"Ekran"</string>
+    <string name="text_afb63a620bdcff15" formatted="false">"Güvenlik"</string>
+    <string name="text_3c0d93f66b28da96" formatted="false">"Tüm pencereleri göster"</string>
+    <string name="text_5a767b28ce1b0564" formatted="false">"Oturumu bitir"</string>
+    <string name="text_5809b1531fd7298a" formatted="false">"Ekranı döndür"</string>
+    <string name="text_66fa8c7999229c6f" formatted="false">"Yalnızca görüntüle"</string>
+    <string name="text_86250386dbe9dca0" formatted="false">"Tam ekran"</string>
+    <string name="text_906fec90ace905e6" formatted="false">"Dokunmatik kontrol"</string>
+    <string name="text_a34dc213ad56b0db" formatted="false">"Fare işaretçisi"</string>
+    <string name="text_324e52ddde0ab9d3" formatted="false">"Fare düğmelerini göster"</string>
+    <string name="text_949926cfe6197f3c" formatted="false">"Çevre birimleri"</string>
+    <string name="text_86ffbbfc5084e14c" formatted="false">"Diğer ayarlar"</string>
+    <string name="text_6c01a96ea61d7b81" formatted="false">"Tuş eşlemesini etkinleştir"</string>
+    <string name="text_e585b96aaec14817" formatted="false">"Kontrol düzenini değiştir"</string>
+    <string name="text_85fc3ea3a8c47c5a" formatted="false">"Geçerli düzeni düzenle"</string>
+    <string name="text_841a13a5b5a8741b" formatted="false">"Araç çubuğunu otomatik gizle"</string>
+    <string name="text_f7d574508ec10e8b" formatted="false">"Tuş eşlemesi etkinken gizle"</string>
+    <string name="text_1dc1573bc9dcc79d" formatted="false">"Her zaman otomatik gizle"</string>
+    <string name="text_518d04cab4f4b4cc" formatted="false">"Görünür tut"</string>
+    <string name="text_bfba86eadbd37ae1" formatted="false">"Hızlı kontrollerde mikrofonu göster"</string>
 </resources>

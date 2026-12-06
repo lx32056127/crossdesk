@@ -61,7 +61,7 @@ final class RemoteKeyboard extends LinearLayout {
         keys=ui.column();keys.setPadding(ui.dp(3),ui.dp(4),ui.dp(3),ui.dp(4));addView(keys,new LayoutParams(-1,0,1));
         render();
     }
-    private boolean dark(){return (getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;}
+    private boolean dark(){return ui.remote || (getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;}
     private int foreground(){return dark()?Color.WHITE:0xFF202124;}
     private TextView button(String label,Runnable action){
         TextView view=ui.action(label,foreground(),action);view.setTypeface(android.graphics.Typeface.DEFAULT);
@@ -183,7 +183,7 @@ final class RemoteKeyboard extends LinearLayout {
         else manager.hideSoftInputFromWindow(editor.getWindowToken(),0);
     }
     private void render(){
-        setBackgroundColor(dark()?0xFF202124:0xFFE8EAED);
+        setBackgroundColor(dark()?0xF223272D:0xFFE8EAED);
         switchButton.setText(computer?L10n.tr("系统键盘"):L10n.tr("电脑键盘"));switchButton.setTextColor(foreground());
         lettersButton.setVisibility(computer&&!shortcuts?VISIBLE:GONE);functionsButton.setVisibility(computer&&!shortcuts?VISIBLE:GONE);
         quickScroll.setVisibility(computer?GONE:VISIBLE);panelTitle.setVisibility(computer&&shortcuts?VISIBLE:GONE);panelTitle.setTextColor(foreground());
@@ -191,7 +191,7 @@ final class RemoteKeyboard extends LinearLayout {
         for(TextView view:new TextView[]{lettersButton,functionsButton}){
             boolean selected=(view==functionsButton)==functions;view.setSelected(selected);
             view.setTextColor(selected?(dark()?0xFFA8C7FA:0xFF185ABC):foreground());
-            view.setBackground(ui.background(selected?(dark()?0xFF394457:0xFFD2E3FC):Color.TRANSPARENT,6));
+            view.setBackground(ui.background(selected?(dark()?MobileUi.BLUE:0xFFD2E3FC):Color.TRANSPARENT,6));
         }
         keys.setVisibility(computer?VISIBLE:GONE);layoutWidth=layoutHeight=0;renderKeysIfNeeded(getMeasuredWidth());
     }

@@ -568,6 +568,12 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_e1506406a5bd8f02" formatted="false">"appareil"</string>
+    <string name="text_51da9693e6cbbbb4" formatted="false">"Centre de contrôle"</string>
+    <string name="text_629ea49a5d93f997" formatted="false">"Accès rapide"</string>
+    <string name="text_fa2b23aa788bc2eb" formatted="false">"Saisie et périphériques"</string>
+    <string name="text_7c23cdc0498d95f4" formatted="false">"Fichiers et presse-papiers"</string>
+    <string name="text_414b5b5f520862d4" formatted="false">"Connexion et sécurité"</string>
     <string name="text_0542b7f63404edef" formatted="false">"Mes appareils"</string>
     <string name="text_7867fffad32c880a" formatted="false">"Assistance à distance"</string>
     <string name="text_311bb313fdeca6aa" formatted="false">"Compte"</string>
@@ -592,4 +598,25 @@
     <string name="text_9590cee4daa07839" formatted="false">"Délai de la requête de compte dépassé"</string>
     <string name="text_9d2ca261281a158a" formatted="false">"Plus tard"</string>
     <string name="text_65d8f92232ae77b0" formatted="false">"Nom de l\'appareil"</string>
+    <string name="text_ed31fbb483ee1b0a" formatted="false">"Commandes"</string>
+    <string name="text_4e1449e7d5e50593" formatted="false">"Affichage"</string>
+    <string name="text_afb63a620bdcff15" formatted="false">"Sécurité"</string>
+    <string name="text_3c0d93f66b28da96" formatted="false">"Afficher toutes les fenêtres"</string>
+    <string name="text_5a767b28ce1b0564" formatted="false">"Terminer la session"</string>
+    <string name="text_5809b1531fd7298a" formatted="false">"Pivoter l’écran"</string>
+    <string name="text_66fa8c7999229c6f" formatted="false">"Affichage seul"</string>
+    <string name="text_86250386dbe9dca0" formatted="false">"Plein écran"</string>
+    <string name="text_906fec90ace905e6" formatted="false">"Contrôle tactile"</string>
+    <string name="text_a34dc213ad56b0db" formatted="false">"Pointeur de souris"</string>
+    <string name="text_324e52ddde0ab9d3" formatted="false">"Afficher les boutons de souris"</string>
+    <string name="text_949926cfe6197f3c" formatted="false">"Périphériques"</string>
+    <string name="text_86ffbbfc5084e14c" formatted="false">"Autres réglages"</string>
+    <string name="text_6c01a96ea61d7b81" formatted="false">"Activer le mappage des touches"</string>
+    <string name="text_e585b96aaec14817" formatted="false">"Changer la disposition des commandes"</string>
+    <string name="text_85fc3ea3a8c47c5a" formatted="false">"Modifier la disposition actuelle"</string>
+    <string name="text_841a13a5b5a8741b" formatted="false">"Masquer automatiquement la barre"</string>
+    <string name="text_f7d574508ec10e8b" formatted="false">"Masquer quand le mappage est actif"</string>
+    <string name="text_1dc1573bc9dcc79d" formatted="false">"Toujours masquer automatiquement"</string>
+    <string name="text_518d04cab4f4b4cc" formatted="false">"Toujours afficher"</string>
+    <string name="text_bfba86eadbd37ae1" formatted="false">"Afficher le micro dans les raccourcis"</string>
 </resources>

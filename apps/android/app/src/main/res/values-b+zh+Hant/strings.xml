@@ -568,6 +568,12 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"遠端檔案管理"</string>
     <string name="text_106a487eeea54e22" formatted="false">"限速"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"會話結束前請儲存收到的檔案。"</string>
+    <string name="text_e1506406a5bd8f02" formatted="false">"裝置"</string>
+    <string name="text_51da9693e6cbbbb4" formatted="false">"控制中心"</string>
+    <string name="text_629ea49a5d93f997" formatted="false">"常用工具"</string>
+    <string name="text_fa2b23aa788bc2eb" formatted="false">"操作與周邊裝置"</string>
+    <string name="text_7c23cdc0498d95f4" formatted="false">"檔案與剪貼簿"</string>
+    <string name="text_414b5b5f520862d4" formatted="false">"連線與安全"</string>
     <string name="text_0542b7f63404edef" formatted="false">"我的裝置"</string>
     <string name="text_7867fffad32c880a" formatted="false">"遠端協助"</string>
     <string name="text_311bb313fdeca6aa" formatted="false">"帳號"</string>
@@ -592,4 +598,25 @@
     <string name="text_9590cee4daa07839" formatted="false">"帳號請求逾時"</string>
     <string name="text_9d2ca261281a158a" formatted="false">"稍後"</string>
     <string name="text_65d8f92232ae77b0" formatted="false">"裝置名稱"</string>
+    <string name="text_ed31fbb483ee1b0a" formatted="false">"操作"</string>
+    <string name="text_4e1449e7d5e50593" formatted="false">"顯示"</string>
+    <string name="text_afb63a620bdcff15" formatted="false">"安全性"</string>
+    <string name="text_3c0d93f66b28da96" formatted="false">"顯示所有視窗"</string>
+    <string name="text_5a767b28ce1b0564" formatted="false">"結束遠端控制"</string>
+    <string name="text_5809b1531fd7298a" formatted="false">"旋轉螢幕"</string>
+    <string name="text_66fa8c7999229c6f" formatted="false">"僅觀看"</string>
+    <string name="text_86250386dbe9dca0" formatted="false">"全螢幕"</string>
+    <string name="text_906fec90ace905e6" formatted="false">"螢幕觸控"</string>
+    <string name="text_a34dc213ad56b0db" formatted="false">"滑鼠游標"</string>
+    <string name="text_324e52ddde0ab9d3" formatted="false">"顯示滑鼠按鍵"</string>
+    <string name="text_949926cfe6197f3c" formatted="false">"周邊設備"</string>
+    <string name="text_86ffbbfc5084e14c" formatted="false">"更多設定"</string>
+    <string name="text_6c01a96ea61d7b81" formatted="false">"啟用按鍵映射"</string>
+    <string name="text_e585b96aaec14817" formatted="false">"切換操控配置"</string>
+    <string name="text_85fc3ea3a8c47c5a" formatted="false">"編輯目前配置"</string>
+    <string name="text_841a13a5b5a8741b" formatted="false">"自動隱藏工具列"</string>
+    <string name="text_f7d574508ec10e8b" formatted="false">"啟用按鍵映射時隱藏"</string>
+    <string name="text_1dc1573bc9dcc79d" formatted="false">"一律自動隱藏"</string>
+    <string name="text_518d04cab4f4b4cc" formatted="false">"保持顯示"</string>
+    <string name="text_bfba86eadbd37ae1" formatted="false">"在操作頂部顯示麥克風"</string>
 </resources>

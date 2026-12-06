@@ -43,7 +43,7 @@ final class RemoteGamepadDialog implements AutoCloseable {
         body.addView(stop, new LinearLayout.LayoutParams(-1, ui.dp(48)));
         body.addView(ui.text(L10n.tr("仅转发所选实体手柄。进入后台或画中画会停止，返回后需手动开启。"), 12, false));
         ScrollView scroll = new ScrollView(activity); scroll.addView(body);
-        dialog = new AlertDialog.Builder(activity).setTitle(L10n.tr("实体手柄"))
+        dialog = ui.dialog(activity).setTitle(L10n.tr("实体手柄"))
                 .setView(scroll).setNegativeButton(L10n.tr("关闭"), null).create();
         dialog.setOnDismissListener(d -> dialog = null);
         dialog.show(); refreshDevices(); refresh();

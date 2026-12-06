@@ -152,12 +152,21 @@ final class NativeSession implements AutoCloseable {
     }};
     private final GamepadInput gamepadInput = new GamepadInput();
     private volatile boolean gamepadForeground;
+    private boolean viewOnlyRequested;
+    private boolean viewOnlyOnRtc;
+    boolean viewOnly() { return viewOnlyRequested; }
+    void setViewOnly(boolean enabled) {
+        // Queue behind releases for any buttons held before the mode changed.
+        viewOnlyRequested = enabled;
+        execute(() -> viewOnlyOnRtc = enabled);
+    }
     private long requestedGamepadGeneration;
     private volatile RemoteGamepad gamepad = new RemoteGamepad();
     private String gamepadReport = "", requestedGamepadDescriptor = "";
     private final java.util.concurrent.atomic.AtomicBoolean gamepadInputQueued = new java.util.concurrent.atomic.AtomicBoolean();
     RemoteGamepad gamepad() { return gamepad; }
     void setGamepadForeground(boolean value) {
+        value = value && !viewOnlyRequested;
         gamepadForeground = value;
         gamepadInput.foreground(value);
         if (!value) {
@@ -744,30 +753,30 @@ final class NativeSession implements AutoCloseable {
         });
     }
     void surface(Surface value) { execute(() -> { surface = value; if (handle != 0) nSurface(handle, value); }); }
-    void pointer(float x, float y, int flag, int wheel) { execute(() -> { if (connected) nPointer(handle, x, y, flag, wheel); }); }
+    void pointer(float x, float y, int flag, int wheel) { execute(() -> { if (connected && !viewOnlyOnRtc) nPointer(handle, x, y, flag, wheel); }); }
     void pointerRelative(int flag, float dx, float dy, int wheel) {
         execute(() -> {
-            if (connected && supportsRelativeMouse) nPointerRelative(handle, flag, dx, dy, wheel);
+            if (connected && !viewOnlyOnRtc && supportsRelativeMouse) nPointerRelative(handle, flag, dx, dy, wheel);
         });
     }
     static native String gameLayout(byte[] request);
     boolean supportsNativeTouch() { return supportsNativeTouch; }
     void touch(float[] points) {
-        execute(() -> { if (connected && supportsNativeTouch) nTouch(handle, touchDisplay, points); });
+        execute(() -> { if (connected && !viewOnlyOnRtc && supportsNativeTouch) nTouch(handle, touchDisplay, points); });
     }
     boolean supportsRelativeMouse() { return supportsRelativeMouse; }
     void gameInput(int control, float x, float y, int binding) {
         execute(() -> {
-            if (connected && (control != 2 || supportsRelativeMouse))
+            if (connected && !viewOnlyOnRtc && (control != 2 || supportsRelativeMouse))
                 nGameInput(handle, control, x, y, binding, supportsRelativeMouse);
         });
     }
-    void key(int code, boolean down) { execute(() -> { if (connected) nKey(handle, code, down); }); }
+    void key(int code, boolean down) { execute(() -> { if (connected && !viewOnlyOnRtc) nKey(handle, code, down); }); }
     void chord(int code,int[] modifiers) {
         if(closed||!connected)return;
         int[] keys=RemoteShortcuts.normalize(modifiers);
         execute(()->{
-            if(!connected)return;
+            if(!connected||viewOnlyOnRtc)return;
             try{for(int modifier:keys)nKey(handle,modifier,true);nKey(handle,code,true);}
             finally{nKey(handle,code,false);for(int i=keys.length-1;i>=0;i--)nKey(handle,keys[i],false);}
         });
@@ -775,11 +784,11 @@ final class NativeSession implements AutoCloseable {
     boolean textEdit(int deletions,String text) {
         byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
         boolean unicode=supportsTextInput;
-        if(closed||!connected||deletions<0||deletions>4096||bytes.length>16*1024||text.indexOf('\0')>=0)return false;
+        if(closed||!connected||viewOnlyRequested||deletions<0||deletions>4096||bytes.length>16*1024||text.indexOf('\0')>=0)return false;
         if(!unicode)for(char ch:text.toCharArray())if(KeyMap.ascii(ch)==0)return false;
         // Validate the entire edit before deleting anything. One RTC task preserves order.
         execute(()->{
-            if(!connected)return;
+            if(!connected||viewOnlyOnRtc)return;
             for(int i=0;i<deletions;i++){nKey(handle,8,true);nKey(handle,8,false);}
             if(unicode){if(bytes.length>0)nText(handle,bytes);}
             else for(char ch:text.toCharArray()){
@@ -820,7 +829,7 @@ final class NativeSession implements AutoCloseable {
         });
     }
     void secureAttention(){execute(()->{
-        boolean sent=connected&&nSecureAttention(handle);
+        boolean sent=connected&&!viewOnlyOnRtc&&nSecureAttention(handle);
         ui(()->listener.controlFeedback(sent?L10n.tr("已发送 Ctrl+Alt+Del"):L10n.tr("指令发送失败，请重试")));
     });}
     void sendFile(android.net.Uri uri){

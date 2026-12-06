@@ -23,6 +23,7 @@ final class BackgroundSession implements NativeSession.Listener {
     int signalState, selectedDisplay, width, height;
     boolean muted, remoteServiceAvailable, background, ended;
     boolean autoLandscape;
+    int lockedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     File receivedFile;
 
     BackgroundSession(Context context, NativeSession session, String host, int port, String remote) {

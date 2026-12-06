@@ -568,6 +568,12 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_e1506406a5bd8f02" formatted="false">"устройство"</string>
+    <string name="text_51da9693e6cbbbb4" formatted="false">"Центр управления"</string>
+    <string name="text_629ea49a5d93f997" formatted="false">"Быстрые действия"</string>
+    <string name="text_fa2b23aa788bc2eb" formatted="false">"Ввод и периферия"</string>
+    <string name="text_7c23cdc0498d95f4" formatted="false">"Файлы и буфер обмена"</string>
+    <string name="text_414b5b5f520862d4" formatted="false">"Подключение и безопасность"</string>
     <string name="text_0542b7f63404edef" formatted="false">"Мои устройства"</string>
     <string name="text_7867fffad32c880a" formatted="false">"Удалённая помощь"</string>
     <string name="text_311bb313fdeca6aa" formatted="false">"Аккаунт"</string>
@@ -592,4 +598,25 @@
     <string name="text_9590cee4daa07839" formatted="false">"Время ожидания запроса истекло"</string>
     <string name="text_9d2ca261281a158a" formatted="false">"Позже"</string>
     <string name="text_65d8f92232ae77b0" formatted="false">"Имя устройства"</string>
+    <string name="text_ed31fbb483ee1b0a" formatted="false">"Управление"</string>
+    <string name="text_4e1449e7d5e50593" formatted="false">"Экран"</string>
+    <string name="text_afb63a620bdcff15" formatted="false">"Безопасность"</string>
+    <string name="text_3c0d93f66b28da96" formatted="false">"Показать все окна"</string>
+    <string name="text_5a767b28ce1b0564" formatted="false">"Завершить сеанс"</string>
+    <string name="text_5809b1531fd7298a" formatted="false">"Повернуть экран"</string>
+    <string name="text_66fa8c7999229c6f" formatted="false">"Только просмотр"</string>
+    <string name="text_86250386dbe9dca0" formatted="false">"Полный экран"</string>
+    <string name="text_906fec90ace905e6" formatted="false">"Сенсорное управление"</string>
+    <string name="text_a34dc213ad56b0db" formatted="false">"Указатель мыши"</string>
+    <string name="text_324e52ddde0ab9d3" formatted="false">"Показать кнопки мыши"</string>
+    <string name="text_949926cfe6197f3c" formatted="false">"Периферия"</string>
+    <string name="text_86ffbbfc5084e14c" formatted="false">"Другие настройки"</string>
+    <string name="text_6c01a96ea61d7b81" formatted="false">"Включить раскладку управления"</string>
+    <string name="text_e585b96aaec14817" formatted="false">"Сменить раскладку"</string>
+    <string name="text_85fc3ea3a8c47c5a" formatted="false">"Изменить текущую раскладку"</string>
+    <string name="text_841a13a5b5a8741b" formatted="false">"Автоскрытие панели"</string>
+    <string name="text_f7d574508ec10e8b" formatted="false">"Скрывать при включённой раскладке"</string>
+    <string name="text_1dc1573bc9dcc79d" formatted="false">"Всегда скрывать"</string>
+    <string name="text_518d04cab4f4b4cc" formatted="false">"Не скрывать"</string>
+    <string name="text_bfba86eadbd37ae1" formatted="false">"Микрофон на панели быстрых действий"</string>
 </resources>

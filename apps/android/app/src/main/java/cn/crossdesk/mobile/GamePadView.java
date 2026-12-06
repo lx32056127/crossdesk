@@ -102,7 +102,7 @@ final class GamePadView extends FrameLayout {
         add.setVisibility(editing ? VISIBLE : GONE);
         add.setEnabled(canAdd);
     }
-    private void setEditing(boolean value) {
+    void setEditing(boolean value) {
         release();
         editing = value;
         selectedId = 0;
@@ -173,7 +173,7 @@ final class GamePadView extends FrameLayout {
             return k == -1 ? "LMB" : k == -2 ? "RMB" : "MMB";
         return keys.getOrDefault(k, "");
     }
-    private void chooseProfile() {
+    void chooseProfile() {
         List<String> rows = new ArrayList<>(names);
         rows.set(active, "✓ " + rows.get(active));
         if (canCopy)
@@ -181,7 +181,7 @@ final class GamePadView extends FrameLayout {
         rows.add(L10n.tr("重命名"));
         if (names.size() > 1)
             rows.add(L10n.tr("删除"));
-        new AlertDialog.Builder(getContext())
+        MobileUi.dialog(getContext(),true)
             .setTitle(L10n.tr("布局方案"))
             .setItems(rows.toArray(new String[0]),
                 (d, i) -> {
@@ -192,7 +192,7 @@ final class GamePadView extends FrameLayout {
                     else if (i == names.size() + (canCopy ? 1 : 0))
                         nameProfile(false);
                     else
-                        new AlertDialog.Builder(getContext())
+                        MobileUi.dialog(getContext(),true)
                             .setMessage(L10n.tr("删除") + " · " + names.get(active) + "?")
                             .setNegativeButton(L10n.tr("取消"), null)
                             .setPositiveButton(
@@ -209,7 +209,7 @@ final class GamePadView extends FrameLayout {
             input.setText(names.get(active));
             input.selectAll();
         }
-        AlertDialog dialog = new AlertDialog.Builder(getContext())
+        AlertDialog dialog = MobileUi.dialog(getContext(),true)
                                  .setTitle(L10n.tr(copy ? "复制布局" : "重命名"))
                                  .setView(input)
                                  .setNegativeButton(L10n.tr("取消"), null)
@@ -241,7 +241,7 @@ final class GamePadView extends FrameLayout {
         if (op.equals("bind"))
             labels.add(L10n.tr("删除"));
         for (int code : codes) labels.add(keyName(code));
-        return new AlertDialog.Builder(getContext())
+        return MobileUi.dialog(getContext(),true)
             .setTitle(L10n.tr(op.equals("add") ? "添加按键" : "游戏按键"))
             .setItems(labels.toArray(new String[0]),
                 (d, i) -> {
@@ -257,7 +257,7 @@ final class GamePadView extends FrameLayout {
             String[] labels = new String[4];
             for (int i = 0; i < 4; i++)
                 labels[i] = ARROWS[i] + "   " + keyName((directions >>> (8 * i)) & 255);
-            menu = new AlertDialog.Builder(getContext()).setTitle(L10n.tr("游戏按键"))
+            menu = MobileUi.dialog(getContext(),true).setTitle(L10n.tr("游戏按键"))
                        .setItems(labels, (d, i) -> keyDialog("direction", i).show());
         } else {
             menu = keyDialog("bind", c.id);
@@ -271,7 +271,7 @@ final class GamePadView extends FrameLayout {
         input.setText(String.valueOf(c.size));
         input.selectAll();
         String range = minSize + "% – " + maxSize + "%";
-        AlertDialog dialog = new AlertDialog.Builder(getContext())
+        AlertDialog dialog = MobileUi.dialog(getContext(),true)
             .setTitle(L10n.tr("调整大小")).setMessage(range).setView(input)
             .setNegativeButton(L10n.tr("取消"), null).setPositiveButton(L10n.tr("保存"), null).create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {

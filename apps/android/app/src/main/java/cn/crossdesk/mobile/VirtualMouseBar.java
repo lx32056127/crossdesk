@@ -37,8 +37,7 @@ final class VirtualMouseBar extends LinearLayout {
         pointer.lineTo(9, 19); pointer.lineTo(12, 17);
         pointer.lineTo(8, 10); pointer.lineTo(15, 10);
         pointer.close();
-        GradientDrawable shell = ui.background(Color.WHITE, 18);
-        shell.setStroke(ui.dp(.5f), 0xFFD4DAE2);
+        GradientDrawable shell=ui.background(Color.TRANSPARENT,0);
         setBackground(shell);
         setMotionEventSplittingEnabled(true);
         dragHandle = new FrameLayout(ui.context);
@@ -59,24 +58,9 @@ final class VirtualMouseBar extends LinearLayout {
         setContentDescription(L10n.tr("虚拟鼠标"));
     }
 
-    void drawPointer(Canvas canvas, float tipX, float tipY) {
-        int saved = canvas.save();
-        float density = getResources().getDisplayMetrics().density;
-        canvas.translate(tipX, tipY);
-        canvas.scale(density, density);
-        pointerPaint.setStrokeWidth(1f);
-        pointerPaint.setColor(Color.BLACK);
-        pointerPaint.setStyle(Paint.Style.STROKE);
-        canvas.drawPath(pointer, pointerPaint);
-        pointerPaint.setColor(Color.WHITE);
-        pointerPaint.setStyle(Paint.Style.FILL);
-        canvas.drawPath(pointer, pointerPaint);
-        canvas.restoreToCount(saved);
-    }
-
     @SuppressLint("ClickableViewAccessibility") // Touch sends real down/up; performClick serves accessibility only.
     private TextView key(String description, int index) {
-        TextView key = index == 1 ? new WheelKey(ui) : new TextView(ui.context);
+        TextView key = index == 1 ? new WheelKey(ui) : new MouseKey(ui,index);
         key.setGravity(android.view.Gravity.CENTER);
         key.setContentDescription(description);
         key.setClickable(true); key.setFocusable(true);
@@ -145,14 +129,28 @@ final class VirtualMouseBar extends LinearLayout {
     }
     private void highlight(TextView key, int index, boolean pressed) {
         key.setPressed(pressed);
-        key.setTextColor(pressed ? Color.WHITE : 0xB8303640);
-        // Narrow only the wheel's visible face; its 44 × 44 dp target remains.
-        GradientDrawable face = ui.background(pressed ? MobileUi.BLUE : 0xFFEDF0F4, 6);
-        float left = ui.dp(index == 0 ? 14 : 6), right = ui.dp(index == 2 ? 14 : 6);
-        face.setCornerRadii(new float[]{left,left,right,right,right,right,left,left});
-        int horizontal = ui.dp(index == 1 ? 13 : 1), vertical = ui.dp(index == 1 ? 7 : 2);
-        key.setBackground(new InsetDrawable(face, horizontal, vertical, horizontal, vertical));
+        key.setTextColor(pressed ? MobileUi.BLUE : 0xFFD6D7DB);
+        GradientDrawable face=ui.background(pressed?0xBB626269:0x99333338,index==1?8:30);
+        int horizontal=ui.dp(index==1?10:1),vertical=ui.dp(index==1?2:0);
+        key.setBackground(new InsetDrawable(face,horizontal,vertical,horizontal,vertical));
+        key.invalidate();
     }
+    private static final class MouseKey extends TextView {
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int side;
+        MouseKey(MobileUi ui,int side){super(ui.context);this.side=side;}
+        @Override protected void onDraw(Canvas canvas){
+            super.onDraw(canvas);canvas.save();
+            float density=getResources().getDisplayMetrics().density;
+            canvas.translate(getWidth()/2f,getHeight()/2f);canvas.scale(density,density);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(getCurrentTextColor());
+            canvas.drawRoundRect(-7,-10,7,10,6,6,paint);
+            paint.setColor(MobileUi.BLUE);
+            canvas.drawRoundRect(side==0?-6:0,-9,side==0?0:6,-1,2,2,paint);
+            canvas.restore();
+        }
+    }
+
     void cancelInput() {
         input.releaseAll();
     }

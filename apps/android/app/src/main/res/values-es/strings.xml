@@ -568,6 +568,12 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_e1506406a5bd8f02" formatted="false">"dispositivo"</string>
+    <string name="text_51da9693e6cbbbb4" formatted="false">"Centro de control"</string>
+    <string name="text_629ea49a5d93f997" formatted="false">"Herramientas rápidas"</string>
+    <string name="text_fa2b23aa788bc2eb" formatted="false">"Entrada y periféricos"</string>
+    <string name="text_7c23cdc0498d95f4" formatted="false">"Archivos y portapapeles"</string>
+    <string name="text_414b5b5f520862d4" formatted="false">"Conexión y seguridad"</string>
     <string name="text_0542b7f63404edef" formatted="false">"Mis dispositivos"</string>
     <string name="text_7867fffad32c880a" formatted="false">"Asistencia remota"</string>
     <string name="text_311bb313fdeca6aa" formatted="false">"Cuenta"</string>
@@ -592,4 +598,25 @@
     <string name="text_9590cee4daa07839" formatted="false">"Se agotó el tiempo de espera de la solicitud"</string>
     <string name="text_9d2ca261281a158a" formatted="false">"Más tarde"</string>
     <string name="text_65d8f92232ae77b0" formatted="false">"Nombre del dispositivo"</string>
+    <string name="text_ed31fbb483ee1b0a" formatted="false">"Controles"</string>
+    <string name="text_4e1449e7d5e50593" formatted="false">"Pantalla"</string>
+    <string name="text_afb63a620bdcff15" formatted="false">"Seguridad"</string>
+    <string name="text_3c0d93f66b28da96" formatted="false">"Mostrar todas las ventanas"</string>
+    <string name="text_5a767b28ce1b0564" formatted="false">"Finalizar sesión"</string>
+    <string name="text_5809b1531fd7298a" formatted="false">"Girar pantalla"</string>
+    <string name="text_66fa8c7999229c6f" formatted="false">"Solo vista"</string>
+    <string name="text_86250386dbe9dca0" formatted="false">"Pantalla completa"</string>
+    <string name="text_906fec90ace905e6" formatted="false">"Control táctil"</string>
+    <string name="text_a34dc213ad56b0db" formatted="false">"Puntero del ratón"</string>
+    <string name="text_324e52ddde0ab9d3" formatted="false">"Mostrar botones del ratón"</string>
+    <string name="text_949926cfe6197f3c" formatted="false">"Periféricos"</string>
+    <string name="text_86ffbbfc5084e14c" formatted="false">"Más ajustes"</string>
+    <string name="text_6c01a96ea61d7b81" formatted="false">"Activar asignación de teclas"</string>
+    <string name="text_e585b96aaec14817" formatted="false">"Cambiar distribución de controles"</string>
+    <string name="text_85fc3ea3a8c47c5a" formatted="false">"Editar distribución actual"</string>
+    <string name="text_841a13a5b5a8741b" formatted="false">"Ocultar barra automáticamente"</string>
+    <string name="text_f7d574508ec10e8b" formatted="false">"Ocultar con asignación de teclas activa"</string>
+    <string name="text_1dc1573bc9dcc79d" formatted="false">"Ocultar siempre automáticamente"</string>
+    <string name="text_518d04cab4f4b4cc" formatted="false">"Mantener visible"</string>
+    <string name="text_bfba86eadbd37ae1" formatted="false">"Mostrar micrófono en controles rápidos"</string>
 </resources>

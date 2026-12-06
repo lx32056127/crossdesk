@@ -429,3 +429,9 @@
 "远端系统已接受电源请求" = "O sistema remoto aceitou a solicitação de energia";
 "重启远端" = "Reiniciar o computador remoto";
 "锁定远端" = "Bloquear remoto";
+"设备" = "dispositivo";
+"控制中心" = "Central de controle";
+"常用工具" = "Ferramentas rápidas";
+"操作与外设" = "Entrada e periféricos";
+"文件与剪贴板" = "Arquivos e área de transferência";
+"连接与安全" = "Conexão e segurança";

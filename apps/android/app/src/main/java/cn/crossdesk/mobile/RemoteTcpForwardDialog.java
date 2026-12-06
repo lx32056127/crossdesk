@@ -52,7 +52,7 @@ final class RemoteTcpForwardDialog implements AutoCloseable {
         ui.gap(body, 12);
         body.addView(ui.text(L10n.tr("关闭面板不会停止转发；断开会话后所有转发停止，重新连接需手动启动。"), 12, false));
         ScrollView scroll = new ScrollView(activity); scroll.addView(body);
-        dialog = new AlertDialog.Builder(activity).setTitle(L10n.tr("TCP 端口转发"))
+        dialog = ui.dialog(activity).setTitle(L10n.tr("TCP 端口转发"))
                 .setView(scroll).setNegativeButton(L10n.tr("关闭"), null).create();
         dialog.setOnDismissListener(d -> dialog = null);
         dialog.show();

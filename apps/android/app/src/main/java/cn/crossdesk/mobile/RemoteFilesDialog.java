@@ -61,7 +61,7 @@ final class RemoteFilesDialog implements AutoCloseable {
         list.setOnItemLongClickListener((p, v, index, id) -> { operations(entries.get(index)); return true; });
         body.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         body.addView(ui.text(L10n.tr("点击文件查看操作，长按文件夹可重命名或移入回收站。"), 12, false));
-        dialog = new AlertDialog.Builder(activity).setTitle(L10n.tr("远程文件管理"))
+        dialog = ui.dialog(activity).setTitle(L10n.tr("远程文件管理"))
             .setView(body).setNegativeButton(L10n.tr("关闭"), null).create();
         dialog.setOnDismissListener(d -> { dialog = null; if (child != null) child.dismiss(); session.filesVisible(false); });
         session.filesVisible(true); dialog.show();
@@ -91,7 +91,7 @@ final class RemoteFilesDialog implements AutoCloseable {
     private void goToPath() {
         final long epoch = session.files().epoch;
         EditText input = new EditText(activity); input.setSingleLine(true); input.setText(session.files().path);
-        child = new AlertDialog.Builder(activity).setTitle(L10n.tr("前往路径")).setView(input)
+        child = ui.dialog(activity).setTitle(L10n.tr("前往路径")).setView(input)
             .setNegativeButton(L10n.tr("取消"), null).setPositiveButton(L10n.tr("打开"), (d, w) -> {
                 if (dialog != null && session.files().epoch == epoch) session.browseFiles(input.getText().toString());
             }).show();
@@ -106,12 +106,12 @@ final class RemoteFilesDialog implements AutoCloseable {
             if (session.files().canTrash) { names.add(L10n.tr("移入回收站")); ops.add("trash"); }
         }
         if (names.isEmpty()) return;
-        child = new AlertDialog.Builder(activity).setTitle(item.name).setItems(names.toArray(new String[0]), (d, which) -> {
+        child = ui.dialog(activity).setTitle(item.name).setItems(names.toArray(new String[0]), (d, which) -> {
             if (dialog == null || session.files().epoch != epoch) return;
             String op = ops.get(which);
             if (op.equals("rename")) name(op, item.path, item.name);
             else if (op.equals("trash")) {
-                child = new AlertDialog.Builder(activity).setTitle(L10n.tr("移入回收站？")).setMessage(item.path)
+                child = ui.dialog(activity).setTitle(L10n.tr("移入回收站？")).setMessage(item.path)
                     .setNegativeButton(L10n.tr("取消"), null).setPositiveButton(L10n.tr("移入回收站"), (dd, ww) -> command(op, item.path, "", epoch)).show();
             } else command(op, item.path, "", epoch);
         }).show();
@@ -120,7 +120,7 @@ final class RemoteFilesDialog implements AutoCloseable {
         if (!session.files().ready || session.files().mutationId != 0) return;
         final long epoch = session.files().epoch;
         EditText input = new EditText(activity); input.setSingleLine(true); input.setText(old); input.selectAll();
-        child = new AlertDialog.Builder(activity).setTitle(op.equals("mkdir") ? L10n.tr("新建文件夹") : L10n.tr("重命名"))
+        child = ui.dialog(activity).setTitle(op.equals("mkdir") ? L10n.tr("新建文件夹") : L10n.tr("重命名"))
             .setView(input).setNegativeButton(L10n.tr("取消"), null).setPositiveButton(L10n.tr("确定"), null).create();
         child.show(); child.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String value = input.getText().toString();

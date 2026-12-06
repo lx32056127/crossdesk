@@ -21,7 +21,7 @@ final class HomeLayout extends ScrollView {
                 super.onMeasure(widthSpec,MeasureSpec.makeMeasureSpec(panelHeight,MeasureSpec.EXACTLY));
             }
         };panels.setGravity(Gravity.TOP);
-        panels.setPadding(ui.dp(20),ui.dp(24),ui.dp(20),ui.dp(12));
+        panels.setPadding(ui.dp(20),ui.dp(12),ui.dp(20),ui.dp(12));
         panels.setClipChildren(false);panels.setClipToPadding(false);
         addView(panels,new LayoutParams(-1,-1));
     }

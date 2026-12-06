@@ -429,3 +429,9 @@
 "远端系统已接受电源请求" = "Le système distant a accepté la demande d’alimentation";
 "重启远端" = "Redémarrer l’ordinateur distant";
 "锁定远端" = "Verrouillage à distance";
+"设备" = "appareil";
+"控制中心" = "Centre de contrôle";
+"常用工具" = "Accès rapide";
+"操作与外设" = "Saisie et périphériques";
+"文件与剪贴板" = "Fichiers et presse-papiers";
+"连接与安全" = "Connexion et sécurité";

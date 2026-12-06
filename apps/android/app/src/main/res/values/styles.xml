@@ -1,9 +1,26 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#2E7ADB</item>
+        <item name="android:colorAccent">#3A7BFC</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">#F2F2F7</item>
+    </style>
+    <style name="MobileDialogTheme" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#3A7BFC</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowMinWidthMajor">68%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
+    <style name="RemoteDialogTheme" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#3A7BFC</item>
+        <item name="android:textColorPrimary">#F2F2F2</item>
+        <item name="android:textColorSecondary">#B3FFFFFF</item>
+        <item name="android:colorControlNormal">#B3FFFFFF</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowMinWidthMajor">68%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
     </style>
 </resources>

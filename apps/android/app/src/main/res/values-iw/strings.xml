@@ -568,6 +568,12 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_e1506406a5bd8f02" formatted="false">"מכשיר"</string>
+    <string name="text_51da9693e6cbbbb4" formatted="false">"מרכז הבקרה"</string>
+    <string name="text_629ea49a5d93f997" formatted="false">"כלים מהירים"</string>
+    <string name="text_fa2b23aa788bc2eb" formatted="false">"קלט וציוד היקפי"</string>
+    <string name="text_7c23cdc0498d95f4" formatted="false">"קבצים ולוח גזירים"</string>
+    <string name="text_414b5b5f520862d4" formatted="false">"חיבור ואבטחה"</string>
     <string name="text_0542b7f63404edef" formatted="false">"המכשירים שלי"</string>
     <string name="text_7867fffad32c880a" formatted="false">"סיוע מרחוק"</string>
     <string name="text_311bb313fdeca6aa" formatted="false">"חשבון"</string>
@@ -592,4 +598,25 @@
     <string name="text_9590cee4daa07839" formatted="false">"תם הזמן המוקצב לבקשת החשבון"</string>
     <string name="text_9d2ca261281a158a" formatted="false">"אחר כך"</string>
     <string name="text_65d8f92232ae77b0" formatted="false">"שם המכשיר"</string>
+    <string name="text_ed31fbb483ee1b0a" formatted="false">"בקרה"</string>
+    <string name="text_4e1449e7d5e50593" formatted="false">"תצוגה"</string>
+    <string name="text_afb63a620bdcff15" formatted="false">"אבטחה"</string>
+    <string name="text_3c0d93f66b28da96" formatted="false">"הצגת כל החלונות"</string>
+    <string name="text_5a767b28ce1b0564" formatted="false">"סיום ההפעלה"</string>
+    <string name="text_5809b1531fd7298a" formatted="false">"סיבוב המסך"</string>
+    <string name="text_66fa8c7999229c6f" formatted="false">"צפייה בלבד"</string>
+    <string name="text_86250386dbe9dca0" formatted="false">"מסך מלא"</string>
+    <string name="text_906fec90ace905e6" formatted="false">"שליטה במגע"</string>
+    <string name="text_a34dc213ad56b0db" formatted="false">"סמן העכבר"</string>
+    <string name="text_324e52ddde0ab9d3" formatted="false">"הצגת לחצני עכבר"</string>
+    <string name="text_949926cfe6197f3c" formatted="false">"ציוד היקפי"</string>
+    <string name="text_86ffbbfc5084e14c" formatted="false">"הגדרות נוספות"</string>
+    <string name="text_6c01a96ea61d7b81" formatted="false">"הפעלת מיפוי מקשים"</string>
+    <string name="text_e585b96aaec14817" formatted="false">"החלפת פריסת בקרה"</string>
+    <string name="text_85fc3ea3a8c47c5a" formatted="false">"עריכת הפריסה הנוכחית"</string>
+    <string name="text_841a13a5b5a8741b" formatted="false">"הסתרה אוטומטית של סרגל הכלים"</string>
+    <string name="text_f7d574508ec10e8b" formatted="false">"הסתרה כשמיפוי המקשים פעיל"</string>
+    <string name="text_1dc1573bc9dcc79d" formatted="false">"הסתרה אוטומטית תמיד"</string>
+    <string name="text_518d04cab4f4b4cc" formatted="false">"הצגה תמיד"</string>
+    <string name="text_bfba86eadbd37ae1" formatted="false">"הצגת מיקרופון בבקרה המהירה"</string>
 </resources>

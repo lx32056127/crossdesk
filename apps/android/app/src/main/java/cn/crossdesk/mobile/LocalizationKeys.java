@@ -574,6 +574,12 @@ final class LocalizationKeys {
         IDS.put("远程文件管理", R.string.text_c10f7f370ad7b701);
         IDS.put("限速", R.string.text_106a487eeea54e22);
         IDS.put("会话结束前请保存收到的文件。", R.string.text_12f2636b27b6e0f2);
+        IDS.put("设备", R.string.text_e1506406a5bd8f02);
+        IDS.put("控制中心", R.string.text_51da9693e6cbbbb4);
+        IDS.put("常用工具", R.string.text_629ea49a5d93f997);
+        IDS.put("操作与外设", R.string.text_fa2b23aa788bc2eb);
+        IDS.put("文件与剪贴板", R.string.text_7c23cdc0498d95f4);
+        IDS.put("连接与安全", R.string.text_414b5b5f520862d4);
         IDS.put("我的设备", R.string.text_0542b7f63404edef);
         IDS.put("远程协助", R.string.text_7867fffad32c880a);
         IDS.put("账号", R.string.text_311bb313fdeca6aa);
@@ -598,6 +604,27 @@ final class LocalizationKeys {
         IDS.put("账号请求超时", R.string.text_9590cee4daa07839);
         IDS.put("稍后", R.string.text_9d2ca261281a158a);
         IDS.put("设备名称", R.string.text_65d8f92232ae77b0);
+        IDS.put("操作", R.string.text_ed31fbb483ee1b0a);
+        IDS.put("显示", R.string.text_4e1449e7d5e50593);
+        IDS.put("安全", R.string.text_afb63a620bdcff15);
+        IDS.put("展示所有窗口", R.string.text_3c0d93f66b28da96);
+        IDS.put("退出远控", R.string.text_5a767b28ce1b0564);
+        IDS.put("旋转屏幕", R.string.text_5809b1531fd7298a);
+        IDS.put("仅观看", R.string.text_66fa8c7999229c6f);
+        IDS.put("全屏窗口", R.string.text_86250386dbe9dca0);
+        IDS.put("屏幕触控", R.string.text_906fec90ace905e6);
+        IDS.put("鼠标指针", R.string.text_a34dc213ad56b0db);
+        IDS.put("显示鼠标按键", R.string.text_324e52ddde0ab9d3);
+        IDS.put("外设", R.string.text_949926cfe6197f3c);
+        IDS.put("更多设置", R.string.text_86ffbbfc5084e14c);
+        IDS.put("启用按键映射", R.string.text_6c01a96ea61d7b81);
+        IDS.put("切换操控方案", R.string.text_e585b96aaec14817);
+        IDS.put("编辑当前方案", R.string.text_85fc3ea3a8c47c5a);
+        IDS.put("自动隐藏工具栏", R.string.text_841a13a5b5a8741b);
+        IDS.put("按键映射启用时隐藏", R.string.text_f7d574508ec10e8b);
+        IDS.put("全局隐藏", R.string.text_1dc1573bc9dcc79d);
+        IDS.put("不隐藏", R.string.text_518d04cab4f4b4cc);
+        IDS.put("在操作顶部显示麦克风", R.string.text_bfba86eadbd37ae1);
     }
     private LocalizationKeys() {}
 }

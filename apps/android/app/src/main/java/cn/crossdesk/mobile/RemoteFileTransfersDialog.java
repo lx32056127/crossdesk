@@ -27,7 +27,7 @@ final class RemoteFileTransfersDialog implements AutoCloseable {
         body.addView(ui.text(L10n.tr("会话结束前请保存收到的文件。"), 12, false));
         ScrollView scroll = new ScrollView(activity); tasks = ui.column(); scroll.addView(tasks);
         body.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        dialog = new AlertDialog.Builder(activity).setTitle(L10n.tr("文件传输进度")).setView(body)
+        dialog = ui.dialog(activity).setTitle(L10n.tr("文件传输进度")).setView(body)
             .setNegativeButton(L10n.tr("关闭"), null).create();
         dialog.setOnDismissListener(d -> { dialog = null; if (child != null) child.dismiss(); session.files().hideProgress(); session.filesVisible(false); });
         session.filesVisible(true); dialog.show();
@@ -92,7 +92,7 @@ final class RemoteFileTransfersDialog implements AutoCloseable {
         final long epoch = session.files().epoch;
         String[] labels = {L10n.tr("不限速"), "1 MiB/s", "5 MiB/s", "10 MiB/s"};
         long[] rates = {0, 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024};
-        child = new AlertDialog.Builder(activity).setTitle(L10n.tr("限速")).setItems(labels, (d, which) -> {
+        child = ui.dialog(activity).setTitle(L10n.tr("限速")).setItems(labels, (d, which) -> {
             var current = session.files().transfers.get(file.key());
             if (dialog != null && epoch == session.files().epoch && current != null && current.active()) command(current, "flow", current.paused, rates[which]);
         }).create();

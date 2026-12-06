@@ -76,7 +76,7 @@ struct RemoteSessionView: View {
     @State private var disconnectConfirmationVisible = false
     @State private var cursorPosition: CGPoint?
     @State private var statusMenuVisible = false
-    private static let orbDiameter: CGFloat = 54
+    private static let handleSize = CGSize(width: 44, height: 54)
     @State private var statusOrbDockedLeading = false
     @State private var statusOrbY: CGFloat = 44
     @State private var statusOrbIdle = false
@@ -310,7 +310,10 @@ struct RemoteSessionView: View {
         }
         .onValueChange(of: scenePhase) { phase in
             if phase != .active { mouseInput.releaseAll() }
-            if phase == .background { keyboardInputVisible = false }
+            if phase == .background {
+                keyboardInputVisible = false
+                statusMenuVisible = false
+            }
         }
         .onValueChange(of: keyboardInputVisible) { visible in
             if !visible {
@@ -454,7 +457,7 @@ struct RemoteSessionView: View {
         // positions and drag bounds clear the Dynamic Island in either orientation.
         GeometryReader { proxy in
             let containerSize = proxy.size
-            let radius = Self.orbDiameter / 2
+            let radius = Self.handleSize.width / 2
             let restingOrbCenter = constrainedOrbCenter(
                 CGPoint(x: statusOrbDockedLeading ? radius : containerSize.width - radius, y: statusOrbY),
                 in: containerSize
@@ -464,9 +467,8 @@ struct RemoteSessionView: View {
                         y: restingOrbCenter.y + statusOrbDragTranslation.height),
                 in: containerSize
             )
-            let menuColumns = containerSize.height < 400 && containerSize.width >= 400 ? 4 : 3
-            let panelWidth = min(max(1, containerSize.width - 16), menuColumns == 4
-                                 ? 380 : min(340, max(280, containerSize.width - 160)))
+            let panelWidth = min(430, max(1, containerSize.width - Self.handleSize.width - 16))
+            let menuColumns = panelWidth >= 316 ? 4 : 3
 
             ZStack(alignment: .topLeading) {
                 if gameActive && !statusMenuVisible && !disconnectConfirmationVisible && !showingFileImporter
@@ -494,7 +496,7 @@ struct RemoteSessionView: View {
                         }
                 }
 
-                FloatingMenuLayout(orbCenter: orbCenter, panelWidth: panelWidth) {
+                FloatingMenuLayout(orbCenter: orbCenter, handleWidth: Self.handleSize.width, panelWidth: panelWidth) {
                     if statusMenuVisible {
                         FloatingSessionMenu(
                             session: session,
@@ -543,17 +545,17 @@ struct RemoteSessionView: View {
                 .frame(width: containerSize.width, height: containerSize.height)
                 .allowsHitTesting(statusMenuVisible)
 
-                CrossDeskStatusOrb(isExpanded: statusMenuVisible)
-                    .frame(width: Self.orbDiameter, height: Self.orbDiameter)
-                    .contentShape(Circle())
+                SessionToolbarHandle(isExpanded: statusMenuVisible)
+                    .frame(width: Self.handleSize.width, height: Self.handleSize.height)
+                    .contentShape(RoundedRectangle(cornerRadius: 14))
                     .onHover { statusOrbHovered = $0 }
                     .gesture(orbGesture(from: restingOrbCenter, in: containerSize))
                     .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                         .updating($statusOrbPressed) { _, pressed, _ in pressed = true })
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { toggleStatusMenu() }
-                    .opacity(statusOrbIdle ? 0.5 : 1)
-                    .offset(x: statusOrbIdle ? (statusOrbDockedLeading ? -radius : radius) : 0)
+                    .opacity(statusOrbIdle ? 0.72 : 1)
+                    .offset(x: statusOrbIdle ? (statusOrbDockedLeading ? -radius : radius) * 0.6 : 0)
                     .animation(.easeOut(duration: 0.16), value: statusOrbIdle)
                     .position(orbCenter)
                     .frame(width: containerSize.width, height: containerSize.height)
@@ -690,8 +692,8 @@ struct RemoteSessionView: View {
     }
 
     private func constrainedOrbCenter(_ point: CGPoint, in size: CGSize) -> CGPoint {
-        let horizontalMargin = Self.orbDiameter / 2
-        let verticalMargin: CGFloat = 39
+        let horizontalMargin = Self.handleSize.width / 2
+        let verticalMargin = Self.handleSize.height / 2 + 4
         return CGPoint(
             x: min(max(point.x, horizontalMargin),
                    max(horizontalMargin, size.width - horizontalMargin)),
@@ -1184,44 +1186,19 @@ private struct RemoteComputerKeyboardRow: View {
     }
 }
 
-private struct CrossDeskStatusOrb: View {
+private struct SessionToolbarHandle: View {
     let isExpanded: Bool
 
-    private static let appIcon: UIImage? = {
-        let primaryIcon = (Bundle.main.infoDictionary?["CFBundleIcons"]
-            as? [String: Any])?["CFBundlePrimaryIcon"] as? [String: Any]
-        let iconName = primaryIcon?["CFBundleIconName"] as? String
-        let iconFiles = primaryIcon?["CFBundleIconFiles"] as? [String]
-        return iconName.flatMap(UIImage.init(named:))
-            ?? iconFiles?.last.flatMap(UIImage.init(named:))
-            ?? UIImage(named: "AppIcon")
-    }()
-
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            Circle()
-                .fill(Color(.secondarySystemBackground).opacity(0.96))
-
-            if let icon = Self.appIcon {
-                Image(uiImage: icon)
-                    .resizable()
-                    .scaledToFill()
-                    .clipShape(Circle())
-                    .padding(4)
-            } else {
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.blue)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .overlay {
-            Circle()
-                .stroke(Color.white.opacity(isExpanded ? 0.95 : 0.65),
-                        lineWidth: isExpanded ? 2 : 1)
-        }
-        .compositingGroup()
-        .accessibilityLabel(isExpanded ? NSLocalizedString("收起远程控制菜单", comment: "") : NSLocalizedString("展开远程控制菜单", comment: ""))
+        Image(systemName: isExpanded ? "chevron.up" : "line.3.horizontal.decrease")
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(red: 0.14, green: 0.17, blue: 0.22).opacity(0.95),
+                        in: RoundedRectangle(cornerRadius: 14))
+            .shadow(color: .black.opacity(0.32), radius: 7, y: 3)
+            .accessibilityLabel(isExpanded ? NSLocalizedString("收起远程控制菜单", comment: "") :
+                                NSLocalizedString("展开远程控制菜单", comment: ""))
     }
 }
 
@@ -1229,6 +1206,7 @@ private struct CrossDeskStatusOrb: View {
 /// preference update is needed when changing pages, text size or orientation.
 private struct FloatingMenuLayout: Layout {
     let orbCenter: CGPoint
+    let handleWidth: CGFloat
     let panelWidth: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
@@ -1242,8 +1220,8 @@ private struct FloatingMenuLayout: Layout {
         let size = menu.sizeThatFits(ProposedViewSize(
             width: panelWidth, height: max(0, bounds.height - 16)))
         let preferredX = orbCenter.x > bounds.width / 2
-            ? orbCenter.x - 39 - size.width / 2
-            : orbCenter.x + 39 + size.width / 2
+            ? orbCenter.x - handleWidth / 2 - 6 - size.width / 2
+            : orbCenter.x + handleWidth / 2 + 6 + size.width / 2
         let center = CGPoint(
             x: bounds.minX + min(max(preferredX, size.width / 2 + 8),
                                 bounds.width - size.width / 2 - 8),
@@ -1401,7 +1379,7 @@ private struct FloatingSessionMenu: View {
                     page = .controls
                 } label: {
                     Image(systemName: "chevron.left")
-                        .frame(width: 28, height: 32)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(NSLocalizedString("返回控制栏", comment: ""))
@@ -1412,18 +1390,30 @@ private struct FloatingSessionMenu: View {
                      page == .power ? NSLocalizedString("电源管理", comment: "") : NSLocalizedString("网络状态", comment: ""))
                     .font(.subheadline.weight(.semibold))
             } else {
-                Circle()
-                    .fill(session.isConnected ? Color.green : Color.orange)
-                    .frame(width: 9, height: 9)
-                Text(session.connectionStatus)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(NSLocalizedString("控制中心", comment: ""))
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(session.isConnected ? Color.green : Color.orange)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text(verbatim: session.connectionStatus + "  ·  " + session.remoteID)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
             }
             Spacer()
             Button(action: close) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title3)
                     .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(NSLocalizedString("关闭控制栏", comment: ""))
@@ -1454,55 +1444,10 @@ private struct FloatingSessionMenu: View {
                                       endpointsExpanded: $endpointsExpanded)
         } else {
             VStack(spacing: 9) {
-                LazyVGrid(columns: columns, spacing: 7) {
-                    FloatingControlButton(title: NSLocalizedString("实体手柄", comment: ""), symbol: "gamecontroller",
-                                          selected: session.remoteGamepad.active) {
-                        releaseMouse()
-                        page = .gamepad
-                    }.disabled(!session.isConnected)
-                    FloatingControlButton(title: NSLocalizedString("麦克风", comment: ""), symbol: "mic",
-                                          selected: session.remoteMicrophone.active) {
-                        releaseMouse()
-                        page = .microphone
-                    }.disabled(!session.isConnected)
-                    FloatingControlButton(title: NSLocalizedString("远程终端", comment: ""), symbol: "terminal") {
-                        releaseMouse()
-                        showTerminal = true
-                    }.disabled(!session.isConnected)
-                    FloatingControlButton(title: NSLocalizedString("端口映射", comment: ""), symbol: "network") {
-                        releaseMouse()
-                        page = .tcpForward
-                    }.disabled(!session.isConnected)
-                    FloatingControlButton(title: NSLocalizedString("电源管理", comment: ""), symbol: "power") {
-                        releaseMouse()
-                        page = .power
-                    }.disabled(!session.isConnected)
-                    if session.isConnected {
-                        FloatingControlButton(title: gameActive ? NSLocalizedString("退出游戏模式", comment: "") : NSLocalizedString("游戏模式", comment: ""),
-                                              symbol: "gamecontroller", selected: gameActive, action: toggleGame)
-                    }
+                toolGroup(NSLocalizedString("常用工具", comment: "")) {
                     if !gameActive {
                         FloatingControlButton(title: NSLocalizedString("键盘", comment: ""), symbol: "keyboard",
                                               action: showKeyboard)
-                        if session.supportsNativeTouch {
-                            FloatingControlButton(title: NSLocalizedString("原生触控", comment: ""),
-                                                  symbol: "hand.point.up.left", selected: session.nativeTouchEnabled) {
-                                releaseMouse()
-                                session.nativeTouchEnabled.toggle()
-                            }
-                        }
-                        if !session.nativeTouchEnabled {
-                            FloatingControlButton(title: virtualMouseVisible ? NSLocalizedString("收起鼠标", comment: "") : NSLocalizedString("虚拟鼠标", comment: ""),
-                                                  symbol: "computermouse", action: toggleMouse)
-                            FloatingControlButton(
-                                title: session.mouseControlMode == .relative ? NSLocalizedString("相对鼠标", comment: "") : NSLocalizedString("绝对鼠标", comment: ""),
-                                symbol: "computermouse",
-                                action: {
-                                    session.mouseControlMode = session.mouseControlMode == .relative
-                                        ? .absolute : .relative
-                                }
-                            )
-                        }
                     }
                     Menu {
                         ForEach(Array(session.displays.enumerated()), id: \.offset) { index, name in
@@ -1530,9 +1475,62 @@ private struct FloatingSessionMenu: View {
                         symbol: session.audioEnabled ? "speaker.wave.2" : "speaker.slash",
                         action: session.toggleAudio
                     )
+                }
+                toolGroup(NSLocalizedString("操作与外设", comment: "")) {
+                    if session.isConnected {
+                        FloatingControlButton(title: gameActive ? NSLocalizedString("退出游戏模式", comment: "") : NSLocalizedString("游戏模式", comment: ""),
+                                              symbol: "gamecontroller", selected: gameActive, action: toggleGame)
+                    }
+                    if !gameActive {
+        if session.supportsNativeTouch {
+                            FloatingControlButton(title: NSLocalizedString("原生触控", comment: ""),
+                                                  symbol: "hand.point.up.left", selected: session.nativeTouchEnabled) {
+                                releaseMouse()
+                                session.nativeTouchEnabled.toggle()
+                            }
+                        }
+                        if !session.nativeTouchEnabled {
+                            FloatingControlButton(title: virtualMouseVisible ? NSLocalizedString("收起鼠标", comment: "") : NSLocalizedString("虚拟鼠标", comment: ""),
+                                                  symbol: "computermouse", action: toggleMouse)
+                            FloatingControlButton(
+                                title: session.mouseControlMode == .relative ? NSLocalizedString("相对鼠标", comment: "") : NSLocalizedString("绝对鼠标", comment: ""),
+                                symbol: "computermouse",
+                                action: {
+                                    session.mouseControlMode = session.mouseControlMode == .relative
+                                        ? .absolute : .relative
+                                }
+                            )
+                        }
+                    }
+                    FloatingControlButton(title: NSLocalizedString("实体手柄", comment: ""), symbol: "gamecontroller",
+                                          selected: session.remoteGamepad.active) {
+                        releaseMouse()
+                        page = .gamepad
+                    }.disabled(!session.isConnected)
+                    FloatingControlButton(title: NSLocalizedString("麦克风", comment: ""), symbol: "mic",
+                                          selected: session.remoteMicrophone.active) {
+                        releaseMouse()
+                        page = .microphone
+                    }.disabled(!session.isConnected)
+                }
+                toolGroup(NSLocalizedString("文件与剪贴板", comment: "")) {
                     FloatingControlButton(title: NSLocalizedString("发送文件", comment: ""),
                                           symbol: "folder.badge.plus",
                                           action: chooseFile)
+                    FloatingControlButton(title: NSLocalizedString("剪贴板", comment: ""), symbol: "doc.on.clipboard",
+                                          action: session.sendClipboard)
+                        .disabled(!session.clipboardSendEnabled)
+                }
+                Toggle(NSLocalizedString("剪贴板：本机 → 远端", comment: ""), isOn: Binding(
+                    get: { session.clipboardSendEnabled },
+                    set: { session.setClipboardPolicy(send: $0, receive: session.clipboardReceiveEnabled) }))
+                    .font(.caption).toggleStyle(.switch)
+                Toggle(NSLocalizedString("剪贴板：远端 → 本机", comment: ""), isOn: Binding(
+                    get: { session.clipboardReceiveEnabled },
+                    set: { session.setClipboardPolicy(send: session.clipboardSendEnabled, receive: $0) }))
+                    .font(.caption).toggleStyle(.switch)
+
+                toolGroup(NSLocalizedString("连接与安全", comment: "")) {
                     FloatingControlButton(title: NSLocalizedString("网络状态", comment: ""), symbol: "chart.bar.xaxis") {
                         endpointsExpanded = false
                         page = .networkStats
@@ -1542,9 +1540,6 @@ private struct FloatingSessionMenu: View {
                                               symbol: "lock.trianglebadge.exclamationmark",
                                               action: session.sendSecureAttention)
                     }
-                    FloatingControlButton(title: NSLocalizedString("剪贴板", comment: ""), symbol: "doc.on.clipboard",
-                                          action: session.sendClipboard)
-                        .disabled(!session.clipboardSendEnabled)
                     if session.privacyScreen.desktopAvailable {
                         FloatingControlButton(
                             title: session.privacyScreen.buttonTitle(at: session.privacyClock),
@@ -1558,16 +1553,19 @@ private struct FloatingSessionMenu: View {
                         .accessibilityValue(session.privacyScreen.status(at: session.privacyClock))
                         .accessibilityHint(session.privacyScreen.active ? NSLocalizedString("关闭隐私屏", comment: "") : NSLocalizedString("开启隐私屏", comment: ""))
                     }
+                    FloatingControlButton(title: NSLocalizedString("远程终端", comment: ""), symbol: "terminal") {
+                        releaseMouse()
+                        showTerminal = true
+                    }.disabled(!session.isConnected)
+                    FloatingControlButton(title: NSLocalizedString("端口映射", comment: ""), symbol: "network") {
+                        releaseMouse()
+                        page = .tcpForward
+                    }.disabled(!session.isConnected)
+                    FloatingControlButton(title: NSLocalizedString("电源管理", comment: ""), symbol: "power") {
+                        releaseMouse()
+                        page = .power
+                    }.disabled(!session.isConnected)
                 }
-
-                Toggle(NSLocalizedString("剪贴板：本机 → 远端", comment: ""), isOn: Binding(
-                    get: { session.clipboardSendEnabled },
-                    set: { session.setClipboardPolicy(send: $0, receive: session.clipboardReceiveEnabled) }))
-                    .font(.caption).toggleStyle(.switch)
-                Toggle(NSLocalizedString("剪贴板：远端 → 本机", comment: ""), isOn: Binding(
-                    get: { session.clipboardReceiveEnabled },
-                    set: { session.setClipboardPolicy(send: session.clipboardSendEnabled, receive: $0) }))
-                    .font(.caption).toggleStyle(.switch)
 
                 let privacyFeedback = session.privacyScreen.feedback(at: session.privacyClock)
                 if !privacyFeedback.isEmpty {
@@ -1600,6 +1598,16 @@ private struct FloatingSessionMenu: View {
                     }
                 }
             }
+        }
+    }
+
+    private func toolGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: columns, spacing: 6, content: content)
         }
     }
 
@@ -1906,7 +1914,7 @@ private struct FloatingControlButton: View {
 
     var body: some View {
         Button(action: action) {
-            FloatingControlLabel(title: title, symbol: symbol)
+            FloatingControlLabel(title: title, symbol: symbol, selected: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1916,6 +1924,7 @@ private struct FloatingControlButton: View {
 private struct FloatingControlLabel: View {
     let title: String
     let symbol: String
+    var selected = false
 
     var body: some View {
         VStack(spacing: 4) {
@@ -1927,10 +1936,10 @@ private struct FloatingControlLabel: View {
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.72)
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(selected ? Color.accentColor : Color.primary)
         .frame(maxWidth: .infinity)
-        .frame(height: 52)
-        .background(Color.primary.opacity(0.07),
+        .frame(height: 54)
+        .background(selected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.07),
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }

@@ -186,8 +186,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         // Remote controls own the IME inset. Android 11–14 otherwise also resize
         // the content, unlike Android 15's enforced edge-to-edge layout.
         if(android.os.Build.VERSION.SDK_INT>=30&&android.os.Build.VERSION.SDK_INT<35)getWindow().setDecorFitsSystemWindows(!dark);
-        accountTitle=null;accountList=null;accountHomePane=null;assistHomePane=null;homeTabs=null;
         signalBadge=null;identitySummary=null;announcementBadge=null;announcementView=null;announcementRefresh=null;
+        accountTitle=null;accountList=null;accountHomePane=null;assistHomePane=null;homeTabs=null;
         settingsUpdateDot=null;aboutUpdateDot=null;settingsUpdateButton=null;aboutUpdateRow=null;aboutUpdateLabel=null;
         previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentGrid=null;
         canvas=new FrameLayout(this);canvas.setBackgroundColor(dark?Color.BLACK:BACKGROUND);
@@ -362,9 +362,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void showConnectionMessage(){
         if(pendingConnectionMessage.isEmpty()||!foreground||isFinishing()||isDestroyed())return;
         if(connectionDialog!=null)connectionDialog.dismiss();
-        if(accountDialog!=null)accountDialog.dismiss();
-        mainHandler.removeCallbacks(accountRefresh);
-        connectionDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("连接提示")).setMessage(pendingConnectionMessage).setPositiveButton(L10n.tr("确定"),null).create();
+        connectionDialog=MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("连接提示")).setMessage(pendingConnectionMessage).setPositiveButton(L10n.tr("确定"),null).create();
         connectionDialog.setOnDismissListener(dialog->connectionDialog=null);
         pendingConnectionMessage="";connectionDialog.show();
     }
@@ -412,7 +410,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         java.util.Collections.addAll(filters, groups);
         String[] labels = new String[filters.size()];
         for (int i = 0; i < labels.length; i++) labels[i] = recentGroupLabel(filters.get(i));
-        AlertDialog.Builder picker = new AlertDialog.Builder(this).setTitle(L10n.tr("分组"))
+        AlertDialog.Builder picker = MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("分组"))
             .setSingleChoiceItems(labels, filters.indexOf(recentFilter), (dialog, index) -> {
                 if (!server.equals(serverKey())) return;
                 recentFilter = filters.get(index);
@@ -421,14 +419,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             });
         if (groups.length > 0) {
             picker.setNeutralButton(L10n.tr("删除分组"), (dialog, which) ->
-                new AlertDialog.Builder(this).setTitle(L10n.tr("删除分组"))
+                MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("删除分组"))
                     .setItems(groups, (list, index) -> confirmDeleteGroup(server, groups[index]))
                     .setNegativeButton(L10n.tr("取消"), null).show());
         }
         picker.show();
     }
     private void confirmDeleteGroup(String server, String group) {
-        new AlertDialog.Builder(this).setTitle(group).setMessage(L10n.tr("组内设备和连接记录将保留。"))
+        MobileUi.dialog(this, page.equals("session")).setTitle(group).setMessage(L10n.tr("组内设备和连接记录将保留。"))
             .setNegativeButton(L10n.tr("取消"), null)
             .setPositiveButton(L10n.tr("删除分组"), (dialog, which) -> {
                 if (!server.equals(serverKey())) return;
@@ -474,7 +472,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void showRecentActions(String server, JSONObject item) {
         String id = item.optString("id");
         String[] actions = {L10n.tr("连接"), L10n.tr("修改名称"), L10n.tr("修改分组"), L10n.tr("删除记录")};
-        new AlertDialog.Builder(this).setTitle(RecentConnections.displayName(item)).setItems(actions, (dialog, index) -> {
+        MobileUi.dialog(this, page.equals("session")).setTitle(RecentConnections.displayName(item)).setItems(actions, (dialog, index) -> {
             switch (index) {
                 case 0: promptConnection(id); break;
                 case 1: editRecentDevice(server, item, false); break;
@@ -500,7 +498,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         fields.addView(input, ui.size(-1, 48));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(fields);
-        new AlertDialog.Builder(this).setTitle(editGroups ? L10n.tr("修改分组") : L10n.tr("修改名称"))
+        MobileUi.dialog(this, page.equals("session")).setTitle(editGroups ? L10n.tr("修改分组") : L10n.tr("修改名称"))
             .setView(scroll).setNegativeButton(L10n.tr("取消"), null)
             .setPositiveButton(L10n.tr("保存"), (dialog, which) -> {
                 String value = input.getText().toString().trim();
@@ -578,9 +576,26 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void passwordSheet(String id,String error,boolean rememberDefault){
         Dialog dialog=new Dialog(this);passwordDialog=dialog;LinearLayout sheet=column();sheet.setPadding(dp(22),dp(10),dp(22),dp(22));sheet.setBackground(ui.background(BACKGROUND,24));
         View handle=new View(this);handle.setBackground(ui.background(0xFFC6C6CB,3));LinearLayout.LayoutParams hp=ui.size(36,5);hp.gravity=Gravity.CENTER;sheet.addView(handle,hp);ui.gap(sheet,20);
-        LinearLayout header=row(),titles=column();titles.addView(text(L10n.tr("连接远程桌面"),22,true));ui.gap(titles,5);TextView subtitle=text(id.contains(":") ? id : L10n.format("对端 ID  {0}",id),15,false);subtitle.setTextColor(SECONDARY);titles.addView(subtitle);header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));header.addView(ui.iconButton("close",L10n.tr("关闭"),dialog::dismiss),ui.size(36,36));sheet.addView(header);ui.gap(sheet,18);
-        LinearLayout passwordRow=row();ui.card(passwordRow,10);EditText password=field(L10n.tr(id.contains(":") ? "IP 直连密码" : "访问密码"),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setBackgroundColor(Color.TRANSPARENT);passwordRow.addView(password,new LinearLayout.LayoutParams(0,dp(50),1));
-        View eye=ui.iconButton("eye",L10n.tr("显示密码"),()->{boolean hidden=password.getTransformationMethod()!=null;password.setTransformationMethod(hidden?null:PasswordTransformationMethod.getInstance());password.setSelection(password.length());});passwordRow.addView(eye,ui.size(44,44));sheet.addView(passwordRow);ui.gap(sheet,18);
+        LinearLayout header=row(),titles=column();FrameLayout badge=new FrameLayout(this);badge.setBackground(ui.background(0xFFE2EEFF,12));badge.addView(ui.icon("lock",BLUE),new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));LinearLayout.LayoutParams badgeParams=ui.size(44,44);badgeParams.setMarginEnd(dp(12));header.addView(badge,badgeParams);titles.addView(text(L10n.tr("连接远程桌面"),22,true));ui.gap(titles,5);TextView subtitle=text(id.contains(":") ? id : L10n.format("对端 ID  {0}",id),15,false);subtitle.setTextColor(SECONDARY);titles.addView(subtitle);header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));header.addView(ui.iconButton("close",L10n.tr("关闭"),dialog::dismiss),ui.size(36,36));sheet.addView(header);ui.gap(sheet,18);
+        LinearLayout passwordRow = row();
+        ui.card(passwordRow, 10);
+        EditText password = field(L10n.tr(id.contains(":") ? "IP 直连密码" : "访问密码"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setTransformationMethod(PasswordTransformationMethod.getInstance());
+        password.setBackgroundColor(Color.TRANSPARENT);
+        passwordRow.addView(password, new LinearLayout.LayoutParams(0, dp(50), 1));
+        FrameLayout eye = (FrameLayout) ui.iconButton("eye", L10n.tr("显示密码"), () -> {});
+        MobileUi.Icon eyeIcon = (MobileUi.Icon) eye.getChildAt(0);
+        eye.setOnClickListener(v -> {
+            boolean reveal = password.getTransformationMethod() instanceof PasswordTransformationMethod;
+            password.setTransformationMethod(reveal ? null : PasswordTransformationMethod.getInstance());
+            eyeIcon.setName(reveal ? "eye_off" : "eye");
+            eye.setContentDescription(L10n.tr(reveal ? "隐藏密码" : "显示密码"));
+            password.setSelection(password.length());
+        });
+        passwordRow.addView(eye, ui.size(44, 44));
+        sheet.addView(passwordRow);
+        ui.gap(sheet, 18);
         LinearLayout save=row(),saveText=column();saveText.addView(text(L10n.tr("保存密码"),15,true));ui.gap(saveText,3);TextView security=text(L10n.tr("密码将加密保存在本机 Android Keystore 中"),11,false);security.setTextColor(SECONDARY);saveText.addView(security);save.addView(saveText,new LinearLayout.LayoutParams(0,-2,1));Switch remember=new Switch(this);remember.setContentDescription(L10n.tr("保存密码"));save.addView(remember);sheet.addView(save);
         remember.setChecked(rememberDefault);
         ui.gap(sheet,18);TextView connect=ui.primary(L10n.tr("连接"),()->{
@@ -625,7 +640,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void showProgress(){
         Dialog dialog=new Dialog(this);progressDialog=dialog;LinearLayout card=column();ui.card(card,24);card.setGravity(Gravity.CENTER_HORIZONTAL);LinearLayout body=column();body.setGravity(Gravity.CENTER);body.setPadding(dp(26),dp(24),dp(26),dp(20));
-        ProgressBar spinner=new ProgressBar(this);spinner.setIndeterminateTintList(ColorStateList.valueOf(BLUE));body.addView(spinner,ui.size(34,34));ui.gap(body,14);TextView title=text(L10n.tr("正在连接"),20,true);title.setGravity(Gravity.CENTER);body.addView(title);ui.gap(body,6);status=text(L10n.tr(connectedRemote.contains(":") ? "正在建立安全连接…" : "正在连接信令服务器…"),14,false);status.setGravity(Gravity.CENTER);status.setTextColor(SECONDARY);status.setMinHeight(dp(36));body.addView(status);card.addView(body,ui.size(-1,-2));ui.divider(card);card.addView(ui.action(L10n.tr("取消连接"),RED,()->end("")),ui.size(-1,46));
+        ProgressBar spinner=new ProgressBar(this);spinner.setIndeterminateTintList(ColorStateList.valueOf(BLUE));body.addView(spinner,ui.size(34,34));ui.gap(body,14);TextView title=text(L10n.tr("正在连接"),20,true);title.setGravity(Gravity.CENTER);body.addView(title);ui.gap(body,5);TextView target=text(formatId(connectedRemote),13,true);target.setTextColor(BLUE);target.setSingleLine();target.setEllipsize(TextUtils.TruncateAt.MIDDLE);body.addView(target,ui.size(-1,-2));target.setGravity(Gravity.CENTER);ui.gap(body,8);status=text(L10n.tr(connectedRemote.contains(":") ? "正在建立安全连接…" : "正在连接信令服务器…"),14,false);status.setGravity(Gravity.CENTER);status.setTextColor(SECONDARY);status.setMinHeight(dp(36));body.addView(status);card.addView(body,ui.size(-1,-2));ui.divider(card);card.addView(ui.action(L10n.tr("取消连接"),RED,()->end("")),ui.size(-1,46));
         dialog.setContentView(card);dialog.setCanceledOnTouchOutside(false);dialog.setOnCancelListener(d->end(""));Window w=dialog.getWindow();if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setDimAmount(.08f);}dialog.show();if(w!=null)w.setLayout(dp(292),-2);
     }
     private void sessionScreen(boolean autoLandscape){
@@ -633,8 +648,28 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         // Video, cursor and touch input must share the area inside system bars
         // and display cutouts; fitting to the outer canvas hides image edges.
         safeArea.addView(video,0,new FrameLayout.LayoutParams(-1,-1));
-        controls=new SessionControls(this,ui,video::setKeyboardInset,new SessionControls.Actions(){
+        controls=new SessionControls(this,new MobileUi(this,true),video::setKeyboardInset,new SessionControls.Actions(){
             public void disconnect(){confirmDisconnect();}public void display(){selectDisplay();}public void clipboard(){MainActivity.this.clipboard();}
+            public void rotate(){remoteOrientation.rotate(!isTablet() && !isInMultiWindowMode());}
+            public void showDesktop() {
+                if (!ready || session == null) return;
+                boolean mac = hostPlatform.equals("macos");
+                session.chord(mac ? 0x72 : 0x44, new int[]{0x5B});
+            }
+            public void showWindows() {
+                if (!ready || session == null) return;
+                switch (hostPlatform) {
+                    case "macos" -> session.chord(0x26, new int[]{0x11});
+                    case "windows" -> session.chord(0x09, new int[]{0x5B});
+                    default -> session.chord(0x09, new int[]{0x12});
+                }
+            }
+            public void viewOnly(boolean enabled) {
+                if (session == null) return;
+                releaseKeys();
+                session.setViewOnly(enabled);
+                session.setGamepadForeground(activityResumed && !isInPictureInPictureMode());
+            }
             public void sendFile(){chooseFile();}public void saveFile(){saveReceivedFile();}public void secureAttention(){MainActivity.this.secureAttention();}
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
             public void microphone(){toggleMicrophone();}
@@ -644,7 +679,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void terminal(){openTerminalDialog();}
             public void files(){openFilesDialog();}
             public void transfers(){openFileTransfers(false);}
-            public void gamepadMenuChanged(boolean open){if(session!=null)session.setGamepadMenuOpen(open);}
+            public void gamepadMenuChanged(boolean open){
+                if(open)releaseKeys();
+                if(session!=null)session.setGamepadMenuOpen(open);
+            }
             public void key(int code){tapKey(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){if(ready&&session!=null)session.chord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
@@ -654,13 +692,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void videoSettings(int field,int value){RemoteVideoSettings.Values old=MainActivity.this.videoSettings.selection;updateVideoSettings(field==2?loadVideoProfile(value):new RemoteVideoSettings.Values(field==0?value:old.quality,field==1?value:old.frameRate,old.preference,field==3?value:old.bitrateMbps));}
         });controls.setHostPlatform(hostPlatform);controls.setRelative(preferences.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.attachGamePad(session,video);
+        controls.setViewOnly(session.viewOnly());
         session.setMicrophoneForeground(activityResumed&&!isInPictureInPictureMode());
         session.setGamepadForeground(activityResumed&&!isInPictureInPictureMode());
         session.setGamepadFocused(hasWindowFocus());
         session.setGamepadMenuOpen(false);
         microphoneChanged();
         video.videoBottomChanged = controls::videoBottomChanged;
-        controls.attachMouseBar(safeArea,safeArea.indexOfChild(root),new VirtualMouseBar(ui,video.mouseInput));
+        controls.attachMouseBar(safeArea,safeArea.indexOfChild(root),new VirtualMouseBar(new MobileUi(this,true),video.mouseInput));
         privacyChanged();
         video.remoteFocusChanged=()->{if(controls!=null)controls.resetKeyboardContext();};
         controls.requestApplyInsets();
@@ -669,7 +708,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
         pictureInPicture.connected();updatePictureInPicture();
     }
-    private void confirmDisconnect(){disconnectDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("断开远程连接？")).setMessage(L10n.tr("断开后将返回首页")).setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("断开连接"),(d,w)->end("")).show();}
+    private void confirmDisconnect(){disconnectDialog=MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("断开远程连接？")).setMessage(L10n.tr("断开后将返回首页")).setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("断开连接"),(d,w)->end("")).show();}
     private void end(String reason){
         closeRemoteToolDialogs();
         dismissPrivacyUnlockDialog();
@@ -730,7 +769,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if(info==null){toast(L10n.tr("安全存储不可用，请解锁设备后重试"));return;}
             TextView fingerprint=text(info.optString("fingerprint").replaceAll("(.{4})(?!$)","$1 "),14,false);
             fingerprint.setTypeface(android.graphics.Typeface.MONOSPACE);fingerprint.setTextIsSelectable(true);fingerprint.setPadding(dp(24),dp(16),dp(24),dp(16));
-            new AlertDialog.Builder(this).setTitle(L10n.tr("本机配对信息"))
+            MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("本机配对信息"))
                 .setMessage(L10n.tr("将配对信息添加到被控端的可信设备列表，并核对指纹。"))
                 .setView(fingerprint).setNegativeButton(L10n.tr("取消"),null)
                 .setPositiveButton(L10n.tr("复制配对信息"),(dialog,which)->{
@@ -740,13 +779,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
     }
     private void confirmPreviewSaving(){
-        previewDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("保存远程画面预览？"))
+        previewDialog=MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("保存远程画面预览？"))
             .setMessage(L10n.tr("预览可能包含远程电脑上的个人或工作信息。开启后，每次连接会自动将一张画面保存在本机并显示在最近连接中。你可以随时关闭并清除。"))
             .setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("开启保存"),(d,w)->previews.setEnabled(true)).show();
         previewDialog.setOnDismissListener(d->{previewDialog=null;renderPreviews();});
     }
     private void confirmClearPreviews(){
-        previewDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("清除预览图？"))
+        previewDialog=MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("清除预览图？"))
             .setMessage(L10n.tr("将删除本机保存的所有远程预览图，保留连接记录和密码。")+(previews.enabled()?L10n.tr("后续连接仍会保存新的预览图。"):""))
             .setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("清除"),(d,w)->previews.clear()).show();
         previewDialog.setOnDismissListener(d->previewDialog=null);
@@ -1068,7 +1107,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (enabled) hours.setVisibility(View.GONE);
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(form);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("本机双重认证").setView(scroll)
+        AlertDialog.Builder builder = MobileUi.dialog(this, page.equals("session")).setTitle("本机双重认证").setView(scroll)
             .setNegativeButton("取消", null).setPositiveButton(enabled ? "关闭 2FA" : "启用", null);
         if (enabled) builder.setNeutralButton("撤销限时授权", (d,w) ->
             toast("ok".equals(NativeSession.nHostFactor(path,"revoke","","",0)) ? "授权已撤销" : "撤销失败"));
@@ -1229,7 +1268,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         code.setSingleLine(true);
         code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6)});
-        new AlertDialog.Builder(this).setTitle("设备 " + device + " 需要动态验证码").setView(code)
+        MobileUi.dialog(this, page.equals("session")).setTitle("设备 " + device + " 需要动态验证码").setView(code)
             .setCancelable(false).setNegativeButton("取消连接", (d,w) -> owner.close())
             .setPositiveButton("验证", (d,w) -> {
                 if (owner == session) owner.submitOtp(nonce, code.getText().toString());
@@ -1291,7 +1330,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void privacyPage(){
         LinearLayout content=formPage("privacy",L10n.tr("隐私与授权"),this::settings);LinearLayout card=section(content,"");boolean consent=preferences.getBoolean("networkConsent",false);link(card,L10n.tr("授权状态"),consent?L10n.tr("已授权"):L10n.tr("未授权"),()->{});ui.divider(card);link(card,L10n.tr("隐私政策"),"",this::privacyPolicyPage);
         footer(content,L10n.tr("设备身份及选择保存的访问密码使用 Android Keystore 加密。连接记录仅保存在本机，不纳入设备备份。剪贴板内容在结束会话时清除。离开应用后通过画中画或连接通知保持会话，可在应用或通知中断开。"));
-        if(consent)content.addView(ui.action(L10n.tr("撤回联网授权"),RED,()->new AlertDialog.Builder(this).setTitle(L10n.tr("撤回联网授权？")).setMessage(L10n.tr("撤回后将停止远程连接、关闭画面预览保存并清除已有预览。连接记录和密码会保留，重新连接前需再次授权。")).setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("撤回"),(d,w)->{preferences.edit().putBoolean("networkConsent",false).apply();appUpdates.setEnabled(false);previews.setEnabled(false);stopSignaling();announcementInbox.reset();privacyPage();}).show()));else content.addView(ui.primary(L10n.tr("阅读并授权"),()->consent(this::privacyPage)));
+        if(consent)content.addView(ui.action(L10n.tr("撤回联网授权"),RED,()->MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("撤回联网授权？")).setMessage(L10n.tr("撤回后将停止远程连接、关闭画面预览保存并清除已有预览。连接记录和密码会保留，重新连接前需再次授权。")).setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("撤回"),(d,w)->{preferences.edit().putBoolean("networkConsent",false).apply();appUpdates.setEnabled(false);previews.setEnabled(false);stopSignaling();announcementInbox.reset();privacyPage();}).show()));else content.addView(ui.primary(L10n.tr("阅读并授权"),()->consent(this::privacyPage)));
     }
     private void privacyPolicyPage(){
         installRoot("privacy-policy",false);navigation(L10n.tr("隐私政策"),this::privacyPage);
@@ -1327,7 +1366,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void tapKey(int code){if(session!=null){session.key(code,true);session.key(code,false);}}
     private void shortcut(int code){if(ready&&session!=null)session.chord(code,new int[]{hostPlatform.equals("macos")?0x5B:0x11});}
     private void selectDisplay(){
-        if(!ready)return;int count=Math.min(displays.length(),8);if(count==0){toast(L10n.tr("等待远端屏幕信息"));return;}String[] labels=new String[count];for(int i=0;i<count;i++){JSONObject display=displays.optJSONObject(i);labels[i]=(i+1)+" · "+(display==null?L10n.tr("显示器"):display.optString("name",L10n.tr("显示器")));}new AlertDialog.Builder(this).setTitle(L10n.tr("显示器")).setItems(labels,(d,w)->{if(session!=null){if(w!=selectedDisplay&&video!=null)video.resetViewport();selectedDisplay=w;session.control(4,w);if(controls!=null)controls.displayResolutions(displayResolutions,selectedDisplay);if(controls!=null)controls.resetVideoStatistics();}}).show();
+        if(!ready)return;int count=Math.min(displays.length(),8);if(count==0){toast(L10n.tr("等待远端屏幕信息"));return;}String[] labels=new String[count];for(int i=0;i<count;i++){JSONObject display=displays.optJSONObject(i);labels[i]=(i+1)+" · "+(display==null?L10n.tr("显示器"):display.optString("name",L10n.tr("显示器")));}MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("显示器")).setItems(labels,(d,w)->{if(session!=null){if(w!=selectedDisplay&&video!=null)video.resetViewport();selectedDisplay=w;session.control(4,w);if(controls!=null)controls.displayResolutions(displayResolutions,selectedDisplay);if(controls!=null)controls.resetVideoStatistics();}}).show();
     }
     private void secureAttention(){
         if(!ready||session==null||!hostPlatform.equals("windows"))return;
@@ -1397,7 +1436,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void openPowerDialog() {
         if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
         closeRemoteToolDialogs();
-        powerDialog = new RemotePowerDialog(this, ui, session, connectedRemote);
+        powerDialog = new RemotePowerDialog(this, new MobileUi(this,true), session, connectedRemote);
     }
     private void closeRemoteToolDialogs() {
         if (filesDialog != null) { filesDialog.close(); filesDialog = null; }
@@ -1419,17 +1458,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void openFilesDialog() {
         if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
         closeRemoteToolDialogs();
-        filesDialog = new RemoteFilesDialog(this, ui, session, connectedRemote, this::chooseFile, () -> openFileTransfers(false));
+        filesDialog = new RemoteFilesDialog(this, new MobileUi(this,true), session, connectedRemote, this::chooseFile, () -> openFileTransfers(false));
     }
     private void openFileTransfers(boolean automatic) {
         if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
         closeRemoteToolDialogs();
-        fileTransfersDialog = new RemoteFileTransfersDialog(this, ui, session, this::saveReceivedFile, automatic);
+        fileTransfersDialog = new RemoteFileTransfersDialog(this, new MobileUi(this,true), session, this::saveReceivedFile, automatic);
     }
     private void openTerminalDialog() {
         if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
         closeRemoteToolDialogs();
-        terminalDialog = new RemoteTerminalDialog(this, ui, session, connectedRemote);
+        terminalDialog = new RemoteTerminalDialog(this, new MobileUi(this,true), session, connectedRemote);
     }
     @Override public void gamepadChanged() {
         if (gamepadDialog != null) gamepadDialog.refresh();
@@ -1437,7 +1476,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void openGamepadDialog() {
         if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
         closeRemoteToolDialogs();
-        gamepadDialog = new RemoteGamepadDialog(this, ui, session, connectedRemote);
+        gamepadDialog = new RemoteGamepadDialog(this, new MobileUi(this,true), session, connectedRemote);
     }
     @Override public void tcpForwardChanged() {
         if (tcpForwardDialog != null) tcpForwardDialog.refresh();
@@ -1445,7 +1484,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void openTcpForwardDialog() {
         if (!ready || session == null || !activityResumed || isInPictureInPictureMode()) return;
         closeRemoteToolDialogs();
-        tcpForwardDialog = new RemoteTcpForwardDialog(this, ui, session, connectedRemote);
+        tcpForwardDialog = new RemoteTcpForwardDialog(this, new MobileUi(this,true), session, connectedRemote);
     }
     private void closeTcpForwardDialog() {
         if (tcpForwardDialog != null) { tcpForwardDialog.close(); tcpForwardDialog = null; }
@@ -1496,7 +1535,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         receiveClipboard.setText(L10n.tr("剪贴板：远端 → 本机"));
         receiveClipboard.setChecked(target.clipboardReceiveEnabled());
         clipboardPanel.addView(sendClipboard); clipboardPanel.addView(receiveClipboard); clipboardPanel.addView(input);
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = MobileUi.dialog(this, page.equals("session"))
                 .setTitle(L10n.tr("剪贴板")).setView(clipboardPanel)
                 .setMessage(L10n.tr("发送后，在远程键盘中点击“粘贴”。接收的远端文本可手动复制到本机。"))
                 .setNegativeButton(L10n.tr("关闭"), null)
@@ -1634,7 +1673,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         end("");
         if(!foreground || !newKey.matches("[0-9a-f]{64}"))return;
         String keys=oldKey+"\n↓\n"+newKey;
-        new AlertDialog.Builder(this).setMessage(L10n.tr("设备身份已变化。核对以下公钥指纹后，重新输入密码。")+"\n"+keys)
+        MobileUi.dialog(this, page.equals("session")).setMessage(L10n.tr("设备身份已变化。核对以下公钥指纹后，重新输入密码。")+"\n"+keys)
             .setNegativeButton(L10n.tr("取消"),null)
             .setNeutralButton(L10n.tr("复制指纹"),(d,w)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossDesk",keys)))
             .setPositiveButton(L10n.tr("连接新设备"),(d,w)->{expectedHostKey=newKey;passwordSheet(id,"",true);}).show();
@@ -1649,7 +1688,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void cancelVideoSettingsTimeout(){if(videoSettingsTimeout!=null)mainHandler.removeCallbacks(videoSettingsTimeout);videoSettingsTimeout=null;}
     private void showRemoteUpdate(){
         if(!ready||session==null||!foreground||pictureInPictureUi||isInPictureInPictureMode()||isFinishing()||!preferences.getBoolean("networkConsent",false))return;
-        remoteUpdateDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("升级提示")).setMessage(L10n.tr(RemoteVersionCheck.NOTICE)).setPositiveButton(L10n.tr("知道了"),null).create();
+        remoteUpdateDialog=MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("升级提示")).setMessage(L10n.tr(RemoteVersionCheck.NOTICE)).setPositiveButton(L10n.tr("知道了"),null).create();
         remoteUpdateDialog.setOnDismissListener(dialog->remoteUpdateDialog=null);
         remoteUpdateDialog.setCanceledOnTouchOutside(false);
         remoteUpdateDialog.show();
@@ -1750,7 +1789,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             releaseKeys();
             if (controls != null) { controls.closeKeyboard(); controls.cancelMouseInput(); }
             if (video != null) video.releaseMouse();
-            privacyUnlockDialog = new AlertDialog.Builder(this).setTitle(L10n.tr("隐私屏已被解锁"))
+            privacyUnlockDialog = MobileUi.dialog(this, page.equals("session")).setTitle(L10n.tr("隐私屏已被解锁"))
                 .setMessage(L10n.tr("被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。"))
                 .setNegativeButton(L10n.tr("确认"), (dialog, which) -> {
                     if (session != null) session.privacyScreen.unlockNotice = false;
@@ -1785,8 +1824,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if (session != null && !pressed.containsValue(code)) session.key(code, false);
             return true;
         }
-        if (event.getAction() != KeyEvent.ACTION_DOWN || !ready || session == null || pictureInPictureUi ||
-            privacyUnlockDialog != null || !hasWindowFocus() || keyCode == KeyEvent.KEYCODE_BACK) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN || !ready || session == null || session.viewOnly() || pictureInPictureUi ||
+            privacyUnlockDialog != null || (controls != null && controls.isMenuOpen()) ||
+            !activityResumed || !hasWindowFocus() || keyCode == KeyEvent.KEYCODE_BACK) {
             return super.dispatchKeyEvent(event);
         }
         int code = KeyMap.windowsCode(keyCode);
@@ -1818,7 +1858,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         pressed.clear();
     }
     private void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
-    private void back(){if(controls!=null&&controls.closeKeyboard())return;pageHost.finish();if(session!=null){if(ready)confirmDisconnect();else end("");}else if(backAction!=null)navigateBack();else if(page.equals("home")&&homeTab!=0)resetHomeTab();else finish();}
+    private void back(){if(controls!=null&&(controls.closeMenu()||controls.closeKeyboard()))return;pageHost.finish();if(session!=null){if(ready)confirmDisconnect();else end("");}else if(backAction!=null)navigateBack();else if(page.equals("home")&&homeTab!=0)resetHomeTab();else finish();}
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (session != null) session.setGamepadFocused(focus);
@@ -1842,6 +1882,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!page.equals("session"))updateHomeOrientation();
         else if(!isInPictureInPictureMode())remoteOrientation.update(!isTablet()&&!isInMultiWindowMode());
         sizePasswordDialog();
+        if (accountDialog != null) accountDialog.updateSize();
         if(privacyDialog instanceof PrivacyConsentDialog)((PrivacyConsentDialog)privacyDialog).updateSize();
         if(controls!=null&&!pictureInPictureUi)controls.post(controls::constrainPanels);
         if(video!=null)video.post(this::updatePictureInPicture);
@@ -1860,6 +1901,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         retained.clipboard=remoteClipboard;retained.videoSettings=videoSettings;retained.displayResolutions=displayResolutions;retained.receivedFile=receivedFile;
         retained.width=videoWidth;retained.height=videoHeight;
         retained.autoLandscape=remoteOrientation.autoLandscape();
+        retained.lockedOrientation=remoteOrientation.locked();
     }
     private boolean prepareBackgroundSession(boolean inform){
         if(!ready||session==null||session.isClosed()||isFinishing()||!hasNetworkConsent())return false;
@@ -1899,7 +1941,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         hostPlatform=retained.platform;displays=retained.displays;muted=retained.muted;selectedDisplay=retained.selectedDisplay;
         remoteServiceAvailable=retained.remoteServiceAvailable;remoteClipboard=retained.clipboard;receivedFile=retained.receivedFile;
         videoSettings=retained.videoSettings;displayResolutions=retained.displayResolutions;ready=true;retained.attach(this);
-        if(rebuild)sessionScreen(retained.autoLandscape);
+        if(rebuild) {
+            sessionScreen(retained.autoLandscape);
+            remoteOrientation.restore(retained.lockedOrientation, !isTablet() && !isInMultiWindowMode());
+        }
         if(retained.width>0&&retained.height>0)videoSize(retained.width,retained.height);
         if(controls!=null){controls.setHostPlatform(hostPlatform);controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);controls.fileStatus(retained.fileStatus,receivedFile!=null);}
         retained.setBackground(false);signaling(signalState,localIdentity);

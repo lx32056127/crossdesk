@@ -78,7 +78,7 @@ final class RemotePowerDialog implements AutoCloseable {
         ui.gap(body, 8);
         body.addView(ui.text(L10n.tr("断开连接或撤销授权会取消本会话的电源计划。"), 12, false));
         ScrollView scroll = new ScrollView(activity); scroll.addView(body);
-        show(new AlertDialog.Builder(activity).setTitle(L10n.tr("电源管理"))
+        show(ui.dialog(activity).setTitle(L10n.tr("电源管理"))
                 .setView(scroll).setNegativeButton(L10n.tr("关闭"), null).create());
     }
     private void confirm(String action, int delaySeconds, long epoch) {
@@ -91,7 +91,7 @@ final class RemotePowerDialog implements AutoCloseable {
         if (action.equals("restart") || action.equals("shutdown"))
             message += "\n\n" + L10n.tr("请先保存远端工作；执行后远程连接会断开。");
         confirmationMessage = message;
-        AlertDialog confirmation = new AlertDialog.Builder(activity)
+        AlertDialog confirmation = ui.dialog(activity)
                 .setTitle(RemotePower.label(action)).setMessage(message)
                 .setNegativeButton(L10n.tr("返回"), (d, which) -> panel())
                 .setPositiveButton(L10n.tr("确认执行"), (d, which) -> {

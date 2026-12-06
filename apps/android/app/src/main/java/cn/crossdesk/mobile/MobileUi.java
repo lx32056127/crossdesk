@@ -10,16 +10,69 @@ import android.widget.*;
 /** Shared visual tokens matching the SwiftUI mobile screens. Values are in dp/sp. */
 final class MobileUi {
     static final int BACKGROUND=0xFFF2F2F7, INK=0xFF1C1C1E, SECONDARY=0xFF737378,
-            LINE=0xFFE2E2E7, BLUE=0xFF2E7ADB, RED=0xFFFF3B30, GREEN=0xFF248A3D;
+            LINE=0xFFE2E2E7, BLUE=0xFF3A7BFC, RED=0xFFFF3B30, GREEN=0xFF248A3D;
     // Match the iOS 26 Form sections and segmented Picker dimensions.
     static final int SETTINGS_CARD_RADIUS=26, SEGMENT_HEIGHT=32, SEGMENT_INSET=2;
+    static final int REMOTE_BACKGROUND=0xF223272D, REMOTE_CARD=0xE6626269,
+            REMOTE_TEXT=0xFFF2F2F2, REMOTE_SECONDARY=0xB3FFFFFF, REMOTE_LINE=0x33FFFFFF;
     final Context context;
-    MobileUi(Context context) { this.context=context; }
+    final boolean remote;
+    MobileUi(Context context) { this(context, false); }
+    MobileUi(Context context, boolean remote) { this.context=context; this.remote=remote; }
+    int foreground() { return remote ? REMOTE_TEXT : INK; }
+    int secondary() { return remote ? REMOTE_SECONDARY : SECONDARY; }
+    int surface() { return remote ? REMOTE_CARD : Color.WHITE; }
+    android.app.AlertDialog.Builder dialog(Context owner) { return dialog(owner, remote); }
+    static android.app.AlertDialog.Builder dialog(Context owner, boolean dark) {
+        Context themed = new android.view.ContextThemeWrapper(owner,
+                dark ? R.style.RemoteDialogTheme : R.style.MobileDialogTheme);
+        return new android.app.AlertDialog.Builder(themed) {
+            @Override public android.app.AlertDialog.Builder setView(View view) {
+                styleContent(view, dark);
+                return super.setView(view);
+            }
+            @Override public android.app.AlertDialog create() {
+                android.app.AlertDialog dialog = super.create();
+                dialog.getWindow().setBackgroundDrawable(new MobileUi(owner).background(
+                        dark ? 0xFF303137 : BACKGROUND, 16));
+                dialog.getWindow().setDimAmount(.22f);
+                return dialog;
+            }
+        };
+    }
+    private static void styleContent(View view, boolean dark) {
+        MobileUi ui = new MobileUi(view.getContext(), dark);
+        if (view instanceof TextView text) {
+            int color=text.getCurrentTextColor();
+            if (dark && (color==INK || (color&0xFFFFFF)==0 || color==SECONDARY))
+                text.setTextColor(color==SECONDARY ? REMOTE_SECONDARY : REMOTE_TEXT);
+            if (text instanceof EditText) {
+                text.setTextColor(ui.foreground());text.setHintTextColor(ui.secondary());
+                text.setBackground(ui.background(dark ? 0xFF44454B : Color.WHITE, 8));
+                text.setPadding(ui.dp(12),ui.dp(8),ui.dp(12),ui.dp(8));
+                text.setMinHeight(ui.dp(44));
+            }
+        }
+        if(view instanceof android.widget.CompoundButton checkbox && !(view instanceof Switch)) {
+            checkbox.setButtonTintList(new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
+                new int[]{BLUE,dark ? REMOTE_SECONDARY : SECONDARY}));
+        }
+        if (view instanceof Switch toggle) {
+            android.content.res.ColorStateList tint=new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},
+                new int[]{BLUE,dark ? 0xFF393D43 : 0xFFB5B5BA});
+            toggle.setTrackTintList(tint);
+            toggle.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        }
+        if (view instanceof ViewGroup group)
+            for(int i=0;i<group.getChildCount();i++) styleContent(group.getChildAt(i),dark);
+    }
     int dp(float value) { return Math.round(value*context.getResources().getDisplayMetrics().density); }
     GradientDrawable background(int color,int radius) {
         GradientDrawable shape=new GradientDrawable();shape.setColor(color);shape.setCornerRadius(dp(radius));return shape;
     }
-    void card(View view,int radius) { GradientDrawable shape=background(Color.WHITE,radius);shape.setStroke(dp(.5f),LINE);view.setBackground(shape);view.setClipToOutline(true); }
+    void card(View view,int radius) { GradientDrawable shape=background(surface(),radius);shape.setStroke(dp(.5f),remote?REMOTE_LINE:LINE);view.setBackground(shape);view.setClipToOutline(true); }
     FrameLayout shadowCard(View content,int radius) {
         card(content,radius);
         FrameLayout wrapper=new FrameLayout(context);
@@ -41,7 +94,7 @@ final class MobileUi {
     }
     LinearLayout row() { LinearLayout v=new LinearLayout(context);v.setGravity(Gravity.CENTER_VERTICAL);return v; }
     TextView text(String title,int size,boolean bold) {
-        TextView v=new TextView(context);v.setText(title);v.setTextSize(size);v.setTextColor(INK);v.setIncludeFontPadding(false);
+        TextView v=new TextView(context);v.setText(title);v.setTextSize(size);v.setTextColor(foreground());v.setIncludeFontPadding(false);
         if(bold)v.setTypeface(null,Typeface.BOLD);return v;
     }
     TextView action(String title,int color,Runnable click) {
@@ -53,16 +106,16 @@ final class MobileUi {
     TextView primary(String title,Runnable click) {
         TextView v=action(title,Color.WHITE,click);
         v.setMaxLines(2);v.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        GradientDrawable gradient=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{BLUE,0xFF1F61C7});gradient.setCornerRadius(dp(12));v.setBackground(gradient);return v;
+        GradientDrawable gradient=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{BLUE,BLUE});gradient.setCornerRadius(dp(12));v.setBackground(gradient);return v;
     }
     View iconButton(String icon,String label,Runnable click) {
-        FrameLayout box=new FrameLayout(context);box.setBackground(background(Color.WHITE,10));
-        Icon glyph=new Icon(context,icon,INK);FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER);box.addView(glyph,p);
+        FrameLayout box=new FrameLayout(context);box.setBackground(background(remote?Color.TRANSPARENT:Color.WHITE,10));
+        Icon glyph=new Icon(context,icon,foreground());FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER);box.addView(glyph,p);
         box.setContentDescription(label);box.setClickable(true);box.setFocusable(true);box.setOnClickListener(v->click.run());return box;
     }
     Icon icon(String name,int color) { return new Icon(context,name,color); }
     void gap(LinearLayout parent,int height){parent.addView(new View(context),new LinearLayout.LayoutParams(1,dp(height)));}
-    void divider(LinearLayout parent){View line=new View(context);line.setBackgroundColor(LINE);parent.addView(line,new LinearLayout.LayoutParams(-1,dp(.5f)));}
+    void divider(LinearLayout parent){View line=new View(context);line.setBackgroundColor(remote?REMOTE_LINE:LINE);parent.addView(line,new LinearLayout.LayoutParams(-1,dp(.5f)));}
     LinearLayout.LayoutParams size(int width,int height){return new LinearLayout.LayoutParams(width<0?width:dp(width),height<0?height:dp(height));}
     /** The iOS connection panel uses black at 5.5%, blur 14, y 5, rather than elevation. */
     private static final class CardShadow extends Drawable {
@@ -102,6 +155,7 @@ final class MobileUi {
         @Override protected void onDraw(Canvas c){
             c.save();c.scale(getWidth()/24f,getHeight()/24f);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.7f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
             switch(name){
+                case "operate":c.drawRoundRect(3,3,21,9,3,3,paint);c.drawCircle(7,6,1,paint);c.drawRoundRect(3,15,21,21,3,3,paint);c.drawCircle(17,18,1,paint);break;
                 case "terminal":c.drawRoundRect(2,3,22,21,2,2,paint);path(c,6,8,10,12,6,16);path(c,13,16,18,16);break;
                 case "settings":
                     Path gear=new Path();
@@ -119,6 +173,10 @@ final class MobileUi {
                     c.drawRoundRect(2,5,22,19,2,2,paint);path(c,3,6,12,13,21,6);break;
                 case "history":
                     c.drawArc(4,4,21,21,215,315,false,paint);path(c,3,4,3,10,9,10);path(c,12,7,12,13,16,15);break;
+                case "toolbar":path(c,4,7,20,7);path(c,7,11,17,11);path(c,8,15,12,19,16,15);break;
+                case "collapse":path(c,5,14,12,7,19,14);break;
+                case "touch":c.drawCircle(11,6,3,paint);path(c,11,6,11,14,14,12,20,14,18,21,9,21,5,15,7,14,11,17);break;
+                case "upload":path(c,4,15,4,21,20,21,20,15);path(c,12,16,12,3);path(c,7,8,12,3,17,8);break;
                 case "account":c.drawCircle(12,7,3,paint);c.drawArc(4,12,20,24,180,180,false,paint);break;
                 case "phone":c.drawRoundRect(6,2,18,22,3,3,paint);path(c,10,19,14,19);break;
                 case "more":paint.setStyle(Paint.Style.FILL);for(int x=5;x<=19;x+=7)c.drawCircle(x,12,1.55f,paint);break;
@@ -134,6 +192,9 @@ final class MobileUi {
                 case "keyboard":
                     c.drawRoundRect(2,5,22,19,3,3,paint);for(int y=9;y<=12;y+=3)for(int x=6;x<=18;x+=4)c.drawPoint(x,y,paint);c.drawLine(7,16,17,16,paint);break;
                 case "display":c.drawRoundRect(2,3,22,17,2,2,paint);path(c,12,17,12,21);path(c,7,21,17,21);break;
+                case "windows":c.drawRoundRect(3,4,21,20,2,2,paint);path(c,3,10,21,10);path(c,11,10,11,20);break;
+                case "rotate":c.drawRoundRect(4,7,13,21,2,2,paint);c.drawArc(10,3,21,14,-90,90,false,paint);path(c,18,8,21,11,23,8);break;
+                case "expand":path(c,3,9,3,3,9,3);path(c,15,3,21,3,21,9);path(c,3,15,3,21,9,21);path(c,15,21,21,21,21,15);break;
                 case "sliders":
                     for(int y=6;y<=18;y+=6){c.drawLine(3,y,21,y,paint);c.drawCircle(y==12?15:8,y,2,paint);}break;
                 case "audio":path(c,3,9,7,9,12,4,12,20,7,15,3,15,3,9);c.drawArc(10,5,21,19,-65,130,false,paint);break;

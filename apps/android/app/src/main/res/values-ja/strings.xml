@@ -568,6 +568,12 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_e1506406a5bd8f02" formatted="false">"デバイス"</string>
+    <string name="text_51da9693e6cbbbb4" formatted="false">"コントロールセンター"</string>
+    <string name="text_629ea49a5d93f997" formatted="false">"よく使うツール"</string>
+    <string name="text_fa2b23aa788bc2eb" formatted="false">"入力と周辺機器"</string>
+    <string name="text_7c23cdc0498d95f4" formatted="false">"ファイルとクリップボード"</string>
+    <string name="text_414b5b5f520862d4" formatted="false">"接続とセキュリティ"</string>
     <string name="text_0542b7f63404edef" formatted="false">"マイデバイス"</string>
     <string name="text_7867fffad32c880a" formatted="false">"リモートアシスタンス"</string>
     <string name="text_311bb313fdeca6aa" formatted="false">"アカウント"</string>
@@ -592,4 +598,25 @@
     <string name="text_9590cee4daa07839" formatted="false">"アカウントの要求がタイムアウトしました"</string>
     <string name="text_9d2ca261281a158a" formatted="false">"後で"</string>
     <string name="text_65d8f92232ae77b0" formatted="false">"デバイス名"</string>
+    <string name="text_ed31fbb483ee1b0a" formatted="false">"操作"</string>
+    <string name="text_4e1449e7d5e50593" formatted="false">"表示"</string>
+    <string name="text_afb63a620bdcff15" formatted="false">"セキュリティ"</string>
+    <string name="text_3c0d93f66b28da96" formatted="false">"すべてのウィンドウを表示"</string>
+    <string name="text_5a767b28ce1b0564" formatted="false">"リモート操作を終了"</string>
+    <string name="text_5809b1531fd7298a" formatted="false">"画面を回転"</string>
+    <string name="text_66fa8c7999229c6f" formatted="false">"表示のみ"</string>
+    <string name="text_86250386dbe9dca0" formatted="false">"全画面"</string>
+    <string name="text_906fec90ace905e6" formatted="false">"タッチ操作"</string>
+    <string name="text_a34dc213ad56b0db" formatted="false">"マウスポインター"</string>
+    <string name="text_324e52ddde0ab9d3" formatted="false">"マウスボタンを表示"</string>
+    <string name="text_949926cfe6197f3c" formatted="false">"周辺機器"</string>
+    <string name="text_86ffbbfc5084e14c" formatted="false">"その他の設定"</string>
+    <string name="text_6c01a96ea61d7b81" formatted="false">"キーマッピングを有効化"</string>
+    <string name="text_e585b96aaec14817" formatted="false">"操作レイアウトを切り替え"</string>
+    <string name="text_85fc3ea3a8c47c5a" formatted="false">"現在のレイアウトを編集"</string>
+    <string name="text_841a13a5b5a8741b" formatted="false">"ツールバーを自動非表示"</string>
+    <string name="text_f7d574508ec10e8b" formatted="false">"キーマッピング使用時に非表示"</string>
+    <string name="text_1dc1573bc9dcc79d" formatted="false">"常に自動非表示"</string>
+    <string name="text_518d04cab4f4b4cc" formatted="false">"常に表示"</string>
+    <string name="text_bfba86eadbd37ae1" formatted="false">"クイック操作にマイクを表示"</string>
 </resources>

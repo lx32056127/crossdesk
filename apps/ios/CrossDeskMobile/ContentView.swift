@@ -305,7 +305,7 @@ private struct ConnectionHomeView: View {
                            alignment: .top)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 20)
-                    .padding(.top, 24)
+                    .padding(.top, 12)
                     .padding(.bottom, 12)
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -383,19 +383,24 @@ private struct ConnectionHomeView: View {
     @ToolbarContentBuilder
     private var navigationToolbar: some ToolbarContent {
         ToolbarItem(placement: .navigationBarLeading) {
-            if session.hasNetworkConsent {
-                signalStatusBadge
-                    .fixedSize(horizontal: true, vertical: false)
-            } else {
-                Button {
-                    remoteIDFocused = false
-                    session.showPrivacyNotice()
-                } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(NSLocalizedString("设备", comment: ""))
+                    .font(.system(size: 20, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                if session.hasNetworkConsent {
                     signalStatusBadge
                         .fixedSize(horizontal: true, vertical: false)
+                } else {
+                    Button {
+                        remoteIDFocused = false
+                        session.showPrivacyNotice()
+                    } label: {
+                        signalStatusBadge
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(NSLocalizedString("打开隐私政策", comment: ""))
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint(NSLocalizedString("打开隐私政策", comment: ""))
             }
         }
         ToolbarItem(placement: announcementPlacement) {
@@ -449,7 +454,7 @@ private struct ConnectionHomeView: View {
         .foregroundStyle(signalTint)
         .padding(.horizontal, 11)
         // Leave room for both toolbar actions even when the status is an error.
-        .frame(maxWidth: 160, minHeight: 34, maxHeight: 34, alignment: .leading)
+        .frame(maxWidth: 148, minHeight: 20, maxHeight: 20, alignment: .leading)
         .background(signalTint.opacity(0.11), in: Capsule())
         .overlay {
             Capsule()
@@ -459,61 +464,63 @@ private struct ConnectionHomeView: View {
     }
 
     private var remoteConnectionPanel: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(NSLocalizedString("远程桌面", comment: ""))
-                    .font(.title3.weight(.bold))
-                Spacer()
-            }
-
-            HStack(spacing: 10) {
-                TextField(NSLocalizedString("设备 ID、IP 或域名", comment: ""), text: groupedRemoteID)
-                    .keyboardType(.asciiCapable)
-                    .textContentType(.username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(.system(.title3, design: .rounded).weight(.semibold))
-                    .monospacedDigit()
-                    .focused($remoteIDFocused)
-                    .padding(.horizontal, 15)
-                    .frame(height: 54)
-                    .background(Color(.systemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 12,
-                                                     style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(remoteIDFocused
-                                    ? connectionAccent
-                                    : Color(.separator).opacity(0.4),
-                                    lineWidth: remoteIDFocused ? 2 : 1)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(NSLocalizedString("连接远程桌面", comment: ""))
+                .font(.title3.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            TextField(NSLocalizedString("设备 ID、IP 或域名", comment: ""), text: groupedRemoteID)
+                .keyboardType(.asciiCapable)
+                .textContentType(.username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.system(.title3, design: .rounded).weight(.semibold))
+                .monospacedDigit()
+                .focused($remoteIDFocused)
+                .submitLabel(.go)
+                .onSubmit {
+                    if !trimmedRemoteID.isEmpty && !session.isConnecting {
+                        presentPasswordPrompt(for: trimmedRemoteID)
                     }
-                    .shadow(color: remoteIDFocused
-                            ? connectionAccent.opacity(0.12) : .clear,
-                            radius: 8, y: 2)
-
-                Button {
-                    presentPasswordPrompt(for: trimmedRemoteID)
-                } label: {
-                    Text(NSLocalizedString("连接", comment: ""))
-                        .font(.system(size: 16, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
-                        .frame(width: 96, height: 54)
-                        .foregroundStyle(.white)
-                        .background(LinearGradient(colors: [
-                            connectionAccent,
-                            connectionAccentEnd
-                        ], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .clipShape(RoundedRectangle(cornerRadius: 12,
-                                                    style: .continuous))
-                        .shadow(color: connectionAccent.opacity(0.24),
-                                radius: 8, y: 4)
                 }
-                .buttonStyle(.plain)
-                .disabled(trimmedRemoteID.isEmpty || session.isConnecting)
-                .opacity(trimmedRemoteID.isEmpty || session.isConnecting ? 0.45 : 1)
-                .accessibilityLabel(NSLocalizedString("连接", comment: ""))
+                .padding(.horizontal, 15)
+                .frame(height: 54)
+                .background(Color(.systemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 12,
+                                                 style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(remoteIDFocused
+                                ? connectionAccent
+                                : Color(.separator).opacity(0.4),
+                                lineWidth: remoteIDFocused ? 2 : 1)
+                }
+                .shadow(color: remoteIDFocused
+                        ? connectionAccent.opacity(0.12) : .clear,
+                        radius: 8, y: 2)
+
+            Button {
+                presentPasswordPrompt(for: trimmedRemoteID)
+            } label: {
+                Text(NSLocalizedString("连接", comment: ""))
+                    .font(.system(size: 16, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .foregroundStyle(.white)
+                    .background(LinearGradient(colors: [
+                        connectionAccent,
+                        connectionAccentEnd
+                    ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .clipShape(RoundedRectangle(cornerRadius: 12,
+                                                style: .continuous))
+                    .shadow(color: connectionAccent.opacity(0.24),
+                            radius: 8, y: 4)
             }
+            .buttonStyle(.plain)
+            .disabled(trimmedRemoteID.isEmpty || session.isConnecting)
+            .opacity(trimmedRemoteID.isEmpty || session.isConnecting ? 0.45 : 1)
+            .accessibilityLabel(NSLocalizedString("连接", comment: ""))
         }
         .padding(18)
         .background(Color(.secondarySystemGroupedBackground),
@@ -659,6 +666,11 @@ private struct ConnectionHomeView: View {
                         Text(NSLocalizedString("正在连接", comment: ""))
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(.primary)
+                        Text(verbatim: session.remoteID)
+                            .font(.subheadline.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(connectionAccent)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                         Text(session.connectionStatus)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -952,7 +964,13 @@ private struct PasswordPromptView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack {
+            HStack(spacing: 12) {
+                Image(systemName: "lock")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(NSLocalizedString("连接远程桌面", comment: ""))
                         .font(.title2.bold())
