@@ -121,7 +121,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         if (size > 0) session.touch(size == frame.length ? frame : java.util.Arrays.copyOf(frame, size));
     }
     void refreshCursorVisibility() {
-        boolean hide = pictureInPicture || (gameMode && session.supportsRelativeMouse());
+        boolean hide = pictureInPicture;
         cursor.setVisibility(hide ? GONE : VISIBLE);
     }
     void setGameMode(boolean active) {
@@ -200,6 +200,16 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         if (width <= 0 || height <= 0) return;
         frameWidth = width; frameHeight = height; fit();
     }
+    void cursorChanged(int display) {
+        RemoteCursor state=session.remoteCursor;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(state.positionChanged && (state.display<0||state.display==display) &&
+                !mouseInput.hasButton()&&!dragging&&!twoFinger&&!state.recentlyControlled(now)){
+            x=state.x;y=state.y;mouseInput.remotePosition(x,y);
+            if(virtualMouse!=null){virtualX=x;virtualY=y;applyViewport();}
+        }
+        cursor.invalidate();
+    }
     void resetViewport() { releaseMouse(); viewport.reset(); applyViewport(); }
     void setKeyboardInset(int inset) {
         if (viewport.setKeyboardInset(inset)) applyViewport();
@@ -247,6 +257,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         cursor.invalidate();
     }
     private void sendMouse(float x, float y, int flag, int wheel) {
+        session.remoteCursor.noteInput(android.os.SystemClock.elapsedRealtime());
         this.x = x; this.y = y;
         if((flag==1||flag==3||flag==5)&&remoteFocusChanged!=null)remoteFocusChanged.run();
         session.pointer(x,y,flag,wheel);
@@ -390,6 +401,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         return true;
     }
     private boolean touch(MotionEvent e) {
+        if(gameMode || pictureInPicture)return false;
         if (isMouse(e)) return hardwareMouse(e);
         if (!pictureInPicture && !gameMode && nativeTouchEnabled() && session.supportsNativeTouch()
                 && e.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
@@ -503,7 +515,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         private final Path arrow = new Path();
         private final float arrowWidth = 12, arrowHeight = 15;
         Cursor(Context context) {
-            super(context); setClickable(true); setContentDescription(L10n.tr("远程桌面触控区域"));
+            super(context); setPointerIcon(android.view.PointerIcon.getSystemIcon(context,android.view.PointerIcon.TYPE_NULL)); setClickable(true); setContentDescription(L10n.tr("远程桌面触控区域"));
             // Match the iOS RemoteCursorArrowShape in density-independent units.
             arrow.moveTo(arrowWidth*.08f,arrowHeight*.04f);
             arrow.lineTo(arrowWidth*.08f,arrowHeight*.78f);
@@ -519,18 +531,29 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         @Override public boolean onTouchEvent(MotionEvent event) { return touch(event); }
         @Override public boolean performClick() { super.performClick(); aimMouseBar(); click(1, 2); return true; }
         @Override protected void onDraw(Canvas canvas) {
-            if (virtualMouse != null && !Float.isNaN(virtualX)) {
-                virtualMouse.drawPointer(canvas, viewport.left() + virtualX * viewport.width(),
-                    viewport.top() + virtualY * viewport.height());
-                if (!showHardwareCursor) return;
-            }
+            RemoteCursor state=session.remoteCursor;
+            if(gameMode && session.supportsRelativeMouse() && !state.hasState())return;
+            int shape=state.shape(android.os.SystemClock.elapsedRealtime());
+            if(shape==1)return;
+            float px=x,py=y;
+            if(virtualMouse!=null&&!Float.isNaN(virtualX)&&!showHardwareCursor){px=virtualX;py=virtualY;}
+            float tipX=viewport.left()+(px+state.offsetX)*viewport.width();
+            float tipY=viewport.top()+(py+state.offsetY)*viewport.height();
             int saved=canvas.save();
-            canvas.translate(viewport.left()+x*viewport.width(),viewport.top()+y*viewport.height());
-            float density=getResources().getDisplayMetrics().density;canvas.scale(density,density);
-            // Anchor the arrow tip to the same normalized coordinate sent to the desktop.
-            canvas.translate(-arrowWidth*.08f,-arrowHeight*.04f);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.75f);paint.setColor(Color.BLACK);canvas.drawPath(arrow,paint);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);canvas.drawPath(arrow,paint);
+            canvas.clipRect(viewport.left(),viewport.top(),viewport.left()+viewport.width(),viewport.top()+viewport.height());
+            canvas.translate(tipX,tipY);
+            if(state.bitmap!=null) {
+                // Bitmap pixels share the video transform. Hotspot offsets only
+                // affect drawing, never the coordinates sent to the host.
+                float sx=viewport.width()/Math.max(1,state.sourceWidth>0?state.sourceWidth:frameWidth),
+                      sy=viewport.height()/Math.max(1,state.sourceHeight>0?state.sourceHeight:frameHeight);
+                canvas.scale(sx,sy);
+                paint.setColor(Color.WHITE);paint.setAlpha(255);paint.setFilterBitmap(true);
+                canvas.drawBitmap(state.bitmap,-state.hotspotX,-state.hotspotY,paint);
+            } else {
+                float density=getResources().getDisplayMetrics().density;canvas.scale(density,density);
+                RemoteCursorGlyph.draw(canvas,paint,shape);
+            }
             canvas.restoreToCount(saved);
         }
     }

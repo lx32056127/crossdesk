@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cursor_bitmap.h>
 #include <string>
 #include <vector>
 
@@ -138,6 +139,7 @@ struct CursorState {
   // embedded pointer from a hidden pointer and an unavailable sample.
   CursorRenderMode render_mode;
   CursorHiddenReason hidden_reason;
+  uint32_t bitmap_id;
 };
 
 enum class HostPlatform { Unknown, Windows, MacOS, Linux, IOS, Android, HarmonyOS };
@@ -258,6 +260,7 @@ struct RemoteAction {
 
   // Committed UTF-8 text. Kept outside the POD union for automatic ownership.
   std::string text;
+  CursorBitmap cursor_bitmap;
   // Changed contacts in one sampling frame. An empty frame cancels the gesture.
   std::vector<TouchContact> contacts;
   int touch_display = 0;

@@ -3728,6 +3728,7 @@ void GuiApplication::ShareLocalCursorState() {
   struct CursorRecipient {
     std::string remote_id;
     bool include_position = true;
+    bool include_bitmap = false;
   };
   std::vector<CursorRecipient> recipients;
   for (const auto& remote_id : connected_controllers) {
@@ -3743,6 +3744,7 @@ void GuiApplication::ShareLocalCursorState() {
     const bool shape_changed =
         !delivery.has_sent || sampled.render_mode != previous.render_mode ||
         sampled.hidden_reason != previous.hidden_reason ||
+        sampled.bitmap_id != previous.bitmap_id ||
         (sample_ok &&
          (sampled.visible != previous.visible || sampled.shape != previous.shape ||
           std::abs(sampled.visual_offset_x - previous.visual_offset_x) >
@@ -3770,7 +3772,8 @@ void GuiApplication::ShareLocalCursorState() {
     const bool include_position = sample_ok && !suppress_position;
     if (shape_changed || heartbeat_due ||
         (include_position && (delivery.feedback_pending || position_update_due))) {
-      recipients.push_back({remote_id, include_position});
+      recipients.push_back({remote_id, include_position, sampled.bitmap_id &&
+          (heartbeat_due || sampled.bitmap_id != previous.bitmap_id || !delivery.has_sent)});
     }
   }
   if (recipients.empty()) return;
@@ -3808,6 +3811,7 @@ void GuiApplication::ShareLocalCursorState() {
     RemoteAction action{};
     action.type = ControlType::cursor_state;
     action.cs = outgoing;
+    if(recipient.include_bitmap) action.cursor_bitmap=cursor_state_provider_.Image();
     const std::string message = action.to_json();
     const int result = SendControllerData(recipient.remote_id, message.c_str(),
                                           message.size(), mouse_label_.c_str());

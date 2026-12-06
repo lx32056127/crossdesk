@@ -1383,6 +1383,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         privacyUnlockDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(
             session.privacyScreen.canLock(android.os.SystemClock.elapsedRealtime()));
     }
+    @Override public void cursorChanged(){if(video!=null)video.cursorChanged(selectedDisplay);}
     @Override public void videoSize(int width,int height){videoWidth=width;videoHeight=height;if(video!=null)video.videoSize(width,height);if(controls!=null)controls.videoSize(width,height);pictureInPicture.videoSize(width,height);updatePictureInPicture();}
     @Override public void clipboard(String value){remoteClipboard=value;}
     @Override public void statistics(RemoteNetworkStatistics.Snapshot value){if(controls!=null)controls.statistics(value);if(value.fps>0)capturePreviewIfNeeded();}

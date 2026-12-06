@@ -43,6 +43,7 @@ final class NativeSession implements AutoCloseable {
         default void signalingEnded(String reason) { ended(reason); }
         default void otpChallenge(NativeSession session, String device, String nonce) { }
         default void accountResult(JSONObject message) { }
+        default void cursorChanged() { }
         default void presence(JSONObject message) { }
         default void announcement(JSONObject message) { }
         default void announcementFailed(String requestId) { }
@@ -72,6 +73,7 @@ final class NativeSession implements AutoCloseable {
     private volatile boolean connected, supportsTextInput, supportsRelativeMouse, supportsNativeTouch;
     private int touchDisplay;
     final RemotePrivacyScreen privacyScreen = new RemotePrivacyScreen();
+    final RemoteCursor remoteCursor = new RemoteCursor();
     private int signalState;
     private volatile long signalGeneration;
     private boolean presenceRequested;
@@ -612,6 +614,11 @@ final class NativeSession implements AutoCloseable {
                         supportsRelativeMouse = info.optBoolean("supports_relative_mouse", false);
                     }
                     ui(() -> {
+                        if(info!=null)remoteCursor.platform=info.optString("platform","");
+                        if(event.optInt("type",-1)==8){
+                            if(remoteCursor.receive(event,android.os.SystemClock.elapsedRealtime()))listener.cursorChanged();
+                            return;
+                        }
                         if(event.optInt("type",-1)==10){
                             privacyScreen.receive(event,android.os.SystemClock.elapsedRealtime());
                             listener.privacyChanged();

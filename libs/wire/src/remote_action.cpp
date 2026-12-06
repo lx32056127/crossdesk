@@ -302,7 +302,14 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
            {"display_id", action.cs.display_id},
            {"position_update", action.cs.position_update},
            {"render_mode", static_cast<int>(action.cs.render_mode)},
-           {"hidden_reason", static_cast<int>(action.cs.hidden_reason)}};
+           {"hidden_reason", static_cast<int>(action.cs.hidden_reason)},
+           {"bitmap_id", action.cs.bitmap_id}};
+      if(action.cursor_bitmap.Valid() && action.cs.bitmap_id==action.cursor_bitmap.Id()) {
+        const auto& b=action.cursor_bitmap;
+        object["cursor_state"]["bitmap"]={{"width",b.width},{"height",b.height},
+          {"hotspot_x",b.hotspot_x},{"hotspot_y",b.hotspot_y},{"source_width",b.source_width},
+          {"source_height",b.source_height},{"argb_runs",b.argb_runs}};
+      }
       break;
     case ControlType::video_codec_status:
       object["video_codec"] = {{"encoder", action.vcs.encoder}};
@@ -517,6 +524,22 @@ bool RemoteAction::FromJson(const std::string& json_string,
           return false;
         }
         output.cs.seq = cursor_state_object.at("seq").get<uint32_t>();
+        output.cs.bitmap_id = cursor_state_object.value("bitmap_id", uint32_t(0));
+        output.cursor_bitmap = {};
+        if (cursor_state_object.contains("bitmap")) {
+          const auto& b=cursor_state_object.at("bitmap");
+          CursorBitmap image;
+          int64_t width,height,x,y;
+          if(!ReadInteger(b,"width",1,CursorBitmap::kMaxSide,width) ||
+             !ReadInteger(b,"height",1,CursorBitmap::kMaxSide,height) ||
+             !ReadInteger(b,"hotspot_x",0,width-1,x) ||
+             !ReadInteger(b,"hotspot_y",0,height-1,y)) return false;
+          image.width=int(width);image.height=int(height);image.hotspot_x=int(x);image.hotspot_y=int(y);
+          image.source_width=b.value("source_width",0);image.source_height=b.value("source_height",0);
+          image.argb_runs=b.at("argb_runs").get<std::string>();
+          if(!image.Valid() || image.Id()!=output.cs.bitmap_id)return false;
+          output.cursor_bitmap=std::move(image);
+        }
         output.cs.visible = cursor_state_object.at("visible").get<bool>();
         output.cs.shape = static_cast<RemoteCursorShape>(shape);
         const int mode = cursor_state_object.value("render_mode", 0);

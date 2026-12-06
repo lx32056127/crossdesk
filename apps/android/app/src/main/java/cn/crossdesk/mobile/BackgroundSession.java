@@ -76,6 +76,7 @@ final class BackgroundSession implements NativeSession.Listener {
             if (videoSettings != null) videoSettings.setSupported(info.optBoolean("supports_video_settings", false), info.optBoolean("supports_high_frame_rate", false),info.optBoolean("supports_deskhub_preview",false)&&info.optBoolean("supports_deskhub_bandwidth",false));
         }
     }
+    @Override public void cursorChanged(){if(view!=null)view.cursorChanged();}
     @Override public void videoSize(int w, int h) {
         width = w; height = h;
         if (view != null) view.videoSize(w, h);

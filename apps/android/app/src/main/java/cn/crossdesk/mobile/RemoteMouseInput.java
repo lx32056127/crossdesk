@@ -31,6 +31,8 @@ final class RemoteMouseInput {
         hardwareButtons = mask & 7;
         sendChanges(previous);
     }
+    boolean hasButton(){return buttons()!=0;}
+    void remotePosition(float x,float y){this.x=x;this.y=y;}
     void move(float x, float y) {
         this.x = Math.max(0, Math.min(1, x)); this.y = Math.max(0, Math.min(1, y));
         send(0, 0);

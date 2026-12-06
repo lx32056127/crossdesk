@@ -125,6 +125,15 @@ if os.isdir(path.join(wire_dir, "tests")) then
         add_files(path.join(wire_dir, "tests/wire_test.cpp"))
     target_end()
 
+    target("cursor_bitmap_test")
+        set_kind("binary")
+        set_default(false)
+        set_languages("c++17")
+        add_undefines("NDEBUG")
+        add_deps("crossdesk_wire")
+        add_files(path.join(wire_dir, "tests/cursor_bitmap_test.cpp"))
+    target_end()
+
     target("keyboard_state_wire_test")
         set_kind("binary")
         set_default(false)

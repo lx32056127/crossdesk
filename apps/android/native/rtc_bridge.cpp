@@ -562,6 +562,18 @@ void Data(const char* data, size_t size, const char* wire, size_t length,
     } catch (const std::exception&) { }
     return;
   }
+  if (name == kMouseStream) {
+    // The host publishes cursor metadata on the mouse stream, independently
+    // of control replies. Do not dispatch arbitrary mouse-stream actions.
+    if (!ctx->owner->controller_connected || !ctx->owner->secure_control || size>65536) return;
+    RemoteAction action{};
+    if(action.from_json(std::string(data,size)) && action.type==ControlType::cursor_state) {
+      const auto message=action.to_json();
+      ctx->owner->Event(4,message.data(),message.size());
+    }
+    FreeRemoteAction(action);
+    return;
+  }
   if (name == kFileStream) { if (ctx->owner->ToolsReady()) ctx->owner->files.Receive(data, size); return; }
   if (name == kFileFeedbackStream) { if (ctx->owner->ToolsReady()) ctx->owner->files.Ack(data, size); return; }
   if (name == kTerminalStream) {
