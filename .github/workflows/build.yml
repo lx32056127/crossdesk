@@ -149,8 +149,13 @@ jobs:
     name: Build Linux (${{ matrix.arch }})
     needs: prepare-version
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     env:
       LEGAL_VERSION: ${{ needs.prepare-version.outputs.version }}
+      # The hosted runner shares memory with this container. Rust dependencies
+      # and C++ translation units must not each spawn a full CPU-sized pool.
+      CARGO_BUILD_JOBS: "2"
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
     strategy:
       matrix:
         include:
@@ -212,12 +217,14 @@ jobs:
           # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
           # meson/meson~host self-test directory races and preserving full errors.
           set -o pipefail
+          free -h
+          df -h .
           {
             xmake f -v --CROSSDESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
               --cc=gcc-10 --cxx=g++-10 --root -y
-            xmake b -vy --root crossdesk
-            xmake b -vy --root crossdesk-cli
-            xmake b --root device_totp_test
+            xmake b -j2 -vy --root crossdesk
+            xmake b -j2 -vy --root crossdesk-cli
+            xmake b -j2 --root device_totp_test
             build/linux/x86_64/release/device_totp_test
           } > >(tee linux-build.log) 2>&1
 
