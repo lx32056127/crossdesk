@@ -568,4 +568,28 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_0542b7f63404edef" formatted="false">"Meus dispositivos"</string>
+    <string name="text_7867fffad32c880a" formatted="false">"Assistência remota"</string>
+    <string name="text_311bb313fdeca6aa" formatted="false">"Conta"</string>
+    <string name="text_d9a999a7c8e80c8b" formatted="false">"Entrar"</string>
+    <string name="text_1e2df9c3075ae9e4" formatted="false">"Entrar"</string>
+    <string name="text_c4fb62202bad55cf" formatted="false">"Cadastrar-se"</string>
+    <string name="text_1a3f0617d6de8e52" formatted="false">"Nome de usuário"</string>
+    <string name="text_164c7afc61581e9e" formatted="false">"Senha da conta"</string>
+    <string name="text_bc1ed8231ef4e414" formatted="false">"Código de convite (cadastro)"</string>
+    <string name="text_178571e0a1101f45" formatted="false">"Dispositivos desta conta"</string>
+    <string name="text_66faa63c89a7ecb3" formatted="false">"Entre para ver seus dispositivos"</string>
+    <string name="text_ddabccc3a0d273df" formatted="false">"Carregando informações da conta…"</string>
+    <string name="text_d416fac04e8a6441" formatted="false">"Nenhum dispositivo ainda"</string>
+    <string name="text_2d9e5c0107ee51ec" formatted="false">"Gerenciar dispositivo"</string>
+    <string name="text_aca1411369825aec" formatted="false">"Desvincular dispositivo"</string>
+    <string name="text_3ab8cc15939f3b5c" formatted="false">"Sair"</string>
+    <string name="text_26ef00b7d061c534" formatted="false">"Enviando…"</string>
+    <string name="text_a23781e4784116b5" formatted="false">"Digite um nome de usuário válido"</string>
+    <string name="text_977acb9a1f7f4e22" formatted="false">"Use pelo menos 8 caracteres"</string>
+    <string name="text_142dccd984e4f99a" formatted="false">"Digite um código de convite válido"</string>
+    <string name="text_698f222d51f64d09" formatted="false">"A operação falhou. Verifique os dados e tente novamente."</string>
+    <string name="text_9590cee4daa07839" formatted="false">"A solicitação da conta expirou"</string>
+    <string name="text_9d2ca261281a158a" formatted="false">"Mais tarde"</string>
+    <string name="text_65d8f92232ae77b0" formatted="false">"Nome do dispositivo"</string>
 </resources>

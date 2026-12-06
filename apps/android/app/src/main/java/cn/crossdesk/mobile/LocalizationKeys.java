@@ -574,6 +574,30 @@ final class LocalizationKeys {
         IDS.put("远程文件管理", R.string.text_c10f7f370ad7b701);
         IDS.put("限速", R.string.text_106a487eeea54e22);
         IDS.put("会话结束前请保存收到的文件。", R.string.text_12f2636b27b6e0f2);
+        IDS.put("我的设备", R.string.text_0542b7f63404edef);
+        IDS.put("远程协助", R.string.text_7867fffad32c880a);
+        IDS.put("账号", R.string.text_311bb313fdeca6aa);
+        IDS.put("登录账号", R.string.text_d9a999a7c8e80c8b);
+        IDS.put("登录", R.string.text_1e2df9c3075ae9e4);
+        IDS.put("注册", R.string.text_c4fb62202bad55cf);
+        IDS.put("用户名", R.string.text_1a3f0617d6de8e52);
+        IDS.put("账号密码", R.string.text_164c7afc61581e9e);
+        IDS.put("邀请码（注册时填写）", R.string.text_bc1ed8231ef4e414);
+        IDS.put("同账号设备", R.string.text_178571e0a1101f45);
+        IDS.put("登录后显示同账号设备", R.string.text_66faa63c89a7ecb3);
+        IDS.put("正在获取账号信息…", R.string.text_ddabccc3a0d273df);
+        IDS.put("暂无设备", R.string.text_d416fac04e8a6441);
+        IDS.put("管理设备", R.string.text_2d9e5c0107ee51ec);
+        IDS.put("解绑设备", R.string.text_aca1411369825aec);
+        IDS.put("退出登录", R.string.text_3ab8cc15939f3b5c);
+        IDS.put("正在提交…", R.string.text_26ef00b7d061c534);
+        IDS.put("请输入有效用户名", R.string.text_a23781e4784116b5);
+        IDS.put("账号密码至少 8 位", R.string.text_977acb9a1f7f4e22);
+        IDS.put("请输入有效邀请码", R.string.text_142dccd984e4f99a);
+        IDS.put("账号操作失败，请检查后重试", R.string.text_698f222d51f64d09);
+        IDS.put("账号请求超时", R.string.text_9590cee4daa07839);
+        IDS.put("稍后", R.string.text_9d2ca261281a158a);
+        IDS.put("设备名称", R.string.text_65d8f92232ae77b0);
     }
     private LocalizationKeys() {}
 }

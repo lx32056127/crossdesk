@@ -186,6 +186,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         // Remote controls own the IME inset. Android 11–14 otherwise also resize
         // the content, unlike Android 15's enforced edge-to-edge layout.
         if(android.os.Build.VERSION.SDK_INT>=30&&android.os.Build.VERSION.SDK_INT<35)getWindow().setDecorFitsSystemWindows(!dark);
+        accountTitle=null;accountList=null;accountHomePane=null;assistHomePane=null;homeTabs=null;
         signalBadge=null;identitySummary=null;announcementBadge=null;announcementView=null;announcementRefresh=null;
         settingsUpdateDot=null;aboutUpdateDot=null;settingsUpdateButton=null;aboutUpdateRow=null;aboutUpdateLabel=null;
         previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentGrid=null;
@@ -273,13 +274,18 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void home(String message){
         backAction=null;updateHomeOrientation();installRoot("home",false);
-        LinearLayout toolbar=row();toolbar.setPadding(dp(20),0,dp(20),0);root.addView(toolbar,ui.size(-1,56));
-        signalBadge=text("",12,true);signalBadge.setGravity(Gravity.CENTER);signalBadge.setPadding(dp(11),0,dp(11),0);signalBadge.setSingleLine(true);
+        LinearLayout toolbar=row();toolbar.setPadding(dp(20),0,dp(20),0);root.addView(toolbar,ui.size(-1,64));
+        LinearLayout homeHeading=column();
+        TextView homeTitle=text("CrossDesk",24,true);
+        if (android.os.Build.VERSION.SDK_INT >= 28) homeTitle.setAccessibilityHeading(true);
+        homeHeading.addView(homeTitle);
+        toolbar.addView(homeHeading,new LinearLayout.LayoutParams(0,-2,1));
+        signalBadge=text("",12,true);signalBadge.setGravity(Gravity.CENTER);signalBadge.setPadding(dp(8),0,dp(8),0);signalBadge.setSingleLine(true);signalBadge.setMaxWidth(dp(160));signalBadge.setEllipsize(TextUtils.TruncateAt.END);
         signalBadge.setOnClickListener(v->{
             if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);
             else if(signalState==1)toast(L10n.tr("已连接 ")+serverKey());
             else {stopSignaling();ensureSignaling();}
-        });renderSignaling();toolbar.addView(signalBadge,ui.size(-2,34));toolbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        });renderSignaling();homeHeading.addView(signalBadge,ui.size(-2,28));
         FrameLayout announcementButton=(FrameLayout)ui.iconButton("envelope",L10n.tr("通知公告"),this::announcements);announcementButton.setClipChildren(false);toolbar.setClipChildren(false);toolbar.setClipToPadding(false);
         announcementBadge=text("",10,true);announcementBadge.setTextColor(Color.WHITE);announcementBadge.setGravity(Gravity.CENTER);announcementBadge.setMinWidth(dp(16));announcementBadge.setPadding(dp(4),0,dp(4),0);announcementBadge.setBackground(ui.background(RED,12));announcementBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams badgePosition=new FrameLayout.LayoutParams(-2,dp(16),Gravity.TOP|Gravity.END);badgePosition.topMargin=-dp(3);badgePosition.setMarginEnd(-dp(5));announcementButton.addView(announcementBadge,badgePosition);renderAnnouncements();
@@ -288,18 +294,40 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         TextView updateBadge=text("!",10,true);updateBadge.setTextColor(Color.WHITE);updateBadge.setGravity(Gravity.CENTER);updateBadge.setIncludeFontPadding(false);updateBadge.setBackground(ui.background(RED,8));updateBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);settingsUpdateDot=updateBadge;
         FrameLayout.LayoutParams updatePosition=new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.TOP|Gravity.END);updatePosition.topMargin=-dp(3);updatePosition.setMarginEnd(-dp(5));settingsButton.addView(settingsUpdateDot,updatePosition);
         toolbar.addView(settingsButton,ui.size(40,40));renderAppUpdates();
-        HomeLayout layout=new HomeLayout(ui);root.addView(layout,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=layout.panels;
+        LinearLayout tabs = column();
+        tabs.setPadding(dp(20), dp(8), dp(20), dp(6));
+        homeTabs = new SegmentedControl(ui, new String[]{L10n.tr("我的设备"), L10n.tr("远程协助")},
+                homeTab, true, this::selectHomeTab);
+        tabs.addView(homeTabs, ui.size(-1, -2));
+        root.addView(tabs);
+        FrameLayout pages = new FrameLayout(this);
+        root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
+        pages.addView(buildAccountHome(), new FrameLayout.LayoutParams(-1, -1));
+        HomeLayout layout = new HomeLayout(ui);
+        assistHomePane = layout;
+        pages.addView(layout, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout content = layout.panels;
         LinearLayout connection=column();connection.setPadding(dp(18),dp(18),dp(18),dp(18));content.addView(ui.shadowCard(connection,20));
-        connection.addView(text(L10n.tr("远程桌面"),20,true));ui.gap(connection,16);
-        LinearLayout entry=row();connection.addView(entry,ui.size(-1,54));
+        TextView connectTitle=text(L10n.tr("连接远程桌面"),20,true);
+        if (android.os.Build.VERSION.SDK_INT >= 28) connectTitle.setAccessibilityHeading(true);
+        connection.addView(connectTitle);
+        ui.gap(connection,12);
         remote=field(L10n.tr("设备 ID、IP 或域名"), InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        remote.setImeOptions(remote.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII);
         remote.setTextSize(20);remote.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         remote.setOnFocusChangeListener((view,focused)->{GradientDrawable shape=ui.background(BACKGROUND,12);shape.setStroke(dp(focused?2:1),focused?BLUE:LINE);remote.setBackground(shape);});
         remote.setText(formatId(preferences.getString("lastRemote","")));
-        entry.addView(remote,new LinearLayout.LayoutParams(0,-1,1));
-        TextView connect=ui.primary(L10n.tr("连接"),()->promptConnection(id()));connect.setContentDescription(L10n.tr("连接"));LinearLayout.LayoutParams buttonParams=ui.size(96,54);buttonParams.leftMargin=dp(10);entry.addView(connect,buttonParams);
+        connection.addView(remote,ui.size(-1,52));
+        ui.gap(connection,10);
+        TextView connect=ui.primary(L10n.tr("连接"),()->promptConnection(id()));
+        connection.addView(connect,ui.size(-1,48));
+        remote.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO
+                | android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII);
+        remote.setOnEditorActionListener((v,action,event)->{
+            if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_GO)return false;
+            if(connect.isEnabled())connect.performClick();
+            return true;
+        });
         Runnable update=()->{connect.setEnabled(!id().isEmpty());connect.setAlpha(id().isEmpty()?.45f:1);};update.run();
         remote.addTextChangedListener(new TextWatcher(){boolean editing;public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){update.run();}public void afterTextChanged(Editable value){if(editing)return;String formatted=formatId(value.toString());if(!formatted.equals(value.toString())){editing=true;int cursor=remote.getSelectionStart(),digits=value.subSequence(0,Math.max(0,cursor)).toString().replaceAll("[^0-9]","").length();remote.setText(formatted);remote.setSelection(Math.min(formatted.length(),digits+Math.max(0,digits-1)/3));editing=false;}}});
         LinearLayout recent=column();recent.setPadding(dp(16),dp(16),dp(16),dp(16));ui.card(recent,18);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,0,1);p.topMargin=dp(20);content.addView(recent,p);
@@ -325,12 +353,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 if(columns!=recentColumns){recentColumns=columns;view.post(()->{if(view==recentGrid)renderRecentConnections();});}
             });renderRecentConnections();
         }
+        selectHomeTab(homeTab);
+        renderAccountHome();
         if(!message.isEmpty())pendingConnectionMessage=message;
         showConnectionMessage();
+        maybeShowAccountLogin();
     }
     private void showConnectionMessage(){
         if(pendingConnectionMessage.isEmpty()||!foreground||isFinishing()||isDestroyed())return;
         if(connectionDialog!=null)connectionDialog.dismiss();
+        if(accountDialog!=null)accountDialog.dismiss();
+        mainHandler.removeCallbacks(accountRefresh);
         connectionDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("连接提示")).setMessage(pendingConnectionMessage).setPositiveButton(L10n.tr("确定"),null).create();
         connectionDialog.setOnDismissListener(dialog->connectionDialog=null);
         pendingConnectionMessage="";connectionDialog.show();
@@ -674,8 +707,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         toggle.setOnCheckedChangeListener((button,checked)->{inputs.setVisibility(checked?View.VISIBLE:View.GONE);if(!checked){host=BuildConfig.SIGNAL_HOST;port=BuildConfig.SIGNAL_PORT;preferences.edit().putString("host",host).putInt("port",port).apply();ensureSignaling();} });
         backAction=()->{if(toggle.isChecked()&&!saveServer(address,number))return;hideKeyboard();home("");};
         identitySummary=text("",12,false);identitySummary.setTextColor(SECONDARY);identitySummary.setGravity(Gravity.CENTER);identitySummary.setPadding(dp(16),dp(12),dp(16),dp(16));identitySummary.setTextIsSelectable(true);content.addView(identitySummary);renderSignaling();
-        LinearLayout account = section(content, "账号", MobileUi.SETTINGS_CARD_RADIUS);
-        link(account, "我的设备", "", this::openAccount);
+        LinearLayout account = section(content, L10n.tr("账号"), MobileUi.SETTINGS_CARD_RADIUS);
+        link(account, L10n.tr("我的设备"), accountName, () -> { homeTab = 0; home(""); });
         LinearLayout sharing = section(content, "本机被控", MobileUi.SETTINGS_CARD_RADIUS);
         link(sharing, ScreenShareService.sharing() ? "停止屏幕共享" : "共享本机屏幕", "", this::toggleSharing);
         link(sharing, "远程触控权限", "", () -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -755,21 +788,234 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         announcementView=new AnnouncementView(ui,announcementInbox,item,this::announcementDetail,this::connectAnnouncements);
         root.addView(announcementView,new LinearLayout.LayoutParams(-1,0,1));announcementInbox.markRead(item);
     }
-    private AlertDialog accountDialog;
+    private MobileSheet accountDialog;
+    private View accountHomePane, assistHomePane;
+    private SegmentedControl homeTabs;
+    private TextView accountTitle;
+    private LinearLayout accountList;
+    private int homeTab;
+    private String accountName = "";
+    private boolean accountLoaded;
+    private String accountLoginOperation = "";
+    private TextView accountLoginFeedback, accountLoginButton, accountRegisterButton;
+    private Runnable accountLoginTimeout;
+    private final Runnable accountRefresh = new Runnable() {
+        @Override public void run() {
+            if (foreground && page.equals("home") && homeTab == 0 && signalState == 1 &&
+                    (accountBound || !accountLoaded)) {
+                accountRequest("list", "", "", "");
+                if (accountBound) mainHandler.postDelayed(this, 20_000);
+            }
+        }
+    };
+    private static final class AccountDevice {
+        final String id, name;
+        final boolean online;
+        AccountDevice(String id, String name, boolean online) {
+            this.id = id;
+            this.name = name;
+            this.online = online;
+        }
+    }
+    private final java.util.List<AccountDevice> accountDevices = new java.util.ArrayList<>();
+
     private String accountOnlyEndpoint = "";
     private String passwordJoinEndpoint = "";
     private final java.util.Set<String> accountDeviceIds = new java.util.HashSet<>();
     private boolean accountBound;
     private String accountDeviceName = "";
-    private void accountRequest(String op, String target, String value, String invite) {
-        if (signaling == null || signalState != 1) { toast("信令未连接"); return; }
+    private boolean accountRequest(String op, String target, String value, String invite) {
+        if (signaling == null || signalState != 1) return false;
         try {
             JSONObject body = new JSONObject().put("type", "account_request").put("operation", op);
             if (op.equals("register") || op.equals("login")) {
-                body.put("username", target).put("password", value).put("invite", invite).put("name", android.os.Build.MODEL);
-            } else body.put("device", target).put("name", value);
+                body.put("username", target).put("password", value).put("invite", invite)
+                    .put("name", android.os.Build.MODEL);
+            } else {
+                body.put("device", target).put("name", value);
+            }
             signaling.accountRequest(body);
-        } catch (org.json.JSONException e) { toast("账号请求无效"); }
+            return true;
+        } catch (org.json.JSONException e) {
+            return false;
+        }
+    }
+
+    private View buildAccountHome() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout content = ui.pageColumn(760);
+        content.setPadding(dp(20), dp(12), dp(20), dp(24));
+        scroll.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
+        LinearLayout profile = row();
+        profile.setPadding(dp(16), dp(12), dp(6), dp(12));
+        profile.setMinimumHeight(dp(72));
+        ui.card(profile, 18);
+        View avatar = ui.iconButton("account", L10n.tr("账号"), this::openAccount);
+        avatar.setBackground(ui.background(0xFFE4EFFF, 14));
+        profile.addView(avatar, ui.size(44, 44));
+        accountTitle = text("", 17, true);
+        accountTitle.setMaxLines(2);
+        accountTitle.setEllipsize(TextUtils.TruncateAt.END);
+        accountTitle.setPadding(dp(12), 0, dp(8), 0);
+        profile.addView(accountTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        profile.addView(ui.iconButton("arrow", L10n.tr("账号"), this::openAccount), ui.size(44, 44));
+        profile.setOnClickListener(v -> openAccount());
+        profile.setFocusable(true);
+        content.addView(profile, ui.size(-1, -2));
+
+        ui.gap(content, 20);
+        LinearLayout header = row();
+        TextView title = text(L10n.tr("同账号设备"), 20, true);
+        if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(ui.iconButton("refresh", L10n.tr("刷新"), () -> {
+            if (!hasNetworkConsent()) consent(this::ensureSignaling);
+            else if (!accountRequest("list", "", "", "")) ensureSignaling();
+        }), ui.size(44, 44));
+        content.addView(header, ui.size(-1, 48));
+        ui.gap(content, 4);
+        accountList = column();
+        ui.card(accountList, 18);
+        content.addView(accountList, ui.size(-1, -2));
+        accountHomePane = scroll;
+        return scroll;
+    }
+
+    private void selectHomeTab(int index) {
+        homeTab = index;
+        if (accountHomePane != null && assistHomePane != null) {
+            if (index == 0) hideKeyboard();
+            accountHomePane.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
+            assistHomePane.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
+        }
+        scheduleAccountRefresh(index == 0);
+    }
+
+    private void resetHomeTab() {
+        if (homeTabs != null) homeTabs.setSelection(0);
+        selectHomeTab(0);
+    }
+
+    private void scheduleAccountRefresh(boolean immediate) {
+        mainHandler.removeCallbacks(accountRefresh);
+        if (foreground && page.equals("home") && homeTab == 0 && signalState == 1 &&
+                (accountBound || (immediate && !accountLoaded)))
+            mainHandler.postDelayed(accountRefresh, immediate ? 0 : 20_000);
+    }
+
+    private void renderAccountHome() {
+        if (accountList == null) return;
+        accountTitle.setText(accountBound ? accountName : L10n.tr("登录账号"));
+        accountList.removeAllViews();
+        if (!accountBound || accountDevices.isEmpty()) {
+            String label = accountBound ? "暂无设备" :
+                    accountLoaded ? "登录后显示同账号设备" : "正在获取账号信息…";
+            TextView hint = text(L10n.tr(label), 14, false);
+            if (!accountLoaded && signalState != 1 && signalBadge != null) hint.setText(signalBadge.getText());
+            hint.setTextColor(SECONDARY);
+            hint.setPadding(dp(16), dp(20), dp(16), dp(20));
+            accountList.addView(hint, ui.size(-1, -2));
+            return;
+        }
+        for (AccountDevice device : accountDevices) {
+            if (accountList.getChildCount() > 0) ui.divider(accountList);
+            accountList.addView(accountDeviceRow(device), ui.size(-1, -2));
+        }
+    }
+
+    private View accountDeviceRow(AccountDevice device) {
+        boolean self = device.id.equals(localIdentity);
+        boolean online = signalState == 1 && (self || device.online);
+        LinearLayout line = row();
+        line.setPadding(dp(12), dp(9), dp(6), dp(9));
+        line.setMinimumHeight(dp(66));
+        line.addView(ui.icon(self ? "phone" : "display", online ? BLUE : SECONDARY), ui.size(22, 22));
+        LinearLayout titles = column();
+        titles.setPadding(dp(12), 0, dp(6), 0);
+        TextView name = text(device.name.isEmpty() ? formatId(device.id) : device.name, 15, true);
+        name.setMaxLines(2);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        titles.addView(name);
+        ui.gap(titles, 4);
+        TextView detail = text(self ? L10n.format("本机 ID  {0}", formatId(device.id)) : formatId(device.id), 12, false);
+        detail.setTextColor(SECONDARY);
+        titles.addView(detail);
+        line.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView status = text(L10n.tr(online ? "在线" : "离线"), 12, true);
+        status.setTextColor(online ? GREEN : SECONDARY);
+        line.addView(status, ui.size(-2, -2));
+        line.addView(ui.iconButton("more", L10n.tr("管理设备"), () -> manageAccountDevice(device)), ui.size(44, 44));
+        if (!self && online) {
+            line.setOnClickListener(v -> {
+                if (accountBound && accountDeviceIds.contains(device.id) && signalState == 1) {
+                    connectOrPrompt(device.id);
+                }
+            });
+            line.setFocusable(true);
+        }
+        return line;
+    }
+
+    private MobileSheet accountSheet(String title, String icon) {
+        if (accountDialog != null) accountDialog.dismiss();
+        MobileSheet sheet = new MobileSheet(this, ui, title, icon);
+        accountDialog = sheet;
+        sheet.setOnDismissListener(d -> {
+            if (accountDialog == sheet) accountDialog = null;
+        });
+        return sheet;
+    }
+
+    private void manageAccountDevice(AccountDevice device) {
+        final NativeSession owner = signaling;
+        MobileSheet sheet = accountSheet(device.name.isEmpty() ? formatId(device.id) : device.name, "display");
+        LinearLayout options = column();
+        ui.card(options, 14);
+        options.addView(ui.action(L10n.tr("重命名"), INK, () -> {
+            if (owner == signaling && accountDeviceIds.contains(device.id)) renameAccountDevice(device, owner);
+        }));
+        ui.divider(options);
+        options.addView(ui.action(L10n.tr("解绑设备"), RED, () -> {
+            if (owner == signaling && accountDeviceIds.contains(device.id))
+                confirmAccountUnbind(device.id, owner, L10n.tr("解绑设备"));
+        }));
+        sheet.content.addView(options);
+        sheet.show();
+    }
+
+    private void renameAccountDevice(AccountDevice device, NativeSession owner) {
+        MobileSheet sheet = accountSheet(L10n.tr("设备名称"), "display");
+        EditText input = accountSheetField(sheet.content, L10n.tr("设备名称"), InputType.TYPE_CLASS_TEXT);
+        input.setText(device.name);
+        input.setSelection(input.length());
+        ui.gap(sheet.content, 14);
+        sheet.content.addView(ui.primary(L10n.tr("保存"), () -> {
+            if (owner != signaling || !accountDeviceIds.contains(device.id) ||
+                    !accountRequest("rename", device.id, input.getText().toString().trim(), "")) {
+                toast(L10n.tr("未连接服务器 · 点击重试"));
+                return;
+            }
+            sheet.dismiss();
+        }));
+        sheet.show();
+    }
+
+    private void confirmAccountUnbind(String id, NativeSession owner, String title) {
+        MobileSheet sheet = accountSheet(title, "account");
+        TextView confirm = ui.action(L10n.tr("确定"), RED, () -> {
+            if (owner != signaling || !accountDeviceIds.contains(id) ||
+                    !accountRequest("unbind", id, "", "")) {
+                toast(L10n.tr("未连接服务器 · 点击重试"));
+                return;
+            }
+            sheet.dismiss();
+        });
+        ui.card(confirm, 12);
+        sheet.content.addView(confirm);
+        sheet.content.addView(ui.action(L10n.tr("取消"), SECONDARY, sheet::dismiss));
+        sheet.show();
     }
     private void toggleSharing() {
         if (ScreenShareService.sharing()) { ScreenShareService.stop(this); settings(); return; }
@@ -839,7 +1085,136 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             else code.setError("验证码无效或本机设置无法保存");
         });
     }
-    private void openAccount() { accountRequest("list", "", "", ""); }
+    private void openAccount() {
+        if (!hasNetworkConsent()) {
+            consent(this::openAccount);
+            return;
+        }
+        if (!accountBound) {
+            showAccountLogin();
+            return;
+        }
+        final NativeSession owner = signaling;
+        final String self = localIdentity;
+        MobileSheet sheet = accountSheet(accountName, "account");
+        TextView signOut = ui.action(L10n.tr("退出登录"), RED,
+                () -> confirmAccountUnbind(self, owner, L10n.tr("退出登录")));
+        ui.card(signOut, 12);
+        sheet.content.addView(signOut);
+        sheet.show();
+    }
+
+    private String accountPromptKey() { return "accountPromptShown:" + serverKey(); }
+
+    private void maybeShowAccountLogin() {
+        if (foreground && activityResumed && page.equals("home") && session == null &&
+                hasNetworkConsent() && signalState == 1 && accountLoaded && !accountBound &&
+                privacyDialog == null && connectionDialog == null && passwordDialog == null &&
+                !preferences.getBoolean(accountPromptKey(), false)) {
+            showAccountLogin();
+        }
+    }
+
+    private void showAccountLogin() {
+        if (accountDialog != null || isFinishing() || isDestroyed() || !foreground) return;
+        hideKeyboard();
+        MobileSheet sheet = accountSheet(L10n.tr("登录账号"), "account");
+        LinearLayout form = sheet.content;
+        int codeInput = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD |
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        EditText username = accountSheetField(form, L10n.tr("用户名"), codeInput);
+        ui.gap(form, 8);
+        EditText password = accountSheetField(form, L10n.tr("账号密码"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ui.gap(form, 8);
+        EditText invite = accountSheetField(form, L10n.tr("邀请码（注册时填写）"), codeInput);
+        for (EditText input : new EditText[]{username, password, invite})
+            input.setImeOptions(input.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII);
+        username.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        username.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
+        password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
+        accountLoginFeedback = text("", 13, false);
+        accountLoginFeedback.setPadding(0, dp(8), 0, 0);
+        accountLoginFeedback.setTextColor(SECONDARY);
+        accountLoginFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        form.addView(accountLoginFeedback);
+        ui.gap(form, 12);
+        accountLoginButton = ui.primary(L10n.tr("登录"),
+                () -> submitAccountLogin("login", username, password, invite));
+        form.addView(accountLoginButton, ui.size(-1, 48));
+        LinearLayout actions = row();
+        accountRegisterButton = ui.action(L10n.tr("注册"), BLUE,
+                () -> submitAccountLogin("register", username, password, invite));
+        actions.addView(accountRegisterButton, new LinearLayout.LayoutParams(0, dp(48), 1));
+        actions.addView(ui.action(L10n.tr("稍后"), SECONDARY, sheet::dismiss),
+                new LinearLayout.LayoutParams(0, dp(48), 1));
+        form.addView(actions);
+        sheet.setOnDismissListener(d -> {
+            password.setText("");
+            invite.setText("");
+            if (accountDialog == sheet) {
+                accountDialog = null;
+                accountLoginFeedback = accountLoginButton = accountRegisterButton = null;
+            }
+        });
+        renderAccountLoginFeedback();
+        sheet.show();
+        preferences.edit().putBoolean(accountPromptKey(), true).apply();
+    }
+
+    private EditText accountSheetField(LinearLayout parent, String hint, int type) {
+        EditText input = field(hint, type);
+        ui.card(input, 12);
+        parent.addView(input, ui.size(-1, 50));
+        return input;
+    }
+
+    private void submitAccountLogin(String op, EditText username, EditText password, EditText invitation) {
+        String name = username.getText().toString().trim();
+        String secret = password.getText().toString();
+        String invite = op.equals("register") ? invitation.getText().toString().trim() : "";
+        if (!name.matches("[a-zA-Z0-9._-]{1,64}")) { username.setError(L10n.tr("请输入有效用户名")); return; }
+        if (secret.length() < 8) { password.setError(L10n.tr("账号密码至少 8 位")); return; }
+        if (op.equals("register") && !invite.matches("[0-9a-f]{32}")) {
+            invitation.setError(L10n.tr("请输入有效邀请码"));
+            return;
+        }
+        if (!accountLoginOperation.isEmpty() || !accountRequest(op, name, secret, invite)) return;
+        password.setText("");
+        accountLoginOperation = op;
+        renderAccountLoginFeedback();
+        accountLoginTimeout = () -> {
+            finishAccountLogin();
+            accountLoginError(L10n.tr("账号请求超时"));
+        };
+        mainHandler.postDelayed(accountLoginTimeout, 15_000);
+    }
+
+    private void finishAccountLogin() {
+        if (accountLoginTimeout != null) mainHandler.removeCallbacks(accountLoginTimeout);
+        accountLoginTimeout = null;
+        accountLoginOperation = "";
+        renderAccountLoginFeedback();
+    }
+
+    private void renderAccountLoginFeedback() {
+        if (accountLoginFeedback == null) return;
+        boolean pending = !accountLoginOperation.isEmpty();
+        boolean canSubmit = signalState == 1 && !pending;
+        accountLoginFeedback.setText(pending ? L10n.tr("正在提交…") :
+                canSubmit ? "" : L10n.tr("未连接服务器 · 点击重试"));
+        for (TextView button : new TextView[]{accountLoginButton, accountRegisterButton}) {
+            button.setEnabled(canSubmit);
+            button.setAlpha(canSubmit ? 1f : .45f);
+        }
+    }
+
+    private void accountLoginError(String message) {
+        if (accountLoginFeedback != null) accountLoginFeedback.setText(message);
+        else if (foreground) toast(message);
+    }
+
     private EditText accountField(LinearLayout form, String hint, boolean password) {
         EditText edit = new EditText(this);
         edit.setHint(hint); edit.setSingleLine(true);
@@ -847,6 +1222,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         form.addView(edit); return edit;
     }
+
     @Override public void otpChallenge(NativeSession owner, String device, String nonce) {
         if (owner != session || isFinishing() || isDestroyed()) return;
         android.widget.EditText code = new android.widget.EditText(this);
@@ -860,53 +1236,42 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 code.setText("");
             }).show();
     }
-    @Override public void accountResult(JSONObject result) {
-        if (isFinishing() || isDestroyed()) return;
-        if (!result.has("devices")) { toast(result.optString("error", "账号服务不可用")); return; }
-        String account = result.optString("account");
+    @Override public void accountResult(NativeSession owner, JSONObject result) {
+        if (owner != signaling || signalState != 1 || isFinishing() || isDestroyed()) return;
+        String operation = result.optString("operation");
+        boolean auth = operation.equals("login") || operation.equals("register");
+        String self = result.optString("self");
+        if (!self.isEmpty() && !self.equals(localIdentity)) return;
+        if (auth && operation.equals(accountLoginOperation)) finishAccountLogin();
+        JSONArray members = result.optJSONArray("devices");
+        if (members == null) {
+            if (!operation.equals("list")) accountLoginError(L10n.tr("账号操作失败，请检查后重试"));
+            return;
+        }
+        accountLoaded = true;
         accountOnlyEndpoint = result.optBoolean("account_only") ? serverKey() : "";
         passwordJoinEndpoint = result.optInt("password_join_version") == 1 ? serverKey() : "";
+        accountName = result.optString("account");
+        accountBound = !accountName.isEmpty();
         accountDeviceIds.clear();
-        accountBound = !account.isEmpty();
+        accountDevices.clear();
         accountDeviceName = "";
-        JSONArray members = result.optJSONArray("devices");
-        for (int i = 0; members != null && i < members.length(); ++i) {
+        for (int i = 0; accountBound && i < members.length(); ++i) {
             JSONObject member = members.optJSONObject(i);
-            if (member != null) accountDeviceIds.add(member.optString("id"));
-            if (member != null && member.optString("id").equals(result.optString("self")))
-                accountDeviceName = member.optString("name");
+            if (member == null) continue;
+            String id = member.optString("id");
+            if (!id.matches("[0-9]{9}") || !accountDeviceIds.add(id)) continue;
+            String name = member.optString("name");
+            accountDevices.add(new AccountDevice(id, name, member.optBoolean("online")));
+            if (id.equals(self)) accountDeviceName = name;
         }
-        if ("bootstrap".equals(result.optString("operation")) && accountBound) return;
-        if (accountDialog != null) accountDialog.dismiss();
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setNegativeButton("关闭", null);
-        if (account.isEmpty()) {
-            LinearLayout form = column(); form.setPadding(dp(20),0,dp(20),0);
-            EditText user = accountField(form, "用户名", false), pass = accountField(form, "账号密码", true);
-            EditText invite = accountField(form, "邀请码（注册时填写）", false);
-            dialog.setTitle("登录并绑定本机").setView(form)
-                .setPositiveButton("登录", (d,w)->accountRequest("login",user.getText().toString(),pass.getText().toString(),""))
-                .setNeutralButton("注册", (d,w)->accountRequest("register",user.getText().toString(),pass.getText().toString(),invite.getText().toString()));
-        } else {
-            JSONArray devices = result.optJSONArray("devices");
-            String[] labels = new String[devices.length()];
-            for (int i=0; i<labels.length; i++) {
-                JSONObject item = devices.optJSONObject(i);
-                labels[i] = item.optString("name") + "  " + item.optString("id") + (item.optBoolean("online") ? "  在线" : "  离线");
-            }
-            dialog.setTitle(account + " 的设备").setItems(labels, (d,i)->{
-                String id = devices.optJSONObject(i).optString("id");
-                new AlertDialog.Builder(this).setTitle(labels[i]).setItems(new String[]{"连接","重命名","解绑"},(a,action)->{
-                    if (action == 0) { rememberPassword=false; expectedHostKey=""; begin(id, "", false); }
-                    if (action == 1) {
-                        EditText name = new EditText(this);
-                        new AlertDialog.Builder(this).setTitle("设备名称").setView(name).setPositiveButton("保存",
-                            (b,w)->accountRequest("rename",id,name.getText().toString(),"")).setNegativeButton("取消",null).show();
-                    }
-                    if (action == 2) accountRequest("unbind",id,"","");
-                }).show();
-            });
-        }
-        accountDialog = dialog.show();
+        accountDevices.sort(java.util.Comparator.comparingInt(
+            device -> device.id.equals(self) ? 0 : device.online ? 1 : 2));
+        if (accountBound && accountDialog != null && accountLoginFeedback != null) accountDialog.dismiss();
+        if (auth && accountBound && page.equals("home")) resetHomeTab();
+        renderAccountHome();
+        scheduleAccountRefresh(false);
+        maybeShowAccountLogin();
     }
     private void connectAnnouncements(){
         if(!preferences.getBoolean("networkConsent",false))consent(()->{ensureSignaling();renderAnnouncements();});
@@ -1199,8 +1564,18 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         mainHandler.removeCallbacks(presenceTick);recentPresence.setConnected(false,android.os.SystemClock.elapsedRealtime());
         announcementInbox.setConnected(false);
         if(signaling!=null)signaling.close();
-        passwordJoinEndpoint="";accountOnlyEndpoint="";accountDeviceIds.clear();accountBound=false;
-        accountDeviceName="";signaling=null;signalingServer="";localIdentity="";signalState=-1;signalError="";renderSignaling();
+        passwordJoinEndpoint = "";
+        accountOnlyEndpoint = "";
+        accountDeviceIds.clear();
+        accountDevices.clear();
+        accountBound = false;
+        accountLoaded = false;
+        accountName = "";
+        accountDeviceName = "";
+        signaling=null;signalingServer="";localIdentity="";signalState=-1;signalError="";
+        mainHandler.removeCallbacks(accountRefresh);
+        finishAccountLogin();
+        renderSignaling();
     }
     private void renderSignaling(){
         boolean consent=preferences.getBoolean("networkConsent",false);
@@ -1216,10 +1591,20 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             signalBadge.setCompoundDrawablesRelative(icon,null,null,null);signalBadge.setCompoundDrawablePadding(dp(6));
             signalBadge.setText(label);signalBadge.setTextColor(tint);signalBadge.setBackground(ui.background(background,20));signalBadge.setContentDescription(signalError.isEmpty()?label:signalError+L10n.tr("，点击重试"));
         }
+        renderAccountHome();
+        renderAccountLoginFeedback();
         if(identitySummary!=null)identitySummary.setText(!consent?L10n.tr("完成隐私授权后登记本机身份"):!localIdentity.isEmpty()?L10n.format("本机 ID  {0}",localIdentity):!signalError.isEmpty()?signalError:L10n.tr("正在获取本机 ID…"));
     }
     @Override public void signaling(int state,String deviceId){
-        signalState=state;localIdentity=deviceId;signalError="";renderSignaling();
+        boolean canLoadAccount = state == 1 && deviceId.matches("[0-9]{9}") &&
+                (signalState != 1 || !deviceId.equals(localIdentity));
+        signalState=state;localIdentity=deviceId;signalError="";
+        if (state != 1) finishAccountLogin();
+        // A list request also recovers when a reconnect delivers bootstrap before the UI can accept it.
+        if (canLoadAccount && page.equals("home")) accountRequest("list", "", "", "");
+        renderSignaling();
+        scheduleAccountRefresh(false);
+        maybeShowAccountLogin();
         if(state==1&&session!=null&&!ready)session.connectAs(deviceId);
         long now=android.os.SystemClock.elapsedRealtime();recentPresence.watch(history.list(serverKey()),now);
         recentPresence.setConnected(foreground&&preferences.getBoolean("networkConsent",false)&&state==1&&!deviceId.isEmpty(),now);
@@ -1433,7 +1818,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         pressed.clear();
     }
     private void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
-    private void back(){if(controls!=null&&controls.closeKeyboard())return;pageHost.finish();if(session!=null){if(ready)confirmDisconnect();else end("");}else if(backAction!=null)navigateBack();else finish();}
+    private void back(){if(controls!=null&&controls.closeKeyboard())return;pageHost.finish();if(session!=null){if(ready)confirmDisconnect();else end("");}else if(backAction!=null)navigateBack();else if(page.equals("home")&&homeTab!=0)resetHomeTab();else finish();}
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (session != null) session.setGamepadFocused(focus);
@@ -1564,12 +1949,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         super.onPictureInPictureUiStateChanged(state);
         if(android.os.Build.VERSION.SDK_INT>=35&&state.isTransitioningToPip())setPictureInPictureUi(true);
     }
-    @Override protected void onResume(){super.onResume();activityResumed=true;verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());if(session!=null){session.setMicrophoneForeground(!isInPictureInPictureMode());session.setGamepadForeground(!isInPictureInPictureMode());}microphoneChanged();updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
+    @Override protected void onResume(){super.onResume();activityResumed=true;verifySignaling();maybeShowAccountLogin();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());if(session!=null){session.setMicrophoneForeground(!isInPictureInPictureMode());session.setGamepadForeground(!isInPictureInPictureMode());}microphoneChanged();updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
     // onStart marks a new visit; focus/resume callbacks must not reopen a refused notice.
     @Override protected void onPause(){activityResumed=false;closeRemoteToolDialogs();if(session!=null){session.setMicrophoneForeground(false);session.setGamepadForeground(false);}releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
     @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();appUpdates.setEnabled(preferences.getBoolean("networkConsent",false));if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);ensureSignaling();showConnectionMessage();}
     @Override protected void onStop(){dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         if(connectionDialog!=null)connectionDialog.dismiss();
+        if(accountDialog!=null)accountDialog.dismiss();
+        mainHandler.removeCallbacks(accountRefresh);
         if (!isFinishing() && session == null && (choosingProjection || ScreenShareService.owns(signaling))) {
             super.onStop(); return;
         }
@@ -1589,6 +1976,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         getSystemService(InputManager.class).unregisterInputDeviceListener(inputDevices);
         getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(signalingNetwork);dismissPrivacyUnlockDialog();mainHandler.removeCallbacks(documentTimeout);documentSession=null;documentToSave=null;appUpdates.setEnabled(false);pageHost.finish();resetRemoteVersionCheck();cancelVideoSettingsTimeout();cancelDisplayResolutionTimeout();previews.removeListener(previewChanged);if(privacyDialog!=null)privacyDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();announcementInbox.close();if(disconnectDialog!=null)disconnectDialog.dismiss();if(passwordDialog!=null)passwordDialog.dismiss();if(progressDialog!=null)progressDialog.dismiss();
         if(connectionDialog!=null)connectionDialog.dismiss();
+        if(accountDialog!=null)accountDialog.dismiss();
+        mainHandler.removeCallbacks(accountRefresh);
+        finishAccountLogin();
         boolean retained=!isFinishing()&&backgroundSession!=null&&!backgroundSession.ended&&RemoteSessionService.current()==backgroundSession;
         if(backgroundSession!=null){
             backgroundSession.detach(this);

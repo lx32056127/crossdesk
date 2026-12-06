@@ -42,7 +42,7 @@ final class NativeSession implements AutoCloseable {
         default void signaling(int state, String deviceId) { }
         default void signalingEnded(String reason) { ended(reason); }
         default void otpChallenge(NativeSession session, String device, String nonce) { }
-        default void accountResult(JSONObject message) { }
+        default void accountResult(NativeSession owner, JSONObject message) { }
         default void cursorChanged() { }
         default void presence(JSONObject message) { }
         default void announcement(JSONObject message) { }
@@ -642,7 +642,7 @@ final class NativeSession implements AutoCloseable {
                         ui(() -> ScreenInputService.pointer(this, epoch, flag, x, y));
                 }
                 else if (type == 13) ui(() -> listener.otpChallenge(this, remote, event.optString("nonce")));
-                else if (type == 12 && signalReady) ui(()->listener.accountResult(event));
+                else if (type == 12 && signalReady) ui(()->listener.accountResult(this, event));
                 else if (type == 8 && signalReady) ui(() -> listener.announcement(event));
                 else if (type == 9 && signalReady && presenceRequested) {
                     long generation=event.optLong("generation");
@@ -726,7 +726,8 @@ final class NativeSession implements AutoCloseable {
         byte[] payload = request.toString().getBytes(StandardCharsets.UTF_8);
         execute(() -> {
             if (!signalReady || !nAccountRequest(handle, payload))
-                ui(() -> listener.accountResult(new JSONObject()));
+                ui(() -> listener.accountResult(this, new JSONObject(
+                    java.util.Collections.singletonMap("operation", request.optString("operation")))));
             java.util.Arrays.fill(payload, (byte) 0);
         });
     }

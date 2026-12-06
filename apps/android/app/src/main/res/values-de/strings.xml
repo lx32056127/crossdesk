@@ -568,4 +568,28 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_0542b7f63404edef" formatted="false">"Meine Geräte"</string>
+    <string name="text_7867fffad32c880a" formatted="false">"Fernhilfe"</string>
+    <string name="text_311bb313fdeca6aa" formatted="false">"Konto"</string>
+    <string name="text_d9a999a7c8e80c8b" formatted="false">"Anmelden"</string>
+    <string name="text_1e2df9c3075ae9e4" formatted="false">"Anmelden"</string>
+    <string name="text_c4fb62202bad55cf" formatted="false">"Registrieren"</string>
+    <string name="text_1a3f0617d6de8e52" formatted="false">"Benutzername"</string>
+    <string name="text_164c7afc61581e9e" formatted="false">"Kontopasswort"</string>
+    <string name="text_bc1ed8231ef4e414" formatted="false">"Einladungscode (bei Registrierung)"</string>
+    <string name="text_178571e0a1101f45" formatted="false">"Geräte dieses Kontos"</string>
+    <string name="text_66faa63c89a7ecb3" formatted="false">"Melden Sie sich an, um Ihre Geräte zu sehen"</string>
+    <string name="text_ddabccc3a0d273df" formatted="false">"Kontodaten werden geladen …"</string>
+    <string name="text_d416fac04e8a6441" formatted="false">"Noch keine Geräte"</string>
+    <string name="text_2d9e5c0107ee51ec" formatted="false">"Gerät verwalten"</string>
+    <string name="text_aca1411369825aec" formatted="false">"Gerät trennen"</string>
+    <string name="text_3ab8cc15939f3b5c" formatted="false">"Abmelden"</string>
+    <string name="text_26ef00b7d061c534" formatted="false">"Wird gesendet …"</string>
+    <string name="text_a23781e4784116b5" formatted="false">"Geben Sie einen gültigen Benutzernamen ein"</string>
+    <string name="text_977acb9a1f7f4e22" formatted="false">"Verwenden Sie mindestens 8 Zeichen"</string>
+    <string name="text_142dccd984e4f99a" formatted="false">"Geben Sie einen gültigen Einladungscode ein"</string>
+    <string name="text_698f222d51f64d09" formatted="false">"Kontoanfrage fehlgeschlagen. Prüfen Sie Ihre Angaben und versuchen Sie es erneut."</string>
+    <string name="text_9590cee4daa07839" formatted="false">"Zeitüberschreitung bei der Kontoanfrage"</string>
+    <string name="text_9d2ca261281a158a" formatted="false">"Später"</string>
+    <string name="text_65d8f92232ae77b0" formatted="false">"Gerätename"</string>
 </resources>

@@ -568,4 +568,28 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_0542b7f63404edef" formatted="false">"내 기기"</string>
+    <string name="text_7867fffad32c880a" formatted="false">"원격 지원"</string>
+    <string name="text_311bb313fdeca6aa" formatted="false">"계정"</string>
+    <string name="text_d9a999a7c8e80c8b" formatted="false">"로그인"</string>
+    <string name="text_1e2df9c3075ae9e4" formatted="false">"로그인"</string>
+    <string name="text_c4fb62202bad55cf" formatted="false">"가입"</string>
+    <string name="text_1a3f0617d6de8e52" formatted="false">"사용자 이름"</string>
+    <string name="text_164c7afc61581e9e" formatted="false">"계정 비밀번호"</string>
+    <string name="text_bc1ed8231ef4e414" formatted="false">"초대 코드(가입 시)"</string>
+    <string name="text_178571e0a1101f45" formatted="false">"이 계정의 기기"</string>
+    <string name="text_66faa63c89a7ecb3" formatted="false">"로그인하면 내 기기를 볼 수 있습니다"</string>
+    <string name="text_ddabccc3a0d273df" formatted="false">"계정 정보를 불러오는 중…"</string>
+    <string name="text_d416fac04e8a6441" formatted="false">"아직 기기가 없습니다"</string>
+    <string name="text_2d9e5c0107ee51ec" formatted="false">"기기 관리"</string>
+    <string name="text_aca1411369825aec" formatted="false">"기기 연결 해제"</string>
+    <string name="text_3ab8cc15939f3b5c" formatted="false">"로그아웃"</string>
+    <string name="text_26ef00b7d061c534" formatted="false">"제출 중…"</string>
+    <string name="text_a23781e4784116b5" formatted="false">"올바른 사용자 이름을 입력하세요"</string>
+    <string name="text_977acb9a1f7f4e22" formatted="false">"8자 이상 입력하세요"</string>
+    <string name="text_142dccd984e4f99a" formatted="false">"올바른 초대 코드를 입력하세요"</string>
+    <string name="text_698f222d51f64d09" formatted="false">"계정 요청에 실패했습니다. 입력 내용을 확인하고 다시 시도하세요."</string>
+    <string name="text_9590cee4daa07839" formatted="false">"계정 요청 시간이 초과되었습니다"</string>
+    <string name="text_9d2ca261281a158a" formatted="false">"나중에"</string>
+    <string name="text_65d8f92232ae77b0" formatted="false">"장치 이름"</string>
 </resources>

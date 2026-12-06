@@ -568,4 +568,28 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_0542b7f63404edef" formatted="false">"Mes appareils"</string>
+    <string name="text_7867fffad32c880a" formatted="false">"Assistance à distance"</string>
+    <string name="text_311bb313fdeca6aa" formatted="false">"Compte"</string>
+    <string name="text_d9a999a7c8e80c8b" formatted="false">"Se connecter"</string>
+    <string name="text_1e2df9c3075ae9e4" formatted="false">"Connexion"</string>
+    <string name="text_c4fb62202bad55cf" formatted="false">"Créer un compte"</string>
+    <string name="text_1a3f0617d6de8e52" formatted="false">"Nom d’utilisateur"</string>
+    <string name="text_164c7afc61581e9e" formatted="false">"Mot de passe du compte"</string>
+    <string name="text_bc1ed8231ef4e414" formatted="false">"Code d’invitation (inscription)"</string>
+    <string name="text_178571e0a1101f45" formatted="false">"Appareils de ce compte"</string>
+    <string name="text_66faa63c89a7ecb3" formatted="false">"Connectez-vous pour voir vos appareils"</string>
+    <string name="text_ddabccc3a0d273df" formatted="false">"Chargement des informations du compte…"</string>
+    <string name="text_d416fac04e8a6441" formatted="false">"Aucun appareil pour l’instant"</string>
+    <string name="text_2d9e5c0107ee51ec" formatted="false">"Gérer l’appareil"</string>
+    <string name="text_aca1411369825aec" formatted="false">"Dissocier l’appareil"</string>
+    <string name="text_3ab8cc15939f3b5c" formatted="false">"Se déconnecter"</string>
+    <string name="text_26ef00b7d061c534" formatted="false">"Envoi en cours…"</string>
+    <string name="text_a23781e4784116b5" formatted="false">"Saisissez un nom d’utilisateur valide"</string>
+    <string name="text_977acb9a1f7f4e22" formatted="false">"Utilisez au moins 8 caractères"</string>
+    <string name="text_142dccd984e4f99a" formatted="false">"Saisissez un code d’invitation valide"</string>
+    <string name="text_698f222d51f64d09" formatted="false">"Échec de l’opération. Vérifiez vos informations et réessayez."</string>
+    <string name="text_9590cee4daa07839" formatted="false">"Délai de la requête de compte dépassé"</string>
+    <string name="text_9d2ca261281a158a" formatted="false">"Plus tard"</string>
+    <string name="text_65d8f92232ae77b0" formatted="false">"Nom de l\'appareil"</string>
 </resources>

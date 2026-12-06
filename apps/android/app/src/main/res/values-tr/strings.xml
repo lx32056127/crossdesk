@@ -568,4 +568,28 @@
     <string name="text_c10f7f370ad7b701" formatted="false">"Remote files"</string>
     <string name="text_106a487eeea54e22" formatted="false">"Speed limit"</string>
     <string name="text_12f2636b27b6e0f2" formatted="false">"Save received files before ending the session."</string>
+    <string name="text_0542b7f63404edef" formatted="false">"Cihazlarım"</string>
+    <string name="text_7867fffad32c880a" formatted="false">"Uzaktan yardım"</string>
+    <string name="text_311bb313fdeca6aa" formatted="false">"Hesap"</string>
+    <string name="text_d9a999a7c8e80c8b" formatted="false">"Oturum aç"</string>
+    <string name="text_1e2df9c3075ae9e4" formatted="false">"Oturum aç"</string>
+    <string name="text_c4fb62202bad55cf" formatted="false">"Kaydol"</string>
+    <string name="text_1a3f0617d6de8e52" formatted="false">"Kullanıcı adı"</string>
+    <string name="text_164c7afc61581e9e" formatted="false">"Hesap parolası"</string>
+    <string name="text_bc1ed8231ef4e414" formatted="false">"Davet kodu (kayıt için)"</string>
+    <string name="text_178571e0a1101f45" formatted="false">"Bu hesaptaki cihazlar"</string>
+    <string name="text_66faa63c89a7ecb3" formatted="false">"Cihazlarınızı görmek için oturum açın"</string>
+    <string name="text_ddabccc3a0d273df" formatted="false">"Hesap bilgileri yükleniyor…"</string>
+    <string name="text_d416fac04e8a6441" formatted="false">"Henüz cihaz yok"</string>
+    <string name="text_2d9e5c0107ee51ec" formatted="false">"Cihazı yönet"</string>
+    <string name="text_aca1411369825aec" formatted="false">"Cihazın bağlantısını kaldır"</string>
+    <string name="text_3ab8cc15939f3b5c" formatted="false">"Oturumu kapat"</string>
+    <string name="text_26ef00b7d061c534" formatted="false">"Gönderiliyor…"</string>
+    <string name="text_a23781e4784116b5" formatted="false">"Geçerli bir kullanıcı adı girin"</string>
+    <string name="text_977acb9a1f7f4e22" formatted="false">"En az 8 karakter kullanın"</string>
+    <string name="text_142dccd984e4f99a" formatted="false">"Geçerli bir davet kodu girin"</string>
+    <string name="text_698f222d51f64d09" formatted="false">"Hesap işlemi başarısız. Bilgileri kontrol edip tekrar deneyin."</string>
+    <string name="text_9590cee4daa07839" formatted="false">"Hesap isteği zaman aşımına uğradı"</string>
+    <string name="text_9d2ca261281a158a" formatted="false">"Daha sonra"</string>
+    <string name="text_65d8f92232ae77b0" formatted="false">"Cihaz adı"</string>
 </resources>

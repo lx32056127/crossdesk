@@ -119,6 +119,9 @@ final class MobileUi {
                     c.drawRoundRect(2,5,22,19,2,2,paint);path(c,3,6,12,13,21,6);break;
                 case "history":
                     c.drawArc(4,4,21,21,215,315,false,paint);path(c,3,4,3,10,9,10);path(c,12,7,12,13,16,15);break;
+                case "account":c.drawCircle(12,7,3,paint);c.drawArc(4,12,20,24,180,180,false,paint);break;
+                case "phone":c.drawRoundRect(6,2,18,22,3,3,paint);path(c,10,19,14,19);break;
+                case "more":paint.setStyle(Paint.Style.FILL);for(int x=5;x<=19;x+=7)c.drawCircle(x,12,1.55f,paint);break;
                 case "back":path(c,15,4,7,12,15,20);break;
                 case "refresh":c.drawArc(4,4,20,20,35,310,false,paint);path(c,20,3,20,9,14,9);break;
                 case "close":path(c,6,6,18,18);path(c,18,6,6,18);break;
