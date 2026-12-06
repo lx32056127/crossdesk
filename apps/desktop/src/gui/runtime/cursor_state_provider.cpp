@@ -17,14 +17,12 @@ namespace crossdesk {
 
 struct CursorStateProvider::Impl {
   WindowsCursorState cursor;
-  CursorBitmap image;
   HCURSOR handle=nullptr;
   std::chrono::steady_clock::time_point sampled{};
 };
 
 CursorStateProvider::CursorStateProvider() : impl_(std::make_unique<Impl>()) {}
 CursorStateProvider::~CursorStateProvider() = default;
-CursorBitmap CursorStateProvider::Image() const { return impl_->image; }
 
 bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
                                  int preferred_display, CursorState* state) {
@@ -36,7 +34,7 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
       state->hidden_reason = CursorHiddenReason::secure_desktop_pending;
       return false;
     }
-    impl_->image={};state->bitmap_id=0;
+    bitmap_={};state->bitmap_id=0;
     state->seq = 0;
     NormalizeCursorPosition(secure_cursor.x, secure_cursor.y, displays,
                             preferred_display, state);
@@ -67,15 +65,15 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
   if(state->visible) {
     const auto now=std::chrono::steady_clock::now();
     if(info.hCursor!=impl_->handle || now-impl_->sampled>=std::chrono::milliseconds(50)) {
-      impl_->image=ReadWindowsCursorBitmap(info.hCursor);
+      bitmap_=ReadWindowsCursorBitmap(info.hCursor);
       impl_->handle=info.hCursor;impl_->sampled=now;
     }
     if(state->position_valid && state->display_id>=0 && size_t(state->display_id)<displays.size()) {
-      impl_->image.source_width=displays[state->display_id].width;
-      impl_->image.source_height=displays[state->display_id].height;
+      bitmap_.source_width=displays[state->display_id].width;
+      bitmap_.source_height=displays[state->display_id].height;
     }
-    state->bitmap_id=impl_->image.Id();
-  } else {impl_->image={};impl_->handle=nullptr;state->bitmap_id=0;}
+    state->bitmap_id=bitmap_.Id();
+  } else {bitmap_={};impl_->handle=nullptr;state->bitmap_id=0;}
   return true;
 }
 
@@ -109,7 +107,6 @@ bool CursorHasVisiblePixel(const XFixesCursorImage& image) {
 }  // namespace
 
 struct CursorStateProvider::Impl {
-  CursorBitmap image;
   unsigned long cursor_serial=0;
   const bool wayland = IsWaylandSession();
   Display* display = XOpenDisplay(nullptr);
@@ -122,7 +119,6 @@ struct CursorStateProvider::Impl {
 
 CursorStateProvider::CursorStateProvider() : impl_(std::make_unique<Impl>()) {}
 CursorStateProvider::~CursorStateProvider() = default;
-CursorBitmap CursorStateProvider::Image() const { return impl_->image; }
 
 bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
                                  int preferred_display, CursorState* state) {
@@ -167,22 +163,22 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
   NormalizeCursorPosition(image->x, image->y, displays, preferred_display,
                           state);
   if(state->visible && image->width<=CursorBitmap::kMaxSide && image->height<=CursorBitmap::kMaxSide) {
-    if(impl_->cursor_serial!=image->cursor_serial || impl_->image.argb_runs.empty()) {
+    if(impl_->cursor_serial!=image->cursor_serial || bitmap_.argb_runs.empty()) {
       std::vector<uint32_t> pixels(size_t(image->width)*image->height);
       for(size_t i=0;i<pixels.size();++i) {
         uint32_t value=uint32_t(image->pixels[i]); unsigned a=value>>24;
         auto channel=[&](int shift){return a?std::min(255u,((value>>shift)&255)*255/a):0;};
         pixels[i]=(a<<24)|(channel(16)<<16)|(channel(8)<<8)|channel(0);
       }
-      impl_->image=CursorBitmap::Encode(image->width,image->height,image->xhot,image->yhot,pixels);
+      bitmap_=CursorBitmap::Encode(image->width,image->height,image->xhot,image->yhot,pixels);
       impl_->cursor_serial=image->cursor_serial;
     }
     if(state->position_valid && state->display_id>=0 && size_t(state->display_id)<displays.size()) {
-      impl_->image.source_width=displays[state->display_id].width;
-      impl_->image.source_height=displays[state->display_id].height;
+      bitmap_.source_width=displays[state->display_id].width;
+      bitmap_.source_height=displays[state->display_id].height;
     }
-    state->bitmap_id=impl_->image.Id();
-  } else impl_->image={};
+    state->bitmap_id=bitmap_.Id();
+  } else bitmap_={};
   XFree(image);
   return true;
 }

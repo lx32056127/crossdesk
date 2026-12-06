@@ -203,8 +203,6 @@ struct CursorStateProvider::Impl {};
 
 CursorStateProvider::CursorStateProvider() : impl_(std::make_unique<Impl>()) {}
 CursorStateProvider::~CursorStateProvider() = default;
-CursorBitmap CursorStateProvider::Image() const { return {}; }
-
 
 bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
                                  int preferred_display, CursorState* state) {

@@ -27,7 +27,9 @@ class CursorStateProvider {
   CursorStateProvider(const CursorStateProvider&) = delete;
   CursorStateProvider& operator=(const CursorStateProvider&) = delete;
 
-  CursorBitmap Image() const;
+  // Platforms that only expose semantic cursor shapes keep the empty default.
+  // This also lets desktop ports adopt bitmap support without a new link hook.
+  CursorBitmap Image() const { return bitmap_; }
 
   bool Sample(const std::vector<DisplayInfo>& displays,
               int preferred_display, CursorState* state);
@@ -35,6 +37,7 @@ class CursorStateProvider {
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
+  CursorBitmap bitmap_;
 };
 
 }  // namespace crossdesk
