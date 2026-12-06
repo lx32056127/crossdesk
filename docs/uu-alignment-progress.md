@@ -261,3 +261,15 @@
 - 日志：`/tmp/crossdesk-toolchain/uu-ios-tools-swift-test.log`、`uu-ios-video-swift-test.log`、`uu-ios-headers-test.log`、`uu-ios-ui-parse.log`、`uu-ios-tools-power-native-test.log`、`uu-ios-tools-tcp-native-test.log`、`uu-ios-terminal-native-test.log`、`uu-ios-microphone-native-test.log`、`uu-ios-gamepad-native-test.log` 和 `uu-ios-shared-terminal-android-build.log`。仍没有用户现场 UU H.265 的端到端对照数据。
 
 - 本批收尾：Linux 完整客户端构建通过；包含最新隐私文本的 Android Debug APK 构建与签名复核通过。Xcode 工程确认 12 个工具源码各注册一次，全部 91 个工具文案键和占位符、麦克风权限说明及 libvterm 许可核验通过。日志和 Android 回归包归档于 `/home/flase/crossdesk/artifacts/uu-alignment-20261204/ios-tools/`；APK SHA-256 为 `50ba45b2377e66713c8f18d4c417db690f5ed9a132188fc22e6278f97f1be62c`，未安装。
+
+## 2026-12-06 Android 远控布局与光标
+
+- 以 `网易UU分析/uuyc_4.50.0.apk` 的资源表、布局 XML 和 12 月 5 日采集的 Android 4.49.0 `ScreenActivity` 截图对齐。已解析 251 个布局；工具卡采用 APK 的 `#E6626269`、选中态 `#3A7BFC`，操作区使用 48 dp 模式选择行、8 dp 卡片圆角和 12 dp 分组间距。横屏侧栏、竖屏底栏保持操作、键盘、显示桌面、展示所有窗口的顺序。没有加入商城、会员购买或充值入口。
+- 远控内的显示、画质、网络、麦克风、文件、剪贴板、电源、端口转发和终端的弹窗统一为远控深色主题。账号页及设备弹窗保留浅色场景，共用强调色与弹窗样式。软件键盘和快捷键编辑器不再随系统浅色设置突然变白。
+- 按键映射入口复用现有 GamePadView 的真实启用、方案切换和编辑功能；新增三档工具栏自动隐藏与麦克风快捷入口偏好，不显示没有实现的购买入口。
+- 修复 Android 丢弃 `mouse` 流光标状态的问题：验证连接后只允许光标消息进入专用回调。处理序号回绕、旧包、shape-only 更新、远端显隐与已嵌入视频的光标，避免固定箭头叠在游戏光标上。旧端仍使用语义形状回退。
+- 光标协议新增可选位图扩展。Windows 从实际 HCURSOR 采样图像和热点，Linux 从 XFixes 采样。包含直通 alpha、热点和源屏幕尺寸，Android 随视频缩放绘制，输入坐标保持不变。位图只在变化或心跳恢复时附送，位置更新只携带引用。尺寸上限 256×256、编码上限 48 KB，异常/过量数据拒绝，不进入无界分配。
+- 位图扩展需要被控端同步升级。旧被控端可直接使用此次 Android 的标准形状和显隐修复；普通 Windows 桌面采样已增加位图，安全桌面继续使用原来的语义状态路径。单色 XOR 反色像素使用白色轮廓近似，不宣称支持任意背景的逐像素反相。
+- Android APK、AndroidTest APK、Lint 与 Linux 桌面构建通过。Windows 光标采样代码通过 x86_64 Windows 目标编译，但未完成 Windows 整包及用户实际游戏验收。真实隔离 LAN 会话已观察到文本、手形、自定义彩色光标及远端隐藏状态。
+
+- 本批最终验收：20 项 Android 仪器测试通过，含游戏模式下位图绘制、颜色与热点坐标、隐藏状态、旧包与序号回绕；真实 LAN 验证了按键映射启用时的彩色光标和隐藏切换、工具栏自动隐藏后恢复、退出连接。APK 归档在 `../artifacts/mobile-ui-20261206/`，附截图、校验值和被控端源码补丁。Windows 自定义位图仍需要将补丁编入并安装新版被控端，本轮未发布 Windows 安装程序。
