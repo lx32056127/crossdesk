@@ -734,10 +734,15 @@ final class NativeSession implements AutoCloseable {
     void accountRequest(JSONObject request) {
         byte[] payload = request.toString().getBytes(StandardCharsets.UTF_8);
         execute(() -> {
-            if (!signalReady || !nAccountRequest(handle, payload))
-                ui(() -> listener.accountResult(this, new JSONObject(
-                    java.util.Collections.singletonMap("operation", request.optString("operation")))));
-            java.util.Arrays.fill(payload, (byte) 0);
+            try {
+                boolean ready = signalReady;
+                if (!ready || !nAccountRequest(handle, payload)) {
+                    JSONObject failure = AccountRequestError.sendFailure(request.optString("operation"), ready);
+                    ui(() -> listener.accountResult(this, failure));
+                }
+            } finally {
+                java.util.Arrays.fill(payload, (byte) 0);
+            }
         });
     }
     void presenceRequest(JSONArray ids){

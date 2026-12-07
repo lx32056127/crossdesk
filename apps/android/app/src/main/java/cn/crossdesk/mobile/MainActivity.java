@@ -1282,11 +1282,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String self = result.optString("self");
         if (!self.isEmpty() && !self.equals(localIdentity)) return;
         if (auth && operation.equals(accountLoginOperation)) finishAccountLogin();
-        JSONArray members = result.optJSONArray("devices");
-        if (members == null) {
-            if (!operation.equals("list")) accountLoginError(L10n.tr("账号操作失败，请检查后重试"));
+        String error = AccountRequestError.message(result);
+        if (error != null) {
+            String safeOperation = operation.matches("[a-z_]{1,32}") ? operation : "unknown";
+            android.util.Log.w("CrossDeskAccount", "operation=" + safeOperation +
+                    " error=" + AccountRequestError.code(result) +
+                    " retry_after=" + Math.max(0, result.optInt("retry_after")));
+            if (!operation.equals("list")) accountLoginError(error);
             return;
         }
+        JSONArray members = result.optJSONArray("devices");
         accountLoaded = true;
         accountOnlyEndpoint = result.optBoolean("account_only") ? serverKey() : "";
         passwordJoinEndpoint = result.optInt("password_join_version") == 1 ? serverKey() : "";

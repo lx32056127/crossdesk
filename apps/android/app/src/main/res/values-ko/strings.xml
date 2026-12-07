@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"항상 자동 숨김"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"항상 표시"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"빠른 조작에 마이크 표시"</string>
+    <string name="text_23477900327841c2" formatted="false">"계정 요청을 보내지 못했습니다. 서버에 다시 연결한 후 재시도하세요."</string>
+    <string name="text_ce280249ab599812" formatted="false">"기기 인증이 완료되지 않았습니다. 서버에 다시 연결한 후 로그인하세요."</string>
+    <string name="text_fe36532071680bc8" formatted="false">"계정 정보 형식이 올바르지 않습니다. 입력 내용을 확인하세요."</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"현재 계정에 속하지 않은 기기입니다. 기기 목록을 새로 고치세요."</string>
+    <string name="text_e218844156e46994" formatted="false">"계정 요청이 너무 많습니다. {0}초 후 다시 시도하세요."</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"등록 인증에 실패했습니다. 사용자 이름, 계정 비밀번호 및 초대 코드를 확인하세요."</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"계정 인증에 실패했습니다. 사용자 이름과 계정 비밀번호를 확인하세요. 기기 접속 비밀번호와는 다릅니다."</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"계정 요청에 실패했습니다({0}). 나중에 다시 시도하세요."</string>
 </resources>

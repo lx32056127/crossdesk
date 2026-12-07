@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"הסתרה אוטומטית תמיד"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"הצגה תמיד"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"הצגת מיקרופון בבקרה המהירה"</string>
+    <string name="text_23477900327841c2" formatted="false">"לא ניתן לשלוח את בקשת החשבון. יש להתחבר מחדש לשרת ולנסות שוב."</string>
+    <string name="text_ce280249ab599812" formatted="false">"אימות המכשיר לא הושלם. יש להתחבר מחדש לשרת לפני הכניסה לחשבון."</string>
+    <string name="text_fe36532071680bc8" formatted="false">"פרטי החשבון אינם בפורמט תקין. יש לבדוק את הקלט."</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"המכשיר אינו שייך לחשבון הנוכחי. יש לרענן את רשימת המכשירים."</string>
+    <string name="text_e218844156e46994" formatted="false">"יותר מדי ניסיונות. יש לנסות שוב בעוד {0} שניות."</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"ההרשמה נכשלה. יש לבדוק את שם המשתמש, סיסמת החשבון וקוד ההזמנה."</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"אימות החשבון נכשל. יש לבדוק את שם המשתמש וסיסמת החשבון (לא את סיסמת הגישה למכשיר)."</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"בקשת החשבון נכשלה ({0}). יש לנסות שוב מאוחר יותר."</string>
 </resources>

@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"全局隐藏"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"不隐藏"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"在操作顶部显示麦克风"</string>
+    <string name="text_23477900327841c2" formatted="false">"账号请求未能发送，请重新连接服务器后重试"</string>
+    <string name="text_ce280249ab599812" formatted="false">"设备身份验证未完成，请重新连接服务器后登录"</string>
+    <string name="text_fe36532071680bc8" formatted="false">"账号信息格式不正确，请检查输入"</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"设备不属于当前账号，请刷新设备列表"</string>
+    <string name="text_e218844156e46994" formatted="false">"账号操作过于频繁，请 {0} 秒后重试"</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"注册验证失败，请检查用户名、账号密码和邀请码"</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"账号验证失败，请检查用户名和账号密码（不是设备访问密码）"</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"账号操作失败（{0}），请稍后重试"</string>
 </resources>

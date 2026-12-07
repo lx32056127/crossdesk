@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"Always auto-hide"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"Keep visible"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"Show microphone in quick controls"</string>
+    <string name="text_23477900327841c2" formatted="false">"Could not send the account request. Reconnect to the server and try again."</string>
+    <string name="text_ce280249ab599812" formatted="false">"Device verification is incomplete. Reconnect to the server before signing in."</string>
+    <string name="text_fe36532071680bc8" formatted="false">"Invalid account details. Check your input."</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"This device does not belong to the current account. Refresh the device list."</string>
+    <string name="text_e218844156e46994" formatted="false">"Too many account attempts. Try again in {0} seconds."</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"Registration failed. Check your username, account password and invite code."</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"Account verification failed. Check your username and account password (not the device access password)."</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"Account request failed ({0}). Try again later."</string>
 </resources>

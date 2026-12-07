@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"Всегда скрывать"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"Не скрывать"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"Микрофон на панели быстрых действий"</string>
+    <string name="text_23477900327841c2" formatted="false">"Не удалось отправить запрос учётной записи. Переподключитесь к серверу."</string>
+    <string name="text_ce280249ab599812" formatted="false">"Проверка устройства не завершена. Переподключитесь к серверу перед входом."</string>
+    <string name="text_fe36532071680bc8" formatted="false">"Неверный формат данных учётной записи. Проверьте введённые данные."</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"Устройство не принадлежит текущей учётной записи. Обновите список устройств."</string>
+    <string name="text_e218844156e46994" formatted="false">"Слишком много попыток. Повторите через {0} сек."</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"Регистрация не выполнена. Проверьте имя пользователя, пароль учётной записи и код приглашения."</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"Проверка учётной записи не выполнена. Проверьте имя пользователя и пароль учётной записи (не пароль доступа к устройству)."</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"Ошибка запроса учётной записи ({0}). Повторите позже."</string>
 </resources>

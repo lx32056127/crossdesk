@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"常に自動非表示"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"常に表示"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"クイック操作にマイクを表示"</string>
+    <string name="text_23477900327841c2" formatted="false">"アカウントのリクエストを送信できませんでした。サーバーに再接続して再試行してください。"</string>
+    <string name="text_ce280249ab599812" formatted="false">"デバイスの認証が完了していません。サーバーに再接続してからログインしてください。"</string>
+    <string name="text_fe36532071680bc8" formatted="false">"アカウント情報の形式が正しくありません。入力内容を確認してください。"</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"このデバイスは現在のアカウントに属していません。デバイス一覧を更新してください。"</string>
+    <string name="text_e218844156e46994" formatted="false">"試行回数が多すぎます。{0} 秒後に再試行してください。"</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"登録の認証に失敗しました。ユーザー名、アカウントのパスワード、招待コードを確認してください。"</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"アカウントの認証に失敗しました。ユーザー名とアカウントのパスワードを確認してください。デバイスへのアクセス用パスワードとは異なります。"</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"アカウントのリクエストに失敗しました（{0}）。しばらくしてから再試行してください。"</string>
 </resources>

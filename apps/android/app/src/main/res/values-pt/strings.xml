@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"Sempre ocultar automaticamente"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"Manter visível"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"Mostrar microfone nos atalhos"</string>
+    <string name="text_23477900327841c2" formatted="false">"Não foi possível enviar o pedido da conta. Volte a ligar ao servidor e tente novamente."</string>
+    <string name="text_ce280249ab599812" formatted="false">"A verificação do dispositivo está incompleta. Volte a ligar ao servidor antes de iniciar sessão."</string>
+    <string name="text_fe36532071680bc8" formatted="false">"Dados de conta inválidos. Verifique o que introduziu."</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"Este dispositivo não pertence à conta atual. Atualize a lista de dispositivos."</string>
+    <string name="text_e218844156e46994" formatted="false">"Demasiadas tentativas. Tente novamente dentro de {0} segundos."</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"Falha no registo. Verifique o nome de utilizador, a palavra-passe da conta e o código de convite."</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"Falha na verificação da conta. Verifique o nome de utilizador e a palavra-passe da conta (não a de acesso ao dispositivo)."</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"Falha no pedido da conta ({0}). Tente novamente mais tarde."</string>
 </resources>

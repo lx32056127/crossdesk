@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"Ocultar siempre automáticamente"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"Mantener visible"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"Mostrar micrófono en controles rápidos"</string>
+    <string name="text_23477900327841c2" formatted="false">"No se pudo enviar la solicitud de la cuenta. Vuelva a conectarse al servidor e inténtelo de nuevo."</string>
+    <string name="text_ce280249ab599812" formatted="false">"La verificación del dispositivo está incompleta. Vuelva a conectarse al servidor antes de iniciar sesión."</string>
+    <string name="text_fe36532071680bc8" formatted="false">"Formato de datos de cuenta no válido. Revise lo que ha introducido."</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"Este dispositivo no pertenece a la cuenta actual. Actualice la lista de dispositivos."</string>
+    <string name="text_e218844156e46994" formatted="false">"Demasiados intentos. Vuelva a intentarlo dentro de {0} segundos."</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"Error de registro. Compruebe el nombre de usuario, la contraseña de la cuenta y el código de invitación."</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"Error de verificación de la cuenta. Compruebe el nombre de usuario y la contraseña de la cuenta (no la de acceso al dispositivo)."</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"Error en la solicitud de la cuenta ({0}). Vuelva a intentarlo más tarde."</string>
 </resources>

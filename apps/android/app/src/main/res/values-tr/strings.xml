@@ -619,4 +619,12 @@
     <string name="text_1dc1573bc9dcc79d" formatted="false">"Her zaman otomatik gizle"</string>
     <string name="text_518d04cab4f4b4cc" formatted="false">"Görünür tut"</string>
     <string name="text_bfba86eadbd37ae1" formatted="false">"Hızlı kontrollerde mikrofonu göster"</string>
+    <string name="text_23477900327841c2" formatted="false">"Hesap isteği gönderilemedi. Sunucuya yeniden bağlanıp tekrar deneyin."</string>
+    <string name="text_ce280249ab599812" formatted="false">"Cihaz doğrulaması tamamlanmadı. Giriş yapmadan önce sunucuya yeniden bağlanın."</string>
+    <string name="text_fe36532071680bc8" formatted="false">"Hesap bilgilerinin biçimi geçersiz. Girdilerinizi kontrol edin."</string>
+    <string name="text_609b8ce62a33a0b2" formatted="false">"Bu cihaz mevcut hesaba ait değil. Cihaz listesini yenileyin."</string>
+    <string name="text_e218844156e46994" formatted="false">"Çok fazla deneme yapıldı. {0} saniye sonra tekrar deneyin."</string>
+    <string name="text_dc280b9e3b3313aa" formatted="false">"Kayıt başarısız. Kullanıcı adını, hesap parolasını ve davet kodunu kontrol edin."</string>
+    <string name="text_ada90f80ec3c0814" formatted="false">"Hesap doğrulanamadı. Kullanıcı adını ve hesap parolasını kontrol edin (cihaz erişim parolası değil)."</string>
+    <string name="text_244984f197bc6c0c" formatted="false">"Hesap isteği başarısız ({0}). Daha sonra tekrar deneyin."</string>
 </resources>

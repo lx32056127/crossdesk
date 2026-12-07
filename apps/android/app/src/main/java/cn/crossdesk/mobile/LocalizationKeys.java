@@ -601,6 +601,14 @@ final class LocalizationKeys {
         IDS.put("账号密码至少 8 位", R.string.text_977acb9a1f7f4e22);
         IDS.put("请输入有效邀请码", R.string.text_142dccd984e4f99a);
         IDS.put("账号操作失败，请检查后重试", R.string.text_698f222d51f64d09);
+        IDS.put("账号请求未能发送，请重新连接服务器后重试", R.string.text_23477900327841c2);
+        IDS.put("设备身份验证未完成，请重新连接服务器后登录", R.string.text_ce280249ab599812);
+        IDS.put("账号信息格式不正确，请检查输入", R.string.text_fe36532071680bc8);
+        IDS.put("设备不属于当前账号，请刷新设备列表", R.string.text_609b8ce62a33a0b2);
+        IDS.put("账号操作过于频繁，请 {0} 秒后重试", R.string.text_e218844156e46994);
+        IDS.put("注册验证失败，请检查用户名、账号密码和邀请码", R.string.text_dc280b9e3b3313aa);
+        IDS.put("账号验证失败，请检查用户名和账号密码（不是设备访问密码）", R.string.text_ada90f80ec3c0814);
+        IDS.put("账号操作失败（{0}），请稍后重试", R.string.text_244984f197bc6c0c);
         IDS.put("账号请求超时", R.string.text_9590cee4daa07839);
         IDS.put("稍后", R.string.text_9d2ca261281a158a);
         IDS.put("设备名称", R.string.text_65d8f92232ae77b0);
