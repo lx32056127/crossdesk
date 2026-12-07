@@ -622,6 +622,7 @@ final class LocalizationKeys {
         IDS.put("全屏窗口", R.string.text_86250386dbe9dca0);
         IDS.put("屏幕触控", R.string.text_906fec90ace905e6);
         IDS.put("鼠标指针", R.string.text_a34dc213ad56b0db);
+        IDS.put("鼠标中键：轻点单击，长按拖动，上下滑动滚轮", R.string.text_7bc2d83288f2677f);
         IDS.put("显示鼠标按键", R.string.text_324e52ddde0ab9d3);
         IDS.put("外设", R.string.text_949926cfe6197f3c);
         IDS.put("更多设置", R.string.text_86ffbbfc5084e14c);

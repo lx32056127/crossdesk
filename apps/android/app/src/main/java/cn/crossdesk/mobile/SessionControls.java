@@ -172,10 +172,10 @@ final class SessionControls extends FrameLayout {
         orb.setBackground(ui.background(0xCC33353B,20));
         orb.setElevation(ui.dp(7));
         addView(orb, new LayoutParams(ui.dp(32), ui.dp(48)));
-        drag(orb, orb, this::toggleMenu);
+        dragToolbarHandle(orb, this::toggleMenu);
         orbY = -1;
         orb.setVisibility(GONE);
-        drag(operationButton,orb,this::toggleMenu);
+        dragToolbarHandle(operationButton,this::toggleMenu);
         orb.setOnHoverListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_HOVER_ENTER ||
                     event.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) {
@@ -229,9 +229,11 @@ final class SessionControls extends FrameLayout {
     void attachMouseBar(FrameLayout safeArea, int controlsIndex, VirtualMouseBar bar) {
         mouseBar=bar;
         // Keep the bar above the video for split touch, and below the orb and menu.
-        safeArea.addView(bar,controlsIndex,new FrameLayout.LayoutParams(ui.dp(VirtualMouseBar.WIDTH_DP),ui.dp(VirtualMouseBar.HEIGHT_DP),Gravity.TOP|Gravity.LEFT));
-        drag(bar.dragHandle,bar,null);
-        bar.setVisibility(GONE);
+        safeArea.addView(bar,controlsIndex,new FrameLayout.LayoutParams(ui.dp(VirtualMouseBar.WIDTH_DP),ui.dp(VirtualMouseBar.HEIGHT_DP)));
+        // Separate siblings keep the desktop between the two groups available
+        // to another finger while a mouse button is held.
+        safeArea.addView(bar.control(1),controlsIndex+1,new FrameLayout.LayoutParams(ui.dp(VirtualMouseBar.KEY_SIZE_DP),ui.dp(VirtualMouseBar.KEY_SIZE_DP)));
+        bar.setControlsVisibility(GONE);
     }
     void cancelMouseInput(){if(gameVideo!=null)gameVideo.releaseMouse();if(mouseBar!=null)mouseBar.cancelInput(); if(gameActive)gamePad.release();}
     void setPictureInPicture(boolean value){
@@ -244,21 +246,20 @@ final class SessionControls extends FrameLayout {
         boolean visible=!viewOnly&&!gameActive&&(gameVideo==null||!gameVideo.nativeTouchEnabled())&&!pictureInPicture&&mouseVisible&&waiting.getVisibility()==GONE;
         if (!visible) {
             if (mouseBar.getVisibility() == VISIBLE) cancelMouseInput();
-            mouseBar.setVisibility(GONE);
-            gameVideo.positionMouseBar(null, 0, 0);
+            mouseBar.setControlsVisibility(GONE);
             return;
         }
-        float height = ui.dp(VirtualMouseBar.HEIGHT_DP);
-        float maxY = getHeight() - height - ui.dp(8);
+        // Reserve the toolbar edge even while it is collapsed: mouse buttons
+        // never move with the cursor, desktop pan/zoom, or toolbar auto-hide.
+        float right = getWidth() - ui.dp(8);
+        if (dockLandscape && !orbDockedLeft) right -= ui.dp(DOCK_WIDTH_DP);
+        float bottom = getHeight() - ui.dp(8);
         if (keyboard.isOpen() && keyboard.getHeight() > 0)
-            maxY = Math.min(maxY, keyboard.getY() - height - ui.dp(6));
-        if (dockLandscape && !compact && !orbDockedLeft)
-            gameVideo.positionMouseBar(mouseBar, getWidth() - ui.dp(DOCK_WIDTH_DP + VirtualMouseBar.WIDTH_DP + 8), maxY);
-        else {
-            if (!dockLandscape && !compact) maxY -= ui.dp(DOCK_HEIGHT_DP);
-            gameVideo.positionMouseBar(mouseBar, getWidth() - ui.dp(VirtualMouseBar.WIDTH_DP + 8), maxY);
-        }
-        mouseBar.setVisibility(VISIBLE);
+            bottom = Math.min(bottom, keyboard.getY() - ui.dp(8));
+        else if (!dockLandscape) bottom -= ui.dp(DOCK_HEIGHT_DP);
+        boolean moved = mouseBar.positionControls(getWidth() / 2f, bottom, right, getHeight() / 2f);
+        if (mouseBar.getVisibility() == VISIBLE && moved) cancelMouseInput();
+        mouseBar.setControlsVisibility(VISIBLE);
     }
     void setMuted(boolean value){muted=value;if(menu!=null&&menuPage.equals("controls"))openMenu("controls");}
     void videoSize(int width,int height){waiting.setVisibility(GONE);if(gameActive)gamePad.setVisibility(VISIBLE);positionMouse();}
@@ -284,7 +285,10 @@ final class SessionControls extends FrameLayout {
         int lowestTop = limit - privacyNotice.getHeight() - gap;
         // Use the letterbox below the video when available, or overlay its lower edge.
         float y = videoBottom > 0 ? Math.min(videoBottom + gap, lowestTop) : lowestTop;
-        y = aboveOverlappingControl(y, mouseBar, gap);
+        if (mouseBar != null && mouseBar.getVisibility() == VISIBLE) {
+            y = aboveOverlappingControl(y, mouseBar, gap);
+            y = aboveOverlappingControl(y, mouseBar.control(1), gap);
+        }
         y = aboveOverlappingControl(y, orb, gap);
         privacyNotice.setY(Math.max(0, y));
     }
@@ -353,9 +357,7 @@ final class SessionControls extends FrameLayout {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 // Let touches starting on the exposed bar reach its own buttons.
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN && mouseBar != null && mouseBar.isShown()) {
-                    float x = event.getX() - mouseBar.getTranslationX();
-                    float y = event.getY() - mouseBar.getTranslationY();
-                    if (x >= 0 && y >= 0 && x < mouseBar.getWidth() && y < mouseBar.getHeight()) return false;
+                    if (mouseBar.containsControl(event.getX(), event.getY())) return false;
                 }
                 return super.dispatchTouchEvent(event);
             }
@@ -886,7 +888,7 @@ final class SessionControls extends FrameLayout {
     void keyboardInsets(int height,boolean visible,int navigation){keyboard.updateInsets(height,visible,navigation);}
     private void toggleKeyboard(){keyboard.bringToFront();keyboard.toggle();}
     @android.annotation.SuppressLint("ClickableViewAccessibility") // Tap dispatches performClick; dragging is an additional action.
-    private void drag(View handle,View target,Runnable tap){
+    private void dragToolbarHandle(View handle,Runnable tap){
         if (tap != null) handle.setOnClickListener(v -> tap.run());
         handle.setOnTouchListener(new View.OnTouchListener() {
             float startX, startY, originX, originY;
@@ -896,12 +898,10 @@ final class SessionControls extends FrameLayout {
             @Override public boolean onTouch(View v, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        if (target == orb) {
-                            cancelMouseInput();
-                            orbPressed = true;
-                            updateOrbIdleTimer();
-                            originX = orb.getLeft(); originY = orb.getTop();
-                        }
+                        cancelMouseInput();
+                        orbPressed = true;
+                        updateOrbIdleTimer();
+                        originX = orb.getLeft(); originY = orb.getTop();
                         pointer = event.getPointerId(0);
                         startX = event.getRawX(); startY = event.getRawY();
                         moved = false;
@@ -911,28 +911,23 @@ final class SessionControls extends FrameLayout {
                         float dx = event.getRawX() - startX, dy = event.getRawY() - startY;
                         if (!moved && Math.hypot(dx, dy) <= ui.dp(4)) break;
                         moved = true;
-                        if (target == orb) {
-                            orbDragging = true;
-                            orbDragX = originX + dx;
-                            orbY = bound(originY + dy, ui.dp(4), getHeight() - orb.getHeight() - ui.dp(4));
-                            if (menu != null) closeMenu();
-                            layoutOrb();
-                        } else {
-                            gameVideo.moveMouseBar(dx, dy);
-                            startX = event.getRawX(); startY = event.getRawY();
-                        }
+                        orbDragging = true;
+                        orbDragX = originX + dx;
+                        orbY = bound(originY + dy, ui.dp(4), getHeight() - orb.getHeight() - ui.dp(4));
+                        if (menu != null) closeMenu();
+                        layoutOrb();
                         positionPrivacyNotice();
                         break;
                     case MotionEvent.ACTION_POINTER_UP:
                     case MotionEvent.ACTION_UP:
                         if (event.getPointerId(event.getActionIndex()) == pointer) {
                             if (!moved && tap != null) v.performClick();
-                            if (target == orb) finishOrbTouch();
+                            finishOrbTouch();
                             pointer = -1;
                         }
                         break;
                     case MotionEvent.ACTION_CANCEL:
-                        if (target == orb) finishOrbTouch();
+                        finishOrbTouch();
                         pointer = -1;
                         break;
                 }

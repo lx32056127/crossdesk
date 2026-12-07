@@ -627,4 +627,5 @@
     <string name="text_dc280b9e3b3313aa" formatted="false">"Kayıt başarısız. Kullanıcı adını, hesap parolasını ve davet kodunu kontrol edin."</string>
     <string name="text_ada90f80ec3c0814" formatted="false">"Hesap doğrulanamadı. Kullanıcı adını ve hesap parolasını kontrol edin (cihaz erişim parolası değil)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Hesap isteği başarısız ({0}). Daha sonra tekrar deneyin."</string>
+    <string name="text_7bc2d83288f2677f" formatted="false">"Orta fare düğmesi: tıklamak için dokunun, sürüklemek için basılı tutun, kaydırmak için dikey sürükleyin"</string>
 </resources>

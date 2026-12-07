@@ -627,4 +627,5 @@
     <string name="text_dc280b9e3b3313aa" formatted="false">"註冊驗證失敗，請檢查使用者名稱、帳號密碼和邀請碼"</string>
     <string name="text_ada90f80ec3c0814" formatted="false">"帳號驗證失敗，請檢查使用者名稱和帳號密碼（不是裝置存取密碼）"</string>
     <string name="text_244984f197bc6c0c" formatted="false">"帳號操作失敗（{0}），請稍後重試"</string>
+    <string name="text_7bc2d83288f2677f" formatted="false">"滑鼠中鍵：輕點按一下，長按拖曳，上下滑動滾輪"</string>
 </resources>

@@ -29,9 +29,6 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     final RemoteMouseInput mouseInput;
     java.util.function.IntConsumer videoBottomChanged;
     Runnable remoteFocusChanged;
-    private VirtualMouseBar virtualMouse;
-    private float virtualX = Float.NaN, virtualY, tipMaxX, tipMaxY;
-    private boolean showHardwareCursor;
 
     private final GestureDetector gestures;
     private final int dragSlop;
@@ -55,31 +52,6 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     private float wheelX, wheelY;
     private boolean gameMode, nativeTouch;
     private final java.util.Set<Integer> contacts = new java.util.HashSet<>();
-
-    void positionMouseBar(VirtualMouseBar bar, float maxX, float maxY) {
-        if (bar == null && virtualMouse == null) return;
-        virtualMouse = bar;
-        tipMaxX = Math.max(0, maxX);
-        tipMaxY = bar == null ? 0 : Math.max(0, maxY - bar.pointerLift);
-        if (bar == null) viewport.constrainOffset();
-        applyViewport();
-    }
-
-    private void aimMouseBar() {
-        if (virtualMouse != null && !Float.isNaN(virtualX)) {
-            showHardwareCursor = false;
-            if (x != virtualX || y != virtualY) mouseInput.move(virtualX, virtualY);
-            cursor.invalidate();
-        }
-    }
-
-    void moveMouseBar(float dx, float dy) {
-        if (virtualMouse == null || viewport.width() <= 0 || viewport.height() <= 0) return;
-        virtualX = Math.max(0, Math.min(1, virtualX + dx / viewport.width()));
-        virtualY = Math.max(0, Math.min(1, virtualY + dy / viewport.height()));
-        applyViewport();
-        aimMouseBar();
-    }
 
     boolean nativeTouchEnabled() { return nativeTouch; }
     void setNativeTouch(boolean enabled) {
@@ -155,7 +127,6 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         setBackgroundColor(Color.BLACK);
         video = new SurfaceView(context); video.getHolder().addCallback(this);
         addView(video, new LayoutParams(1, 1, android.view.Gravity.CENTER));
-        mouseInput.aimVirtualPointer = this::aimMouseBar;
         cursor = new Cursor(context);
         // Keep input in container coordinates so transforms never move its hit area.
         addView(cursor, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -171,12 +142,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
                     if (!point(first)) return true;
                     mouseInput.gestureLeft(true); dragging = true;
                 }
-                if (virtualMouse != null && !relative && !mouseInput.hasVirtualButton()) {
-                    virtualX = viewport.normalizedX(current.getX());
-                    virtualY = viewport.normalizedY(current.getY());
-                    applyViewport();
-                    aimMouseBar();
-                } else point(current);
+                point(current);
                 return true;
             }
         });
@@ -206,7 +172,6 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         if(state.positionChanged && (state.display<0||state.display==display) &&
                 !mouseInput.hasButton()&&!dragging&&!twoFinger&&!state.recentlyControlled(now)){
             x=state.x;y=state.y;mouseInput.remotePosition(x,y);
-            if(virtualMouse!=null){virtualX=x;virtualY=y;applyViewport();}
         }
         cursor.invalidate();
     }
@@ -240,16 +205,6 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     private void applyViewport() {
         // Transform the existing Surface without enlarging its decoder buffers.
         RemoteViewport active=pictureInPicture?pictureInPictureViewport:viewport;
-        if (virtualMouse != null && !pictureInPicture && active.width() > 0) {
-            if (Float.isNaN(virtualX)) {
-                float density = getResources().getDisplayMetrics().density;
-                virtualX = active.normalizedX(tipMaxX - 8 * density);
-                virtualY = active.normalizedY(tipMaxY - 16 * density);
-            }
-            active.fitMouseBar(virtualX, virtualY, tipMaxX, tipMaxY);
-            virtualMouse.setTranslationX(active.left() + virtualX * active.width());
-            virtualMouse.setTranslationY(active.top() + virtualY * active.height() + virtualMouse.pointerLift);
-        }
         video.setScaleX(active.scale()); video.setScaleY(active.scale());
         video.setTranslationX(active.offsetX()); video.setTranslationY(active.offsetY());
         mouseInput.viewportWidth = active.width(); mouseInput.viewportHeight = active.height();
@@ -270,7 +225,6 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     private void moveRelative(float dx, float dy) {
         if (pictureInPicture || viewport.width() <= 0 || viewport.height() <= 0) return;
         if (!Float.isFinite(dx) || !Float.isFinite(dy) || (dx == 0 && dy == 0)) return;
-        if (virtualMouse != null) { moveMouseBar(dx, dy); return; }
         float nextX = Math.max(0, Math.min(1, x + dx / viewport.width()));
         float nextY = Math.max(0, Math.min(1, y + dy / viewport.height()));
         viewport.panForPointer(nextX, nextY, y, dy, 18 * getResources().getDisplayMetrics().density);
@@ -283,8 +237,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     private boolean point(MotionEvent e) {
         if (gameMode) return false;
         boolean hardware = isMouse(e);
-        boolean touchpad = usesRelativeMotion(e) || (virtualMouse != null && !hardware);
-        showHardwareCursor = hardware;
+        boolean touchpad = usesRelativeMotion(e) || (!hardware && mouseInput.hasVirtualButton());
         float px=e.getX(),py=e.getY();
         if (!touchpad && !viewport.contains(px,py)) return false;
         if(touchpad){
@@ -304,7 +257,6 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
             y=viewport.normalizedY(py);
         }
         lastX=px;lastY=py;
-        if (virtualMouse != null && !hardware) { aimMouseBar(); return true; }
         mouseInput.move(x,y); cursor.invalidate();
         return true;
     }
@@ -477,10 +429,6 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
             if (pinching || viewportPanActive || viewport.contains(focusX, focusY)) {
                 viewportPanActive = true;
                 viewport.panBy(focusX - twoFingerX, focusY - twoFingerY);
-                if (virtualMouse != null) {
-                    virtualX = viewport.normalizedX(virtualMouse.getTranslationX());
-                    virtualY = viewport.normalizedY(virtualMouse.getTranslationY() - virtualMouse.pointerLift);
-                }
                 applyViewport();
             }
         } else if (viewport.contains(focusX, focusY)) {
@@ -529,16 +477,14 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         // GestureDetector calls performClick only after resolving tap vs drag/long press.
         @android.annotation.SuppressLint("ClickableViewAccessibility")
         @Override public boolean onTouchEvent(MotionEvent event) { return touch(event); }
-        @Override public boolean performClick() { super.performClick(); aimMouseBar(); click(1, 2); return true; }
+        @Override public boolean performClick() { super.performClick(); click(1, 2); return true; }
         @Override protected void onDraw(Canvas canvas) {
             RemoteCursor state=session.remoteCursor;
             if(gameMode && session.supportsRelativeMouse() && !state.hasState())return;
             int shape=state.shape(android.os.SystemClock.elapsedRealtime());
             if(shape==1)return;
-            float px=x,py=y;
-            if(virtualMouse!=null&&!Float.isNaN(virtualX)&&!showHardwareCursor){px=virtualX;py=virtualY;}
-            float tipX=viewport.left()+(px+state.offsetX)*viewport.width();
-            float tipY=viewport.top()+(py+state.offsetY)*viewport.height();
+            float tipX=viewport.left()+(x+state.offsetX)*viewport.width();
+            float tipY=viewport.top()+(y+state.offsetY)*viewport.height();
             int saved=canvas.save();
             canvas.clipRect(viewport.left(),viewport.top(),viewport.left()+viewport.width(),viewport.top()+viewport.height());
             canvas.translate(tipX,tipY);

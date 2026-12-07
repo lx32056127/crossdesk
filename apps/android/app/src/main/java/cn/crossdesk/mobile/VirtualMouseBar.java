@@ -10,19 +10,17 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.Gravity;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Touch ownership continues outside the original key bounds. */
+/** Fixed screen controls; touches remain owned until release, even outside a key. */
 @SuppressLint("ViewConstructor")
-final class VirtualMouseBar extends LinearLayout {
-    static final int WIDTH_DP = 140, HEIGHT_DP = 68;
-    final FrameLayout dragHandle;
-    final int pointerLift;
-    private final Path pointer = new Path();
-    private final Paint pointerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+final class VirtualMouseBar extends FrameLayout {
+    static final int KEY_SIZE_DP = 44, PAIR_GAP_DP = 12;
+    static final int WIDTH_DP = KEY_SIZE_DP * 2 + PAIR_GAP_DP, HEIGHT_DP = KEY_SIZE_DP;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable[] stopTracking = new Runnable[3];
     private final RemoteMouseInput input;
     private final MobileUi ui;
     private final TextView[] keys = new TextView[3];
@@ -30,32 +28,48 @@ final class VirtualMouseBar extends LinearLayout {
 
     VirtualMouseBar(MobileUi ui, RemoteMouseInput input) {
         super(ui.context); this.ui = ui; this.input = input;
-        pointerLift = ui.dp(24);
-        setOrientation(VERTICAL);
-        pointer.moveTo(0, 0);
-        pointer.lineTo(1, 16); pointer.lineTo(5, 12);
-        pointer.lineTo(9, 19); pointer.lineTo(12, 17);
-        pointer.lineTo(8, 10); pointer.lineTo(15, 10);
-        pointer.close();
-        GradientDrawable shell=ui.background(Color.TRANSPARENT,0);
-        setBackground(shell);
+        setBackgroundColor(Color.TRANSPARENT);
         setMotionEventSplittingEnabled(true);
-        dragHandle = new FrameLayout(ui.context);
-        dragHandle.setContentDescription(L10n.tr("拖动虚拟鼠标"));
-        View grip = new View(ui.context);
-        grip.setBackground(ui.background(MobileUi.SECONDARY, 2));
-        dragHandle.addView(grip, new FrameLayout.LayoutParams(ui.dp(28), ui.dp(3), Gravity.CENTER));
-        addView(dragHandle, new LayoutParams(LayoutParams.MATCH_PARENT, ui.dp(20)));
-        LinearLayout row = ui.row();
-        row.setPadding(ui.dp(4), 0, ui.dp(4), 0);
-        row.setMotionEventSplittingEnabled(true);
-        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, ui.dp(48)));
         keys[0] = key(L10n.tr("鼠标左键，按住并拖动，松开结束拖拽"), 0);
-        keys[1] = key(L10n.tr("鼠标滚轮，上下滑动，可滑出按键范围"), 1);
+        keys[1] = key(L10n.tr("鼠标中键：轻点单击，长按拖动，上下滑动滚轮"), 1);
         keys[2] = key(L10n.tr("鼠标右键，按住并拖动，松开结束拖拽"), 2);
-        for (TextView key : keys) row.addView(key, new LayoutParams(0, ui.dp(44), 1));
+        addView(keys[0], new LayoutParams(ui.dp(KEY_SIZE_DP), ui.dp(KEY_SIZE_DP), android.view.Gravity.LEFT));
+        addView(keys[2], new LayoutParams(ui.dp(KEY_SIZE_DP), ui.dp(KEY_SIZE_DP), android.view.Gravity.RIGHT));
         input.didCancel = this::resetTouches;
-        setContentDescription(L10n.tr("虚拟鼠标"));
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    /** Left/right share the bottom center; the wheel sits independently at the right center. */
+    boolean positionControls(float centerX, float bottom, float wheelRight, float centerY) {
+        float size = ui.dp(KEY_SIZE_DP), gap = ui.dp(PAIR_GAP_DP);
+        float pairX = Math.max(0, centerX - size - gap / 2);
+        float pairY = Math.max(0, bottom - size);
+        float wheelX = Math.max(0, wheelRight - size);
+        float wheelY = Math.max(0, Math.min(centerY - size / 2, bottom - size));
+        boolean moved = getX() != pairX || getY() != pairY ||
+                keys[1].getX() != wheelX || keys[1].getY() != wheelY;
+        setX(pairX); setY(pairY);
+        keys[1].setX(wheelX); keys[1].setY(wheelY);
+        return moved;
+    }
+
+    View control(int index) { return keys[index]; }
+
+    void setControlsVisibility(int visibility) {
+        setVisibility(visibility);
+        keys[1].setVisibility(visibility);
+    }
+
+    RectF controlBounds(int index) {
+        View key = keys[index];
+        float x = key.getX() + (index == 1 ? 0 : getX());
+        float y = key.getY() + (index == 1 ? 0 : getY());
+        return new RectF(x, y, x + key.getWidth(), y + key.getHeight());
+    }
+
+    boolean containsControl(float x, float y) {
+        for (int i = 0; i < keys.length; i++) if (controlBounds(i).contains(x, y)) return true;
+        return false;
     }
 
     @SuppressLint("ClickableViewAccessibility") // Touch sends real down/up; performClick serves accessibility only.
@@ -65,9 +79,10 @@ final class VirtualMouseBar extends LinearLayout {
         key.setContentDescription(description);
         key.setClickable(true); key.setFocusable(true);
         highlight(key, index, false);
+        int button = index == 0 ? RemoteMouseInput.LEFT : index == 1 ? RemoteMouseInput.MIDDLE : RemoteMouseInput.RIGHT;
         key.setOnClickListener(v -> {
-            if (index == 1) { ((WheelKey)key).advance(ui.dp(10)); input.scroll(-1); }
-            else { input.virtualButton(index == 0, true); input.virtualButton(index == 0, false); }
+            input.virtualButton(button, true);
+            input.virtualButton(button, false);
         });
         if (index == 1) {
             key.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -87,44 +102,67 @@ final class VirtualMouseBar extends LinearLayout {
                 }
             });
         }
-        key.setOnTouchListener(new View.OnTouchListener() {
+        final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        class KeyTouch implements View.OnTouchListener {
             int pointer = -1, startedGeneration;
-            float lastX, lastY, remainder;
+            float lastX, lastY, startX, startY, remainder;
+            boolean scrolled, held;
+            final Runnable longPress = () -> {
+                if (pointer < 0 || startedGeneration != generation || scrolled) return;
+                held = true;
+                input.virtualButton(button, true);
+                key.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            };
+            void cancelTracking() {
+                handler.removeCallbacks(longPress);
+                if (held) input.virtualButton(button, false);
+                pointer = -1; remainder = 0; held = scrolled = false;
+                highlight(key, index, false);
+            }
             @Override public boolean onTouch(View v, MotionEvent event) {
                 int action = event.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
+                    cancelTracking();
                     pointer = event.getPointerId(0); startedGeneration = generation;
-                    lastX = event.getRawX(); lastY = event.getRawY(); remainder = 0;
+                    startX = lastX = event.getRawX(); startY = lastY = event.getRawY();
                     highlight(key, index, true);
-                    if (index != 1) input.virtualButton(index == 0, true);
+                    if (index == 1) handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+                    else { held = true; input.virtualButton(button, true); }
                     return true;
                 }
                 if (startedGeneration != generation || pointer == -1) return true;
                 if (action == MotionEvent.ACTION_MOVE) {
                     int p = event.findPointerIndex(pointer);
                     if (p < 0) return true;
-                    // Use screen coordinates even if another finger moves the bar.
                     float x = event.getRawX() + (event.getX(p) - event.getX());
                     float y = event.getRawY() + (event.getY(p) - event.getY());
                     float dx = x - lastX, dy = y - lastY;
                     lastX = x; lastY = y;
-                    if (index != 1) { input.drag(dx, dy); return true; }
-                    ((WheelKey)key).advance(dy);
+                    if (held) { input.drag(dx, dy); return true; }
+                    if (!scrolled && Math.hypot(x - startX, y - startY) > slop) {
+                        scrolled = true;
+                        handler.removeCallbacks(longPress);
+                    }
                     remainder += dy;
+                    if (!scrolled) return true;
+                    ((WheelKey)key).advance(dy);
                     float step = ui.dp(10);
                     int ticks = (int)(remainder / step);
-                    // Positive protocol wheel values scroll up; finger-down scrolls down.
                     for (int i = 0; i < Math.min(Math.abs(ticks), 32); i++) input.scroll(ticks > 0 ? -1 : 1);
                     remainder -= ticks * step;
                 }
                 if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
                     (action == MotionEvent.ACTION_POINTER_UP && event.getPointerId(event.getActionIndex()) == pointer)) {
-                    if (index != 1) input.virtualButton(index == 0, false);
-                    pointer = -1; remainder = 0; highlight(key, index, false);
+                    boolean middleClick = index == 1 && !held && !scrolled && action != MotionEvent.ACTION_CANCEL;
+                    cancelTracking();
+                    if (middleClick) key.performClick();
                 }
                 return true;
             }
-        });
+        }
+        KeyTouch touch = new KeyTouch();
+        stopTracking[index] = touch::cancelTracking;
+        key.setOnTouchListener(touch);
         return key;
     }
     private void highlight(TextView key, int index, boolean pressed) {
@@ -156,7 +194,7 @@ final class VirtualMouseBar extends LinearLayout {
     }
     private void resetTouches() {
         generation++;
-        for (int i=0;i<keys.length;i++) if (keys[i] != null) highlight(keys[i], i, false);
+        for (Runnable stop : stopTracking) if (stop != null) stop.run();
     }
     /** Flat, uniformly colored treads follow the finger, wrapping every 5 dp. */
     private static final class WheelKey extends TextView {

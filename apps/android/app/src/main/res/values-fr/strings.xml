@@ -627,4 +627,5 @@
     <string name="text_dc280b9e3b3313aa" formatted="false">"Échec de l’inscription. Vérifiez le nom d’utilisateur, le mot de passe du compte et le code d’invitation."</string>
     <string name="text_ada90f80ec3c0814" formatted="false">"Échec de la vérification du compte. Vérifiez le nom d’utilisateur et le mot de passe du compte (pas celui d’accès à l’appareil)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Échec de la demande du compte ({0}). Réessayez plus tard."</string>
+    <string name="text_7bc2d83288f2677f" formatted="false">"Bouton central : toucher pour cliquer, maintenir pour glisser, balayer verticalement pour faire défiler"</string>
 </resources>

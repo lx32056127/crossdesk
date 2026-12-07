@@ -627,4 +627,5 @@
     <string name="text_dc280b9e3b3313aa" formatted="false">"등록 인증에 실패했습니다. 사용자 이름, 계정 비밀번호 및 초대 코드를 확인하세요."</string>
     <string name="text_ada90f80ec3c0814" formatted="false">"계정 인증에 실패했습니다. 사용자 이름과 계정 비밀번호를 확인하세요. 기기 접속 비밀번호와는 다릅니다."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"계정 요청에 실패했습니다({0}). 나중에 다시 시도하세요."</string>
+    <string name="text_7bc2d83288f2677f" formatted="false">"마우스 가운데 버튼: 탭하여 클릭, 길게 눌러 드래그, 위아래로 밀어 스크롤"</string>
 </resources>

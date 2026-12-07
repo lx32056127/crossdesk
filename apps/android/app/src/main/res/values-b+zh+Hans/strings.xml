@@ -627,4 +627,5 @@
     <string name="text_dc280b9e3b3313aa" formatted="false">"注册验证失败，请检查用户名、账号密码和邀请码"</string>
     <string name="text_ada90f80ec3c0814" formatted="false">"账号验证失败，请检查用户名和账号密码（不是设备访问密码）"</string>
     <string name="text_244984f197bc6c0c" formatted="false">"账号操作失败（{0}），请稍后重试"</string>
+    <string name="text_7bc2d83288f2677f" formatted="false">"鼠标中键：轻点单击，长按拖动，上下滑动滚轮"</string>
 </resources>

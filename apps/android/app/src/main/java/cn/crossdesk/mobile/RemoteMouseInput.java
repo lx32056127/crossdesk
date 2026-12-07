@@ -1,23 +1,24 @@
 package cn.crossdesk.mobile;
 
-/** Shared button ownership and cursor position for the video surface and mouse bar. */
+/** Shared button ownership and cursor position for the video surface and fixed mouse buttons. */
 final class RemoteMouseInput {
+    static final int LEFT = 0, RIGHT = 1, MIDDLE = 2;
     interface Sender { void send(float x, float y, int flag, int wheel); }
     interface RelativeMotion { void move(float dx, float dy); }
     RelativeMotion relativeMotion;
     private final Sender sender;
     private float x = .5f, y = .5f;
-    private boolean gestureLeft, virtualLeft, virtualRight;
-    private int hardwareButtons;
+    private boolean gestureLeft;
+    private int virtualButtons, hardwareButtons;
     private long revision;
-    Runnable didCancel, aimVirtualPointer;
+    Runnable didCancel;
     float viewportWidth, viewportHeight;
 
     RemoteMouseInput(Sender sender) { this.sender = sender; }
-    boolean hasVirtualButton() { return virtualLeft || virtualRight; }
+    boolean hasVirtualButton() { return virtualButtons != 0; }
     long revision() { return revision; }
     private int buttons() {
-        return hardwareButtons | (gestureLeft || virtualLeft ? 1 : 0) | (virtualRight ? 2 : 0);
+        return hardwareButtons | virtualButtons | (gestureLeft ? 1 : 0);
     }
     private void sendChanges(int previous) {
         int current = buttons();
@@ -53,31 +54,30 @@ final class RemoteMouseInput {
         if (hasVirtualButton() || (buttons() & (1 << ((down - 1) / 2))) != 0) return;
         send(down, 0); send(up, 0);
     }
-    void virtualButton(boolean left, boolean down) {
-        if ((left ? virtualLeft : virtualRight) == down) return;
+    void virtualButton(int button, boolean down) {
+        if (button < LEFT || button > MIDDLE) return;
+        int bit = 1 << button;
+        if (((virtualButtons & bit) != 0) == down) return;
         if (down) {
             gestureLeft(false);
             revision++;
         }
-        if (aimVirtualPointer != null) aimVirtualPointer.run();
         int previous = buttons();
-        if (left) virtualLeft = down; else virtualRight = down;
+        if (down) virtualButtons |= bit; else virtualButtons &= ~bit;
         sendChanges(previous);
     }
     void scroll(int direction) {
-        if (direction == 0) return;
-        if (aimVirtualPointer != null) aimVirtualPointer.run();
-        send(7, direction > 0 ? 1 : -1);
+        if (direction != 0) send(7, direction > 0 ? 1 : -1);
     }
     void hardwareScroll(int dx, int dy) {
         if (dx != 0) send(8, dx);
         if (dy != 0) send(7, dy);
     }
     void releaseAll() {
-        hardwareButtons(0);
-        gestureLeft(false);
-        virtualButton(true, false);
-        virtualButton(false, false);
+        int previous = buttons();
+        hardwareButtons = virtualButtons = 0;
+        gestureLeft = false;
+        sendChanges(previous);
         revision++;
         if (didCancel != null) didCancel.run();
     }

@@ -627,4 +627,5 @@
     <string name="text_dc280b9e3b3313aa" formatted="false">"Registration failed. Check your username, account password and invite code."</string>
     <string name="text_ada90f80ec3c0814" formatted="false">"Account verification failed. Check your username and account password (not the device access password)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Account request failed ({0}). Try again later."</string>
+    <string name="text_7bc2d83288f2677f" formatted="false">"Middle mouse button: tap to click, hold to drag, swipe vertically to scroll"</string>
 </resources>
