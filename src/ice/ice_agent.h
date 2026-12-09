@@ -203,6 +203,7 @@ class IceAgent {
 
  private:
 #ifdef MINIRTC_ENABLE_QUIC
+  bool CanNegotiateQuicData() const;
   std::atomic<bool> quic_negotiated_{false}, quic_ready_{false};
   QuicDataTransport quic_;
   GSource* quic_source_ = nullptr;

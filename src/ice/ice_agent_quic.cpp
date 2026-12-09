@@ -5,6 +5,15 @@
 #include "log.h"
 
 namespace minirtc {
+bool IceAgent::CanNegotiateQuicData() const {
+#ifdef _WIN32
+  // Use the negotiated SRTP/KCP path for managed Windows sessions. QUIC
+  // failures during candidate checks can otherwise close the media session.
+  if (!direct_policy_.enabled()) return false;
+#endif
+  return enable_srtp_ && !use_reliable_ice_;
+}
+
 bool IceAgent::StartQuic() {
   if (!dtls_peer_verified_ || !ssl_ || !on_quic_receive_) return false;
   X509* peer = SSL_get_peer_certificate(ssl_);

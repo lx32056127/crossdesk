@@ -700,7 +700,7 @@ std::string IceAgent::GenerateLocalSdp() {
                   dtls_fingerprint_ + "\r\n";
   }
 #ifdef MINIRTC_ENABLE_QUIC
-  if (enable_srtp_ && !use_reliable_ice_)
+  if (CanNegotiateQuicData())
     local_sdp_ += std::string(kQuicDataAttribute) + "\r\n";
 #endif
   return local_sdp_;
@@ -787,7 +787,7 @@ int IceAgent::SetRemoteSdp(const std::string& remote_sdp) {
   // authenticates DTLS independently and preserves legacy RTP fallback.
   if (fingerprints->fingerprint.empty()) enable_srtp_ = false;
 #ifdef MINIRTC_ENABLE_QUIC
-  const bool quic = enable_srtp_ && !use_reliable_ice_ &&
+  const bool quic = CanNegotiateQuicData() &&
                     SupportsQuicData(remote_sdp);
   if (!punch_remote_ufrag_.empty() && quic_negotiated_ != quic) return -1;
   quic_negotiated_ = quic;
