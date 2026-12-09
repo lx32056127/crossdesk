@@ -430,6 +430,7 @@ class IceTransportController
     // thread, clears it.
     std::atomic<int64_t> max_decode_gap_us{0};
     std::atomic<int64_t> last_decode_us{0};
+    bool first_video_packet_seen = false;  // Accessed on the ICE context.
     std::atomic<bool> first_decoded_frame_seen{false};
     std::atomic<int> decode_inputs_without_output{0};
     int64_t last_decode_stall_request_ms = 0;

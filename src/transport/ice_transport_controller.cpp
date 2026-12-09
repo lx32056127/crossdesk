@@ -674,6 +674,10 @@ uint32_t IceTransportController::AddVideoReceiveChannel(
         ice_io_statistics_,
         [weak_self, channel_name, backlog](std::unique_ptr<ReceivedFrame> frame) {
           if (auto self = weak_self.lock()) {
+            if (backlog->last_submission_ms == 0) {
+              LOG_INFO("First video frame assembled: channel={} bytes={}",
+                       channel_name, frame->Size());
+            }
             backlog->last_submission_ms = self->clock_->CurrentTimeMs();
             self->OnReceiveCompleteFrame(std::move(frame), channel_name,
                                          std::make_shared<DecodeReservation>(backlog));
@@ -2809,15 +2813,30 @@ int IceTransportController::DecryptIncomingPacket(uint8_t* buffer, int* size,
 int IceTransportController::OnReceiveVideoRtpPacket(const char* data,
                                                     size_t size,
                                                     uint32_t ssrc) {
-  if (ssrc_to_name_.find(ssrc) != ssrc_to_name_.end()) {
-    std::string channel_name = ssrc_to_name_[ssrc];
-    std::shared_lock lock(stream_receivers_mutex_);
-    if (stream_receivers_.find(channel_name) != stream_receivers_.end()) {
-      return stream_receivers_[channel_name]->transceiver->OnReceiveRtpPacket(
-          data, size);
-    }
+  std::shared_lock lock(stream_receivers_mutex_);
+  const auto name = ssrc_to_name_.find(ssrc);
+  if (name == ssrc_to_name_.end()) return -1;
+  const auto stream = stream_receivers_.find(name->second);
+  if (stream == stream_receivers_.end()) return -1;
+  const auto& context = stream->second;
+
+  const auto payload_type = static_cast<uint8_t>(data[1]) & 0x7f;
+  if (!context->first_video_packet_seen && task_queue_decode_ &&
+      (payload_type == rtp::H264 || payload_type == rtp::H265 ||
+       payload_type == rtp::AV1) && !(data[0] & 0x20)) {
+    context->first_video_packet_seen = true;
+    LOG_INFO("First video RTP packet: channel={}", context->name);
+    // Start the codec on its normal queue while the first access unit is
+    // being assembled. Only streams actually receiving video start a codec.
+    task_queue_decode_->PostTask([weak_self = weak_from_this(),
+                                 weak_context = std::weak_ptr<StreamContext>(context)] {
+      auto self = weak_self.lock();
+      auto stream = weak_context.lock();
+      if (self && stream && self->is_running_)
+        self->CreateVideoCodec(stream);
+    });
   }
-  return -1;
+  return context->transceiver->OnReceiveRtpPacket(data, size);
 }
 
 int IceTransportController::OnReceiveAudioRtpPacket(const char* data,
@@ -2988,6 +3007,9 @@ void IceTransportController::OnReceiveCompleteFrame(
           minirtc_video_frame.native_frame = decoded_frame->NativeFrame();
           if (!stream_context->first_decoded_frame_seen.load(std::memory_order_relaxed) &&
               !stream_context->first_decoded_frame_seen.exchange(true)) {
+            LOG_INFO("First video frame decoded: channel={} size={}x{}",
+                     channel_name, minirtc_video_frame.width,
+                     minirtc_video_frame.height);
             if (auto owner = weak_self.lock()) {
               auto report = std::atomic_exchange(&owner->first_video_frame_,
                   std::shared_ptr<std::function<void()>>{});
@@ -3518,6 +3540,7 @@ std::shared_ptr<MediaCodec> IceTransportController::CreateVideoCodec(
   }
 
   const bool sending = context->direction == StreamDirection::kSend;
+  const int64_t started_ms = clock_->CurrentTimeMs();
   std::shared_ptr<MediaCodec> codec;
   bool speed_priority = false;
   if (sending) {
@@ -3552,9 +3575,9 @@ std::shared_ptr<MediaCodec> IceTransportController::CreateVideoCodec(
               sending ? "encoder" : "decoder", context->name);
     return nullptr;
   }
-  LOG_INFO("Use video {} [{}] for [{}]", sending ? "encoder" : "decoder",
+  LOG_INFO("Use video {} [{}] for [{}] (initialization_ms={})", sending ? "encoder" : "decoder",
            sending ? codec->GetEncoderName() : codec->GetDecoderName(),
-           context->name);
+           context->name, clock_->CurrentTimeMs() - started_ms);
   std::unique_lock lock(sending ? stream_senders_mutex_
                                 : stream_receivers_mutex_);
   if (!is_running_.load()) return nullptr;
