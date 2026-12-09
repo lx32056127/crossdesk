@@ -179,6 +179,20 @@ int main() {
     Run(key);
     ++scenarios;
 
+    for (bool generic_release : {false, true}) {
+      mock::Reset(key, "local press bypassed the hook during a focus change");
+      mock::steps.push_back([=](MSG&) {
+        mock::Event(key, true, mock::stream, true);
+        // Focus can leave and return before the capture thread observes it.
+        // The input that bypassed the hook still belongs to Windows.
+        mock::foreground = mock::local;
+        mock::windows_down[key] = true;
+        mock::Event(key, false, mock::stream, false, generic_release);
+      });
+      Run(key);
+      ++scenarios;
+    }
+
     for (bool leave : {false, true}) {
       mock::Reset(key, leave ? "focus changes during startup" : "inherited press");
       mock::windows_down[key] = true;

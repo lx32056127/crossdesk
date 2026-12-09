@@ -342,10 +342,13 @@ bool PlatformKeyboardCapturer::HandleKeyboardInput(
     return false;
   }
   if (is_down) ForwardLocalModifiers();
-  // Only swallow the release of a press owned exclusively by this hook.
-  // A press missed during installation or renewal may have reached Windows.
+  // The hook runs before Windows updates its asynchronous key state for
+  // this event. A modifier press that bypassed capture therefore still
+  // needs this release locally, even if the hook owns a remote press too.
   const bool release_local = !is_down &&
-      (local_keys_down_[key_code] || captured_keys_[key_code].key_code == 0);
+      (local_keys_down_[key_code] || captured_keys_[key_code].key_code == 0 ||
+       (IsKeyboardModifier(key_code) &&
+        (GetAsyncKeyState(key_code) & 0x8000) != 0));
   if (!is_down) local_keys_down_[key_code] = false;
   ForwardKey(key_code, is_down, keyboard.scanCode, extended);
   return !release_local;
