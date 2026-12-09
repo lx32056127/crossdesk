@@ -344,7 +344,18 @@ int IceTransport::InitIceTransmission(
         const auto rtt_ms = ice_io_statistics_->TakeRttMs();
         // A receive-only peer cannot derive RTT from its own media SRs.
         // Probe once per reporting interval, independent of audio/video sends.
-        if (!is_closed_ && ice_agent_) {
+        if (!is_closed_ && ice_agent_ && component_state_tracker_.IsUsable()) {
+          if (net_traffic_stats.total_inbound_stats.bitrate > 0)
+            receiver_rtt_.OnInboundTraffic();
+          const bool media_stalled = receiver_rtt_.PeerTimedOut();
+          if (!media_stalled && media_stall_reported_) {
+            LOG_INFO("Media traffic resumed on the current ICE path");
+          } else if (media_stalled && !media_stall_reported_) {
+            // RTCP is best effort. Continue probing on the existing route
+            // and let ICE consent decide when the session must reconnect.
+            LOG_WARN("No media traffic after ten unanswered RTCP probes; waiting for ICE consent");
+          }
+          media_stall_reported_ = media_stalled;
           const int64_t now_us = clock_->CurrentTimeUs();
           const auto probe = receiver_rtt_.Probe(
               receiver_rtt_ssrc_, clock_->MonotonicTimeUsToNtp(now_us), now_us);
@@ -461,8 +472,12 @@ void IceTransport::OnIceStateChange(NiceAgent* agent, guint stream_id,
                nice_component_state_to_string(state));
     }
 
-    on_ice_status_change_(nice_component_state_to_string(state),
-                          remote_user_id_);
+    if (state == NICE_COMPONENT_STATE_READY) {
+      MaybeReportConnectionReady();
+    } else {
+      on_ice_status_change_(nice_component_state_to_string(state),
+                            remote_user_id_);
+    }
   }
 }
 
@@ -646,18 +661,27 @@ void IceTransport::OnDtlsHandshakeDone(gpointer user_ptr) {
     if (ice_transport_controller_) {
       const int error =
           ice_transport_controller_->OnDtlsHandshakeDone(user_ptr);
-      if (direct_policy_.enabled()) {
-        if (!ice_transport_controller_->IsSrtpActive()) {
-          if (direct_error_)
-            direct_error_(error ? static_cast<MiniRtcDirectError>(error)
-                                : MiniRtcDirectSrtpInstallFailed);
-          on_ice_status_change_("failed", remote_user_id_);
-        } else if (!secure_ready_reported_.exchange(true)) {
-          on_ice_status_change_("secure_ready", remote_user_id_);
-        }
+      if (!ice_transport_controller_->IsSrtpActive()) {
+        if (direct_policy_.enabled() && direct_error_)
+          direct_error_(error ? static_cast<MiniRtcDirectError>(error)
+                              : MiniRtcDirectSrtpInstallFailed);
+        on_ice_status_change_("failed", remote_user_id_);
+        return;
       }
     }
+    MaybeReportConnectionReady();
   }
+}
+
+void IceTransport::MaybeReportConnectionReady() {
+  if (is_closed_ || connection_ready_reported_ ||
+      !component_state_tracker_.IsUsable() ||
+      (enable_srtp_ && (!ice_transport_controller_ ||
+                        !ice_transport_controller_->IsSrtpActive()))) {
+    return;
+  }
+  connection_ready_reported_ = true;
+  on_ice_status_change_(enable_srtp_ ? "secure_ready" : "ready", remote_user_id_);
 }
 
 uint32_t GetRtpSsrc(const char* buffer, size_t size) {

@@ -1,4 +1,5 @@
 #include "audio_channel_receive.h"
+#include "receiver_rtt.h"
 #include "video_channel_receive.h"
 #include "rtp_packetizer_h265.h"
 #include "rtp_fec.h"
@@ -14,9 +15,46 @@ using namespace std::chrono_literals;
 using namespace minirtc;
 namespace {
 void Check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+
+void CheckPeerLiveness() {
+  ReceiverRtt rtt;
+  int64_t now_us = 0;
+  const auto probe = [&] {
+    now_us += 1'000'000;
+    const auto ntp = static_cast<uint64_t>(now_us / 1'000'000) << 32;
+    rtt.Probe(42, ntp, now_us);
+    return static_cast<uint32_t>(ntp >> 16);
+  };
+  uint32_t last_rr = 0;
+  for (int i = 0; i < 15; ++i) last_rr = probe();
+  Check(!rtt.PeerTimedOut(), "legacy peer never confirmed support for RTCP probes");
+  Check(rtt.Receive({42, last_rr, 0}, 42, now_us + 1000).has_value(),
+        "valid probe response was not recognized");
+
+  for (int i = 0; i < 10; ++i) {
+    Check(!rtt.PeerTimedOut(), "peer expired before ten unanswered probes");
+    last_rr = probe();
+  }
+  Check(rtt.PeerTimedOut(), "silent peer did not expire after ten probes");
+  Check(!rtt.Receive({43, last_rr, 0}, 42, now_us + 1000),
+        "mismatched RTCP reply counted as peer activity");
+  Check(rtt.PeerTimedOut(), "mismatched reply renewed the peer deadline");
+
+  rtt.OnInboundTraffic();
+  Check(!rtt.PeerTimedOut(), "inbound media did not renew the peer deadline");
+  for (int i = 0; i < 10; ++i) last_rr = probe();
+  rtt.Reset();
+  Check(!rtt.PeerTimedOut(), "new network route inherited an expired deadline");
+  Check(!rtt.Receive({42, last_rr, 0}, 42, now_us + 1000),
+        "reply from previous route was accepted");
+  for (int i = 0; i < 10; ++i) probe();
+  Check(rtt.PeerTimedOut(), "peer support was lost when the route changed");
+}
 }
 int main() {
   try {
+    CheckPeerLiveness();
+    std::cout << "RTCP peer liveness, compatibility and route changes passed\n";
     std::mutex mutex;
     std::condition_variable changed;
     bool delivered = false, reported = false, content_ok = false;

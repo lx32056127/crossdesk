@@ -65,6 +65,7 @@ class ReceiverRtt {
 
   std::vector<uint8_t> Probe(uint32_t ssrc, uint64_t ntp, int64_t now_us) {
     std::lock_guard lock(mutex_);
+    if (unanswered_probes_ < kUnansweredProbesBeforeTimeout) ++unanswered_probes_;
     pending_.push_back({Compact(ntp), now_us});
     while (pending_.size() > 8) pending_.pop_front();
     auto packet = Header(ssrc, 20);
@@ -96,6 +97,19 @@ class ReceiverRtt {
   void Reset() {
     std::lock_guard lock(mutex_);
     pending_.clear();
+    unanswered_probes_ = 0;
+  }
+
+  void OnInboundTraffic() {
+    std::lock_guard lock(mutex_);
+    unanswered_probes_ = 0;
+  }
+
+  bool PeerTimedOut() {
+    std::lock_guard lock(mutex_);
+    // Only enforce a deadline once the peer has answered this probe format.
+    // Count actual probes so a suspension cannot by itself expire a session.
+    return peer_replies_ && unanswered_probes_ >= kUnansweredProbesBeforeTimeout;
   }
 
   std::optional<int64_t> Receive(const Dlrr& reply, uint32_t local_ssrc,
@@ -110,12 +124,16 @@ class ReceiverRtt {
       if (elapsed < 0 || elapsed > 5'000'000 || delay > elapsed ||
           elapsed - delay > 2'000'000)
         return std::nullopt;
+      peer_replies_ = true;
+      unanswered_probes_ = 0;
       return elapsed - delay;
     }
     return std::nullopt;
   }
 
  private:
+  // IOStatistics sends one probe per second.
+  static constexpr unsigned kUnansweredProbesBeforeTimeout = 10;
   static uint32_t Compact(uint64_t ntp) { return uint32_t(ntp >> 16); }
   static uint32_t Read32(const uint8_t* p) {
     return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
@@ -141,6 +159,8 @@ class ReceiverRtt {
   };
   std::mutex mutex_;
   std::deque<ProbeTime> pending_;
+  unsigned unanswered_probes_ = 0;
+  bool peer_replies_ = false;
 };
 }  // namespace minirtc
 

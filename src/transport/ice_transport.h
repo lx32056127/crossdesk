@@ -191,12 +191,14 @@ class IceTransport {
                        guint size, gchar* buffer, gpointer user_ptr);
 
   void OnDtlsHandshakeDone(gpointer user_ptr);
+  void MaybeReportConnectionReady();
 
   bool ParseRtcpPacket(const uint8_t* buffer, size_t size,
                        RtcpPacketInfo* rtcp_packet_info);
   bool HandleExtendedReport(const RtcpCommonHeader& block);
   ReceiverRtt receiver_rtt_;
   uint32_t receiver_rtt_ssrc_ = 0;
+  bool media_stall_reported_ = false;  // Used only by the statistics worker.
 
   void HandleReportBlock(const RtcpReportBlock& rtcp_report_block,
                          RtcpPacketInfo* packet_information,
@@ -289,7 +291,7 @@ class IceTransport {
   std::shared_ptr<SignalSender> ice_ws_transport_ = nullptr;
   DirectIcePolicy direct_policy_;
   std::function<void(MiniRtcDirectError)> direct_error_;
-  std::atomic<bool> secure_ready_reported_{false};
+  bool connection_ready_reported_ = false;  // Used only by the ICE context.
 
   std::function<void()> first_video_frame_;
   OnReceiveVideo on_receive_video_ = nullptr;

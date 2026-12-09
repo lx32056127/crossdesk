@@ -41,7 +41,6 @@ MiniRtcConnection::~MiniRtcConnection() {}
 int MiniRtcConnection::Init() {
   on_ice_status_change_ = [this](std::string ice_status,
                                  const std::string& user_id) {
-    if (info_.direct_policy.enabled() && ice_status == "ready") return;
     if ("connecting" == ice_status) {
       callbacks_.on_connection_status(MiniRtcConnectionStatus::MiniRtcConnectionConnecting,
                                       user_id.data(), user_id.size(),
@@ -51,6 +50,7 @@ int MiniRtcConnection::Init() {
                                       user_id.data(), user_id.size(),
                                       callbacks_.user_data);
     } else if ("disconnected" == ice_status) {
+      is_ice_transport_ready_ = false;
       callbacks_.on_connection_status(MiniRtcConnectionStatus::MiniRtcConnectionDisconnected,
                                       user_id.data(), user_id.size(),
                                       callbacks_.user_data);
