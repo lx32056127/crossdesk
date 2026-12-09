@@ -553,7 +553,7 @@ void GuiApplication::TickLocalHost() {
       } else if (op == "microphone_pcm") {
         const auto id = message.at("id").get<std::string>();
         if (!message.contains("request_id")) {
-          if (!ensure_mirror(id, message.at("epoch"))) continue;
+          if (!ensure_mirror(id, message.at("epoch"), message.value("connected_at", int64_t{0}))) continue;
           const auto& pcm = message.at("bytes").get_binary();
           if (auto link = TcpLink(id, true))
             microphone_.ReceivePcm(*link, reinterpret_cast<const char*>(pcm.data()), pcm.size());
