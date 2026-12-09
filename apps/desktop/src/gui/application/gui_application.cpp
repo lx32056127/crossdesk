@@ -2684,7 +2684,6 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     std::memcpy(props->remote_password_, password.data(), password.size());
     props->remember_password_ = remember;
     props->rejoin_ = true;
-    need_to_rejoin_ = true;
   });
   main->on_open_permissions([this, main] {
 #ifdef __APPLE__
@@ -3537,7 +3536,7 @@ void GuiApplication::Tick() {
   }
   const auto now = std::chrono::steady_clock::now();
 
-  if (need_to_rejoin_ && now - last_rejoin_check_time_ >= 1s) {
+  if (now - last_rejoin_check_time_ >= 1s) {
     last_rejoin_check_time_ = now;
     HandlePendingRejoins();
   }
@@ -7253,7 +7252,6 @@ void GuiApplication::CloseGalleryWindow() {
   // Reuse explicit disconnect: cancel retries, release input/media resources,
   // and queue peer teardown without waiting for the transport on the UI thread.
   for (const auto& id : disconnect_ids) DisconnectSession(id);
-  need_to_rejoin_ = false;
   ui_->wall->invoke_reset_gallery_transient();
   ui_->wall->set_alias_open(false);
   ui_->wall->set_rename_group_open(false);

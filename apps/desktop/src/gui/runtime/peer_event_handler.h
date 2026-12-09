@@ -23,6 +23,9 @@ class GuiRuntime;
 namespace lan {
 struct Session;
 }
+namespace gui_detail {
+struct RemoteSession;
+}
 
 // Adapts MiniRTC C callbacks to the GUI runtime.
 class PeerEventHandler {
@@ -32,6 +35,9 @@ public:
   void BindDirect(const std::shared_ptr<lan::Session>& session) {
     direct_ = session;
     direct_bound_ = true;
+  }
+  void BindRemote(const std::shared_ptr<gui_detail::RemoteSession>& session) {
+    remote_ = session;
   }
   std::string ConnectionKey(const char* id, size_t size) const;
   std::string WireId(const std::string& key) const;
@@ -86,6 +92,7 @@ private:
   bool QueueEarlyData(const char* data, size_t size, const char* label,
                       size_t label_size);
   std::weak_ptr<lan::Session> direct_;
+  std::weak_ptr<gui_detail::RemoteSession> remote_;
   bool direct_bound_ = false;
   MiniRtcPeerPtr* direct_peer_ = nullptr;
   std::mutex early_data_mutex_;

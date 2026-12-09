@@ -159,6 +159,11 @@ struct RemoteSession {
   std::atomic<bool> closing_{false};
   // Transport callbacks request window closure; only the UI thread destroys it.
   std::atomic<bool> remote_close_pending_{false};
+  std::atomic<bool> media_reconnect_pending_{false};
+  // The UI thread owns the retry schedule and the previously used join mode.
+  unsigned media_reconnect_attempts_ = 0;
+  std::chrono::steady_clock::time_point media_reconnect_after_{};
+  bool join_with_account_ = false;
   std::string audio_label_ = kAudioStream;
   std::string data_label_ = kDataStream;
   std::string mouse_label_ = kMouseStream;
@@ -178,7 +183,7 @@ struct RemoteSession {
   std::string device_preference_key_;
   ScrollAccumulator scroll_;  // UI thread, one fractional remainder per axis and session.
   bool exit_ = false;
-  bool signal_connected_ = false;
+  std::atomic<bool> signal_connected_{false};
   MiniRtcSignalStatus signal_status_ = MiniRtcSignalStatus::MiniRtcSignalClosed;
   bool connection_established_ = false;
   std::atomic<bool> was_connected_{false};

@@ -241,6 +241,18 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
   GuiRuntime* runtime = &handler->owner_;
 
   std::string client_id(user_id, user_id_size);
+  // The signal callback carries this viewer's local ID, not the ID of the
+  // remote device. The same local ID may serve more than one outgoing session.
+  if (auto props = handler->remote_.lock()) {
+    if (props->closing_) return;
+    props->signal_status_ = status;
+    props->signal_connected_ = status == MiniRtcSignalConnected;
+    if (status == MiniRtcSignalConnected) {
+      LOG_INFO("Connected to signal server");
+      SendClientInfo(props->peer_, client_id);
+    }
+    return;
+  }
   if (client_id == runtime->client_id_) {
     runtime->announcements_.SetConnected(status == MiniRtcSignalStatus::MiniRtcSignalConnected);
     runtime->signal_status_ = status;
@@ -279,32 +291,6 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
       runtime->signal_connected_ = false;
     } else if (MiniRtcSignalStatus::MiniRtcSignalTlsCertError == status) {
       runtime->signal_connected_ = false;
-    }
-  } else {
-    if (client_id.rfind("C-", 0) != 0) {
-      return;
-    }
-
-    std::string remote_id(client_id.begin() + 2, client_id.end());
-    auto props = runtime->FindRemoteSession(remote_id);
-    if (!props) return;
-    props->signal_status_ = status;
-    if (MiniRtcSignalStatus::MiniRtcSignalConnecting == status) {
-      props->signal_connected_ = false;
-    } else if (MiniRtcSignalStatus::MiniRtcSignalConnected == status) {
-      props->signal_connected_ = true;
-      LOG_INFO("Connected to signal server");
-      SendClientInfo(props->peer_, client_id);
-    } else if (MiniRtcSignalStatus::MiniRtcSignalFailed == status) {
-      props->signal_connected_ = false;
-    } else if (MiniRtcSignalStatus::MiniRtcSignalClosed == status) {
-      props->signal_connected_ = false;
-    } else if (MiniRtcSignalStatus::MiniRtcSignalReconnecting == status) {
-      props->signal_connected_ = false;
-    } else if (MiniRtcSignalStatus::MiniRtcSignalServerClosed == status) {
-      props->signal_connected_ = false;
-    } else if (MiniRtcSignalStatus::MiniRtcSignalTlsCertError == status) {
-      props->signal_connected_ = false;
     }
   }
 }
@@ -410,6 +396,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         props->connection_established_ = true;
         props->was_connected_ = true;
         props->recent_connection_dirty_ = true;
+        props->media_reconnect_pending_ = false;
         break;
       }
       case MiniRtcConnectionStatus::MiniRtcConnectionDisconnected:
@@ -513,7 +500,12 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         runtime->NotifyVideoFrameReady(*props);
 
         if (status == MiniRtcConnectionStatus::MiniRtcConnectionClosed) {
+          props->media_reconnect_pending_ = false;
           props->remote_close_pending_.store(true, std::memory_order_release);
+        } else if (props->was_connected_ && !props->lan_session_) {
+          // Publish after clearing the old media state. The UI thread submits
+          // any fresh join after the transport callback has finished cleanup.
+          props->media_reconnect_pending_ = true;
         }
 
         break;

@@ -27,6 +27,13 @@ namespace {
 constexpr auto kPresenceProbeTimeout = std::chrono::seconds(5);
 constexpr auto kPresenceRefreshInterval = std::chrono::seconds(30);
 constexpr auto kPresenceRetryInterval = std::chrono::seconds(1);
+constexpr unsigned kMaxMediaReconnectBackoffExponent = 4;
+
+int SubmitRemoteJoin(gui_detail::RemoteSession& session) {
+  const std::string target = session.remote_id_ + "@" +
+      (session.join_with_account_ ? "" : session.remote_password_);
+  return MiniRtcJoinConnection(session.peer_, target.c_str());
+}
 }  // namespace
 
 bool GuiRuntime::HasActiveSession() {
@@ -95,13 +102,23 @@ void GuiRuntime::HandleConnectionStatusChange() {
 }
 
 void GuiRuntime::HandlePendingRejoins() {
-  need_to_rejoin_ = false;
+  const auto now = std::chrono::steady_clock::now();
   std::vector<std::shared_ptr<RemoteSession>> pending;
+  std::vector<std::shared_ptr<RemoteSession>> media_reconnects;
   {
     std::shared_lock lock(remote_sessions_mutex_);
     for (const auto& [_, props] : remote_sessions_) {
-      if (props && props->rejoin_ && !props->closing_)
+      if (!props || props->closing_) continue;
+      if (props->rejoin_) {
         pending.push_back(props);
+      } else if (props->connection_status_ == MiniRtcConnectionConnected) {
+        props->media_reconnect_attempts_ = 0;
+        props->media_reconnect_after_ = {};
+      } else if (props->media_reconnect_pending_ && props->stream_window_open_ &&
+                 props->peer_ && props->signal_connected_ &&
+                 now >= props->media_reconnect_after_) {
+        media_reconnects.push_back(props);
+      }
     }
   }
   for (const auto& props : pending) {
@@ -112,11 +129,43 @@ void GuiRuntime::HandlePendingRejoins() {
     ConnectTo(props->remote_id_, props->remote_password_,
               props->remember_password_, true, props->wall_managed_.load());
   }
+  for (const auto& props : media_reconnects) {
+    const auto status = props->connection_status_.load();
+    if (props->closing_ || props->remote_close_pending_ ||
+        (status != MiniRtcConnectionDisconnected && status != MiniRtcConnectionFailed &&
+         status != MiniRtcConnectionRemoteUnavailable)) continue;
+
+    const auto auth = props->connection_auth_.Get(now);
+    if (auth.password_required || auth.retry_after > 0 ||
+        (auth.error != MiniRtcJoinFailureKind::Unknown &&
+         auth.error != MiniRtcJoinFailureKind::RemoteUnavailable &&
+         auth.error != MiniRtcJoinFailureKind::Busy)) continue;
+    if (!props->connection_auth_.Begin(props->remote_password_, now,
+                                      props->join_with_account_)) continue;
+    auto previous = status;
+    if (!props->connection_status_.compare_exchange_strong(
+            previous, MiniRtcConnectionConnecting)) continue;
+
+    const auto attempt = ++props->media_reconnect_attempts_;
+    const auto backoff_exponent = std::min(attempt, kMaxMediaReconnectBackoffExponent);
+    props->media_reconnect_after_ = now + std::chrono::seconds(1 << backoff_exponent);
+    LOG_INFO("Rejoining remote session after media loss: attempt={}", attempt);
+    // MiniRTC has retired the failed transport, while this desktop session
+    // still owns its window and authenticated signaling peer.
+    if (SubmitRemoteJoin(*props) != 0) {
+      auto connecting = MiniRtcConnectionConnecting;
+      props->connection_status_.compare_exchange_strong(connecting, status);
+      props->connection_auth_.Complete();
+    }
+  }
 }
 
 void GuiRuntime::CancelPendingConnection(const std::string& remote_id) {
   pending_reconnects_.erase(remote_id);
-  if (auto props = FindRemoteSession(remote_id)) props->rejoin_ = false;
+  if (auto props = FindRemoteSession(remote_id)) {
+    props->rejoin_ = false;
+    props->media_reconnect_pending_ = false;
+  }
   std::lock_guard lock(pending_presence_probe_mutex_);
   if (pending_presence_remote_id_ != remote_id) return;
   pending_presence_probe_ = false;
@@ -769,6 +818,7 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
         props->params_.user_id = props->local_id_.c_str();
         props->params_.on_receive_video_frame = PeerEventHandler::OnReceiveVideoBuffer;
         props->peer_events_ = std::make_shared<PeerEventHandler>(*this);
+        props->peer_events_->BindRemote(props);
         props->params_.user_data = props->peer_events_.get();
         props->peer_ = MiniRtcCreatePeerWithVideoCodec(
             &props->params_, dll_log_path_.c_str(), preferred_video_codec_);
@@ -839,15 +889,14 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
       props->rejoin_ = false;
       return 0;
     }
-    props->connection_status_.store(MiniRtcConnectionStatus::MiniRtcConnectionConnecting);
-    std::string remote_id_with_pwd = remote_id + "@" + (use_account ? "" : props->remote_password_);
+    props->join_with_account_ = use_account;
     if (props->peer_) {
-      ret = MiniRtcJoinConnection(props->peer_, remote_id_with_pwd.c_str());
+      props->connection_status_.store(MiniRtcConnectionConnecting);
+      ret = SubmitRemoteJoin(*props);
       if (0 == ret) {
         props->rejoin_ = false;
       } else {
         props->rejoin_ = true;
-        need_to_rejoin_ = true;
       }
     }
   }
