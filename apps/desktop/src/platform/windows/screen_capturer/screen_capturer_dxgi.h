@@ -40,6 +40,7 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   void SetFullChroma(bool enabled) { local_full_chroma_.store(enabled); }
   void SetHdr(bool enabled) { local_hdr_.store(enabled); }
   bool SupportsHdr();
+  bool NeedsHdrFallback() const { return hdr_fallback_required_.load(); }
   ~ScreenCapturerDxgi();
 
  public:
@@ -123,6 +124,7 @@ class ScreenCapturerDxgi : public ScreenCapturer {
   const std::atomic<bool>* const live_hdr_;
   std::atomic<bool> local_hdr_{false};
   bool hdr_video_ = false;
+  std::atomic<bool> hdr_fallback_required_{false};
   bool hdr_output_ = false;
   std::unique_ptr<DxgiHdrConverter> hdr_converter_;
   std::shared_ptr<const MiniRtcNativeVideoFrame> hdr_frame_;

@@ -103,6 +103,7 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_privacy_screen = false;
   info.supports_video_settings = false;
   info.supports_extended_video_settings = false;
+  info.supports_microphone = false;
   info.supports_high_frame_rate = false;
   info.supports_video_codec_status = false;
   info.supports_multiple_displays = false;
@@ -344,6 +345,11 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
     case ControlType::audio_capture:
       object["audio_capture"] = action.a;
       break;
+    case ControlType::microphone_request:
+    case ControlType::microphone_status:
+      object["microphone"] = {{"request_id", action.microphone.request_id},
+                              {"state", static_cast<int>(action.microphone.state)}};
+      break;
     case ControlType::display_id:
       object["display_id"] = action.d;
       break;
@@ -389,6 +395,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_privacy_screen", action.i.supports_privacy_screen},
           {"supports_video_settings", action.i.supports_video_settings},
           {"supports_extended_video_settings", action.i.supports_extended_video_settings},
+          {"supports_microphone", action.i.supports_microphone},
           {"supports_high_frame_rate", action.i.supports_high_frame_rate},
           {"supports_video_codec_status", action.i.supports_video_codec_status},
           {"supports_multiple_displays", action.i.supports_multiple_displays},
@@ -626,6 +633,17 @@ bool RemoteAction::FromJson(const std::string& json_string,
       case ControlType::audio_capture:
         output.a = object.at("audio_capture").get<bool>();
         break;
+      case ControlType::microphone_request:
+      case ControlType::microphone_status: {
+        const auto& mic = object.at("microphone");
+        const auto max_state = output.type == ControlType::microphone_request
+                                   ? MicrophoneState::ready : MicrophoneState::unavailable;
+        int64_t id, state;
+        if (!ReadInteger(mic, "request_id", 1, UINT32_MAX, id) ||
+            !ReadInteger(mic, "state", 0, static_cast<int>(max_state), state)) return false;
+        output.microphone = {static_cast<uint32_t>(id), static_cast<MicrophoneState>(state)};
+        break;
+      }
       case ControlType::display_id:
         output.d = object.at("display_id").get<int>();
         break;
@@ -718,6 +736,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
             host_info_object.value("supports_video_settings", false);
         output.i.supports_extended_video_settings =
             host_info_object.value("supports_extended_video_settings", false);
+        output.i.supports_microphone = host_info_object.value("supports_microphone", false);
         output.i.supports_video_codec_status =
             host_info_object.value("supports_video_codec_status", false);
         output.i.supports_full_chroma = host_info_object.value("supports_full_chroma", false);

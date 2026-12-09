@@ -7,6 +7,10 @@ import java.util.Map;
 final class LocalizationKeys {
     static final Map<String, Integer> IDS = new HashMap<>();
     static {
+        IDS.put("实体按键替代", R.string.text_6d6d42a095b85441);
+        IDS.put("右 Ctrl → 远端 Win", R.string.text_176b1211c8266faa);
+        IDS.put("Alt+Caps Lock → 远端 Alt+Tab", R.string.text_24e36f654faffb9c);
+        IDS.put("仅在前台远控时替代应用收到的实体按键，不拦截系统保留键。本机 Caps Lock 状态仍可能改变。", R.string.text_b0fe210aea1da5ec);
         IDS.put(" · 已完成", R.string.text_58b6df1059088699);
         IDS.put(" 传输失败", R.string.text_53af552fb3af7f6e);
         IDS.put(" 台设备", R.string.text_23ebae95d26dfe5e);
@@ -170,7 +174,7 @@ final class LocalizationKeys {
         IDS.put("本应用使用 OpenFEC 提供前向纠错功能，遵循 CeCILL-C 1.0 许可。该许可规定了有限保证及责任限制，详情见许可全文。", R.string.text_7eea7966c0b746c5);
         IDS.put("本机 ID  ", R.string.text_c611b4e50b0dbc08);
         IDS.put("本机 ID  {0}", R.string.text_97d10220f08dd7fc);
-        IDS.put("本机仅用于发起连接，没有访问密码。", R.string.text_d5c68aaedf77bdac);
+        IDS.put("本设备仅作为控制端使用，无访问密码", R.string.text_fc18a78418c04350);
         IDS.put("本版本源码与构建说明", R.string.text_91f15d505770d7a0);
         IDS.put("本版本源码信息暂不可用。", R.string.text_5b2c8ca2c5a87241);
         IDS.put("松开刷新", R.string.text_f0e274aa130e08a2);
@@ -205,6 +209,11 @@ final class LocalizationKeys {
         IDS.put("画面设置", R.string.text_33b458faaf967e15);
         IDS.put("画面质量", R.string.text_afb5acdf8f07fadb);
         IDS.put("画面采集帧率", R.string.text_12b41b7a3fbcf8ca);
+        IDS.put("{0}（推荐）", R.string.text_60373fbb424e2702);
+        IDS.put("光标贴边时画面行为", R.string.text_d26bd226c837db87);
+        IDS.put("自动平移", R.string.text_61d075175f34115b);
+        IDS.put("保持原位", R.string.text_6edf0161f35eb8b9);
+        IDS.put("两种模式都可以用双指拖动画面。", R.string.text_a560058e4729153f);
         IDS.put("相对位置", R.string.text_66062971234f422d);
         IDS.put("相对鼠标", R.string.text_c421dc051bea3f11);
         IDS.put("知道了", R.string.text_de32e20193ad1042);
@@ -431,6 +440,13 @@ final class LocalizationKeys {
         IDS.put("轻点选中，双指缩放，再点编辑", R.string.text_ad676972388dd903);
         IDS.put("调整大小", R.string.text_ca7c055606bf477e);
         IDS.put("原生触控", R.string.text_755651185711f539);
+        IDS.put("显示", R.string.text_4e1449e7d5e50593);
+        IDS.put("隐藏", R.string.text_145219e726b87790);
+        IDS.put("控制模式", R.string.text_f803a49c79d910de);
+        IDS.put("偏好模式", R.string.text_fef27b8b80f7e489);
+        IDS.put("会话设置", R.string.text_67fd1a79584af52f);
+        IDS.put("全局默认设置", R.string.text_d0b0efe140f0cc9b);
+        IDS.put("使用设备专属设置", R.string.text_4feba0a7897ea788);
         IDS.put("0 为自动，1–100 为视频码率上限；实际码率随网络调整。", R.string.text_0b97997496aa7af4);
         IDS.put("TCP 端口转发", R.string.text_667ffeab0c82b6e0);
         IDS.put("{0} 分钟后执行", R.string.text_fbfff7f34b67166a);
@@ -601,19 +617,10 @@ final class LocalizationKeys {
         IDS.put("账号密码至少 8 位", R.string.text_977acb9a1f7f4e22);
         IDS.put("请输入有效邀请码", R.string.text_142dccd984e4f99a);
         IDS.put("账号操作失败，请检查后重试", R.string.text_698f222d51f64d09);
-        IDS.put("账号请求未能发送，请重新连接服务器后重试", R.string.text_23477900327841c2);
-        IDS.put("设备身份验证未完成，请重新连接服务器后登录", R.string.text_ce280249ab599812);
-        IDS.put("账号信息格式不正确，请检查输入", R.string.text_fe36532071680bc8);
-        IDS.put("设备不属于当前账号，请刷新设备列表", R.string.text_609b8ce62a33a0b2);
-        IDS.put("账号操作过于频繁，请 {0} 秒后重试", R.string.text_e218844156e46994);
-        IDS.put("注册验证失败，请检查用户名、账号密码和邀请码", R.string.text_dc280b9e3b3313aa);
-        IDS.put("账号验证失败，请检查用户名和账号密码（不是设备访问密码）", R.string.text_ada90f80ec3c0814);
-        IDS.put("账号操作失败（{0}），请稍后重试", R.string.text_244984f197bc6c0c);
         IDS.put("账号请求超时", R.string.text_9590cee4daa07839);
         IDS.put("稍后", R.string.text_9d2ca261281a158a);
         IDS.put("设备名称", R.string.text_65d8f92232ae77b0);
         IDS.put("操作", R.string.text_ed31fbb483ee1b0a);
-        IDS.put("显示", R.string.text_4e1449e7d5e50593);
         IDS.put("安全", R.string.text_afb63a620bdcff15);
         IDS.put("展示所有窗口", R.string.text_3c0d93f66b28da96);
         IDS.put("退出远控", R.string.text_5a767b28ce1b0564);
@@ -622,7 +629,6 @@ final class LocalizationKeys {
         IDS.put("全屏窗口", R.string.text_86250386dbe9dca0);
         IDS.put("屏幕触控", R.string.text_906fec90ace905e6);
         IDS.put("鼠标指针", R.string.text_a34dc213ad56b0db);
-        IDS.put("鼠标中键：轻点单击，长按拖动，上下滑动滚轮", R.string.text_7bc2d83288f2677f);
         IDS.put("显示鼠标按键", R.string.text_324e52ddde0ab9d3);
         IDS.put("外设", R.string.text_949926cfe6197f3c);
         IDS.put("更多设置", R.string.text_86ffbbfc5084e14c);

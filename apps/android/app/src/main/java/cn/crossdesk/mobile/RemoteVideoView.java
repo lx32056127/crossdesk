@@ -175,6 +175,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         }
         cursor.invalidate();
     }
+    void setFixedPicture(boolean fixed){viewport.setFixedPicture(fixed);applyViewport();}
     void resetViewport() { releaseMouse(); viewport.reset(); applyViewport(); }
     void setKeyboardInset(int inset) {
         if (viewport.setKeyboardInset(inset)) applyViewport();

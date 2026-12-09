@@ -376,6 +376,20 @@ void PeerEventHandler::OnReceiveDataBuffer(
     return;
   }
 
+  if (remote_action.type == ControlType::microphone_request) {
+    if (!viewer && source_id == runtime->control_data_label_)
+      runtime->HandleMicrophoneRequest(remote_id, handler, remote_action.microphone);
+    return;
+  }
+  if (remote_action.type == ControlType::microphone_status) {
+    if (viewer && source_id == viewer->control_data_label_) {
+      std::lock_guard lock(viewer->microphone_reply_mutex_);
+      if (viewer->microphone_request_id_ == remote_action.microphone.request_id)
+        viewer->microphone_reply_ = remote_action.microphone.state;
+    }
+    return;
+  }
+
   if (remote_action.type == ControlType::display_resolution_status) {
     if (auto props = runtime->FindRemoteSession(remote_id);
         props && source_id == props->control_data_label_ && !props->closing_ &&
@@ -609,6 +623,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
       if (props && source_id == props->control_data_label_) {
         std::lock_guard lock(props->remote_version_mutex_);
         props->remote_host_info_received_ = true;
+        props->microphone_supported_ = remote_action.i.supports_microphone;
         props->remote_platform_ = remote_action.i.platform;
         props->recent_platform_ = remote_action.i.platform;
         props->remote_app_version_ = IsValidAppVersion(remote_action.i.app_version)
@@ -686,6 +701,15 @@ void PeerEventHandler::OnReceiveDataBuffer(
       {
         std::unique_lock lock(runtime->connection_status_mutex_);
         runtime->connection_host_names_[remote_id] = host_name;
+        if (handler->incoming_history_) {
+          auto& history = runtime->controller_history_[remote_id];
+          auto& record = history.record;
+          if (record.remote_host_name != host_name || record.platform != remote_action.i.platform) {
+            record.remote_host_name = host_name;
+            record.platform = remote_action.i.platform;
+            if (history.store) runtime->QueueIncomingHistory(history);
+          }
+        }
         runtime->incoming_controllers_changed_ = true;
         if (source_id == runtime->control_data_label_) {
           if (remote_action.i.supports_video_codec_status)
@@ -705,6 +729,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
     }
   } else {
     if (remote_action.type == ControlType::audio_capture) {
+      runtime->preview_subscriptions_.SetLegacyAudio(remote_id, remote_action.a);
       if (runtime->managed_host_frontend_ && !handler->IsDirect()) {
         if (remote_action.a) runtime->devices_.StartSpeakerCapturer();
         return;
@@ -717,8 +742,8 @@ void PeerEventHandler::OnReceiveDataBuffer(
                                          wire_id.size(), paused);
       if (remote_action.a)
         runtime->devices_.StartSpeakerCapturer();
-      else if (ret != 0)
-        // Legacy/web transports without the per-peer API retain their fallback.
+      else if (ret != 0 && !runtime->preview_subscriptions_.WantsAudio(runtime->ConnectedControllers()))
+        // On legacy transports stop shared capture only after the last listener.
         runtime->devices_.StopSpeakerCapturer();
     }
   }

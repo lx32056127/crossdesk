@@ -21,7 +21,9 @@
 #include <optional>
 #include <utility>
 #include <string>
+#include <vector>
 
+#include "privacy/privacy_screen_mode.h"
 
 namespace crossdesk {
 
@@ -46,7 +48,9 @@ class ConfigCenter {
   };
 
  public:
-  explicit ConfigCenter(const std::string& config_path = "config.ini");
+  enum class LoadMode { RepairFile, ReadOnly };
+  explicit ConfigCenter(const std::string& config_path = "config.ini",
+                        LoadMode mode = LoadMode::RepairFile);
   ~ConfigCenter();
 
   struct StreamWindowSize {
@@ -61,6 +65,8 @@ class ConfigCenter {
   int SetLanguage(LANGUAGE language);
   int SetConnectionMode(CONNECTION_MODE mode);
   int SetIpDirectEnabled(bool enabled);
+  // The Windows transport host stores this even though it has no LAN listener.
+  int SetIpDirectOnly(bool enabled);
   int SetDesktopRealtimeRateControl(bool enabled);
   int SetVideoEncodeFormat(VIDEO_ENCODE_FORMAT video_encode_format);
   int SetTurnMode(TURN_MODE turn_mode);
@@ -71,21 +77,25 @@ class ConfigCenter {
   int SetSelfHosted(bool enable_self_hosted);
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   bool MigrateAutostart();
-  static bool MigrateAutostartWhileRunning(const std::string& config_path);
+  static bool MigrateAutostartFromFile(const std::string& config_path,
+                                       bool client_running);
 #endif
   int SetAutostart(bool enabled);
   int SetDaemon(bool enable_daemon);
   int SetPrivacyScreen(bool enable_privacy_screen);
   int SetPrivacyLocalUnlock(bool allowed);
-  int SetPrivacyBlackScreen(bool enabled);
+  int SetPrivacyScreenMode(PrivacyScreenMode mode);
 #ifdef __APPLE__
   int SetAutoVirtualDisplay(bool enabled);
   bool IsAutoVirtualDisplay() const { return auto_virtual_display_.load(); }
 #endif
+  int SetMuteLocalAudio(bool enabled);
+  bool IsMuteLocalAudio() const { return mute_local_audio_.load(); }
   int SetLockOnDisconnect(bool enabled);
   int SetTrustedDevicesOnly(bool enabled);
   int SetSaveRemotePreviews(bool enabled);
   int SetPauseVideoWhenMinimized(bool enabled);
+  int SetSwapMacosCtrlCmd(bool enabled);
   int SetInputSensitivity(const std::string& device, int mouse_percent, int wheel_percent);
   int SetStreamWindowSize(const std::string& device, StreamWindowSize size);
   int SetClipboardPolicy(const std::string& device, ClipboardPolicy policy);
@@ -106,6 +116,7 @@ class ConfigCenter {
   LANGUAGE GetLanguage() const;
   CONNECTION_MODE GetConnectionMode() const;
   bool IsIpDirectEnabled() const;
+  bool IsIpDirectOnly() const { return ip_direct_only_.load(); }
   VIDEO_ENCODE_FORMAT GetVideoEncodeFormat() const;
   MiniRtcVideoCodec GetPreferredVideoCodec() const;
   bool IsDesktopRealtimeRateControlEnabled() const { return desktop_realtime_rate_control_.load(); }
@@ -116,6 +127,12 @@ class ConfigCenter {
   TURN_MODE GetTurnMode() const;
   int GetDirectStartBitrateBps() const;
   int GetRelayStartBitrateBps() const;
+  struct StartingBitrateCorrection {
+    std::string key;
+    std::string entered;
+    int fallback_bps;
+  };
+  std::vector<StartingBitrateCorrection> TakeInvalidStartingBitrates();
   bool IsReceiverPaddingProbingDisabled() const;
   bool IsForceRelay() const;
   bool IsEnableSrtp() const;
@@ -128,11 +145,12 @@ class ConfigCenter {
   bool IsEnableDaemon() const;
   bool IsEnablePrivacyScreen() const;
   bool IsPrivacyLocalUnlockAllowed() const;
-  bool IsPrivacyBlackScreen() const { return privacy_black_screen_.load(); }
+  PrivacyScreenMode GetPrivacyScreenMode() const { return privacy_screen_mode_.load(); }
   bool IsLockOnDisconnect() const;
   bool IsTrustedDevicesOnly() const;
   bool IsSaveRemotePreviews() const;
   bool IsPauseVideoWhenMinimized() const;
+  bool IsSwapMacosCtrlCmd() const { return swap_macos_ctrl_cmd_.load(); }
   int GetMouseSensitivityPercent() const { return mouse_sensitivity_percent_.load(); }
   int GetWheelSensitivityPercent(const std::string& device) const;
   std::optional<StreamWindowSize> GetStreamWindowSize(const std::string& device) const;
@@ -140,11 +158,16 @@ class ConfigCenter {
   std::string GetLastPresentedRelease() const;
   std::string GetFileTransferSavePath() const;
 
-  int Load();
+  int Load(LoadMode mode = LoadMode::RepairFile);
   int Save();
   // Only connection/admission preferences cross into the SYSTEM host profile.
-  std::string ExportSharedHostConfig() const;
-  int ApplySharedHostConfig(const std::string& contents, bool* save_failed = nullptr);
+  std::string ExportSharedHostConfig(std::optional<bool> ip_only = {}) const;
+  // The protected machine snapshot is authoritative for the SYSTEM host.
+  // The caller must successfully publish it before changing live policy.
+  void UsePersistedHostIpPolicy(bool only) { ip_direct_only_ = only; }
+  int MirrorHostIpPolicy(bool only);
+  int ApplySharedHostConfig(const std::string& contents, bool* save_failed = nullptr,
+                            bool import_ip_policy = false);
 
  private:
   int CommitIni(bool warn_only = false);
@@ -158,6 +181,7 @@ class ConfigCenter {
   LANGUAGE language_ = LANGUAGE::SYSTEM;
   CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
   bool enable_ip_direct_ = true;
+  std::atomic<bool> ip_direct_only_{false};
   std::atomic<bool> desktop_realtime_rate_control_{true};
   VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H264_H265;
   TURN_MODE turn_mode_ = TURN_MODE::AUTO_UDP_TCP;
@@ -174,14 +198,16 @@ class ConfigCenter {
   bool enable_daemon_ = false;
   std::atomic<bool> enable_privacy_screen_{false};
   std::atomic<bool> privacy_local_unlock_allowed_{true};
-  std::atomic<bool> privacy_black_screen_{false};
+  std::atomic<PrivacyScreenMode> privacy_screen_mode_{kPrivacyScreenModes[0]};
 #ifdef __APPLE__
   std::atomic<bool> auto_virtual_display_{true};
 #endif
+  std::atomic<bool> mute_local_audio_{false};
   std::atomic<bool> lock_on_disconnect_{false};
   std::atomic<bool> trusted_devices_only_{false};
   std::atomic<bool> save_remote_previews_{true};
   std::atomic<bool> pause_video_when_minimized_{true};
+  std::atomic<bool> swap_macos_ctrl_cmd_{false};
   std::atomic<int> mouse_sensitivity_percent_{100};
   int legacy_wheel_sensitivity_percent_ = 100;
   std::map<std::string, int> device_wheel_sensitivity_;

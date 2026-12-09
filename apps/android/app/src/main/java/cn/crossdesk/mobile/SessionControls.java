@@ -241,6 +241,7 @@ final class SessionControls extends FrameLayout {
         if(value){cancelMouseInput();closeMenu();closeKeyboard();}
         setVisibility(value?GONE:VISIBLE);positionMouse();updateOrbIdleTimer();
     }
+    void setVirtualMouseVisible(boolean visible){mouseVisible=visible;positionMouse();}
     private void positionMouse(){
         if(mouseBar==null)return;
         boolean visible=!viewOnly&&!gameActive&&(gameVideo==null||!gameVideo.nativeTouchEnabled())&&!pictureInPicture&&mouseVisible&&waiting.getVisibility()==GONE;

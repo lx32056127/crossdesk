@@ -338,15 +338,20 @@ bool ScreenCapturerDxgi::CreateDuplicationForMonitor(int monitor_index) {
   // HDR desktops must stay linear FP16. SDR outputs retain their existing
   // BGRA capture path and are converted to PQ only by HDR session encoders.
   hdr_output_ = OutputUsesHdr(monitor_index);
+  hdr_fallback_required_.store(false);
   if (hdr_output_) {
     Microsoft::WRL::ComPtr<IDXGIOutput6> output6;
-    if (FAILED(outputs_[monitor_index].As(&output6))) return false;
+    if (FAILED(outputs_[monitor_index].As(&output6))) {
+      hdr_fallback_required_.store(true);
+      return false;
+    }
     const DXGI_FORMAT format = DXGI_FORMAT_R16G16B16A16_FLOAT;
     hr = output6->DuplicateOutput1(d3d_device_.Get(), 0, 1, &format, duplication_.GetAddressOf());
   } else {
     hr = output1->DuplicateOutput(d3d_device_.Get(), duplication_.GetAddressOf());
   }
   if (FAILED(hr)) {
+    hdr_fallback_required_.store(hdr_output_);
     LOG_ERROR("DXGI: DuplicateOutput failed, hr={}", (int)hr);
     return false;
   }
@@ -709,6 +714,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
       read_slot_ = 1 - read_slot_;
       --pending_readbacks_;
       cached_frame_valid = SUCCEEDED(hr);
+      if (!cached_frame_valid && hdr_output_) hdr_fallback_required_.store(true);
       if (cached_frame_valid) {
         cached_cpu.reset();
         publish(cursor, embedded, true);
@@ -833,6 +839,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
       continue;
     }
     if (!submitted) {
+      if (hdr_output_) hdr_fallback_required_.store(true);
       pending_readbacks_ = 0;
       cached_frame_valid = false;
       continue;
