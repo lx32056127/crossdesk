@@ -1,0 +1,64 @@
+--- a/agent/conncheck.c
++++ b/agent/conncheck.c
+@@ -2302,6 +2302,7 @@
+ typedef enum {
+   READY_STATUS_WAIT_NOMINATION = 1,
+   READY_STATUS_WAIT_CHECKS,
++  READY_STATUS_DIRECT_BACKGROUND,
+   READY_STATUS_RELAY_BACKGROUND,
+   READY_STATUS_COMPLETE
+ } ReadyStatus;
+@@ -2329,8 +2330,8 @@
+     ReadyStatus status)
+ {
+   static const gchar *names[] = { "", "waiting-nomination", "waiting-checks",
+-    "relay-background", "ready" };
+-  const gboolean ready = status >= READY_STATUS_RELAY_BACKGROUND;
++    "direct-background", "relay-background", "ready" };
++  const gboolean ready = status >= READY_STATUS_DIRECT_BACKGROUND;
+   const gint64 now = g_get_monotonic_time ();
+   guint candidates = 0, shown = 0, background_direct = 0;
+   GString *text;
+@@ -2448,20 +2449,31 @@
+ 
+   if (nominated > 0) {
+     guint pending = priv_prune_pending_checks (agent, stream, component);
+-    /* In the negotiated background-upgrade mode, a validated, nominated
+-     * relay already provides a usable datagram path. Higher-priority relay
+-     * checks must not delay first media either. Keep them running under the
+-     * existing pacing/timers, just like the preserved direct checks.
+-     * Never bypass nomination, consent, or reliable-transport readiness. */
+-    gboolean relay_ready = selected_nominated && !agent->reliable &&
++    /* A nominated direct UDP pair can carry media while higher-priority
++     * checks finish on the existing timers. Only use early readiness for
++     * peers that negotiated background checks and have current consent. */
++    gboolean have_consent = selected_nominated && !agent->reliable &&
+         component->have_local_consent &&
+-        component->selected_pair.remote_consent.have &&
++        component->selected_pair.remote_consent.have;
++    gboolean relay_ready = have_consent &&
+         priv_relay_upgrade_active (agent, component);
+-
++    gboolean direct_ready = have_consent && agent->consent_freshness &&
++        agent->relay_upgrade_timeout > 0 && !agent->force_relay &&
++        agent->nomination_mode == NICE_NOMINATION_MODE_REGULAR &&
++        !priv_selected_pair_is_relay (component) &&
++        component->selected_pair.local->c.transport == NICE_CANDIDATE_TRANSPORT_UDP &&
++        component->selected_pair.remote->c.transport == NICE_CANDIDATE_TRANSPORT_UDP;
++    ReadyStatus status = READY_STATUS_WAIT_CHECKS;
++
++    if (pending == 0)
++      status = READY_STATUS_COMPLETE;
++    else if (relay_ready)
++      status = READY_STATUS_RELAY_BACKGROUND;
++    else if (direct_ready)
++      status = READY_STATUS_DIRECT_BACKGROUND;
+     priv_report_ready_status (agent, stream, component, valid, nominated,
+-        pending, pending == 0 ? READY_STATUS_COMPLETE :
+-        relay_ready ? READY_STATUS_RELAY_BACKGROUND : READY_STATUS_WAIT_CHECKS);
+-    if (pending == 0 || relay_ready) {
++        pending, status);
++    if (status != READY_STATUS_WAIT_CHECKS) {
+       /* Continue through the states to give client code a nice
+        * logical progression. See http://phabricator.freedesktop.org/D218 for
+        * discussion. */

@@ -20,6 +20,8 @@ package("libnice")
         "4da37e42ebe8f02229c704e83e002747b483acca09b0fc7d0c5233783d87c1dc")
     add_patches("0.1.24", path.join(os.scriptdir(), "patches", "relay_diagnostics_0.1.24.patch"),
         "768eaf00e5e0c9c0a8ca4b00af3a3fba5ce6ec92708ef7904dae4dea388d6981")
+    add_patches("0.1.24", path.join(os.scriptdir(), "patches", "direct_udp_ready_0.1.24.patch"),
+        "26396e7200addbe23f3ee8358cf9f507587018d9d7d106ed31c9be4a2f4b4a75")
     if is_plat("windows", "linux", "macosx") then
         add_patches("0.1.24", path.join(os.scriptdir(), "patches", "desktop_wired_preference_0.1.24.patch"),
             "d1db779e29c029209720905a21f1c397b1cd14455fa1f846a9eea416773d1b18")
@@ -28,7 +30,7 @@ package("libnice")
     if is_plat("macosx") then
         add_frameworks("SystemConfiguration", "CoreFoundation")
     end
-    add_configs("relay_ready_revision", {description = "Nominated relay readiness and blocker diagnostics", default = "2", type = "string", readonly = true})
+    add_configs("relay_ready_revision", {description = "Nominated UDP readiness and blocker diagnostics", default = "3", type = "string", readonly = true})
     add_configs("direct_peer_ipv6", {description = "Pinned IPv6 peer and link-local scope", default = true, type = "boolean", readonly = true})
     add_configs("direct_peer", {description = "Pinned LAN peer address boundary", default = true, type = "boolean", readonly = true})
     add_configs("udp_punch_revision", {description = "MiniRTC bounded UDP punch backend", default = "1", type = "string", readonly = true})
