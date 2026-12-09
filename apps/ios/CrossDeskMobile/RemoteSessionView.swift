@@ -1605,27 +1605,6 @@ private struct FloatingSessionMenu: View {
                         FloatingControlButton(title: gameActive ? NSLocalizedString("退出游戏模式", comment: "") : NSLocalizedString("游戏模式", comment: ""),
                                               symbol: "gamecontroller", selected: gameActive, action: toggleGame)
                     }
-                    if !gameActive {
-        if session.supportsNativeTouch {
-                            FloatingControlButton(title: NSLocalizedString("原生触控", comment: ""),
-                                                  symbol: "hand.point.up.left", selected: session.nativeTouchEnabled) {
-                                releaseMouse()
-                                session.nativeTouchEnabled.toggle()
-                            }
-                        }
-                        if !session.nativeTouchEnabled {
-                            FloatingControlButton(title: virtualMouseVisible ? NSLocalizedString("收起鼠标", comment: "") : NSLocalizedString("虚拟鼠标", comment: ""),
-                                                  symbol: "computermouse", action: toggleMouse)
-                            FloatingControlButton(
-                                title: session.mouseControlMode == .relative ? NSLocalizedString("相对鼠标", comment: "") : NSLocalizedString("绝对鼠标", comment: ""),
-                                symbol: "computermouse",
-                                action: {
-                                    session.mouseControlMode = session.mouseControlMode == .relative
-                                        ? .absolute : .relative
-                                }
-                            )
-                        }
-                    }
                     FloatingControlButton(title: NSLocalizedString("实体手柄", comment: ""), symbol: "gamecontroller",
                                           selected: session.remoteGamepad.active) {
                         releaseMouse()

@@ -796,7 +796,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         resolutionPreferenceKey = RemoteDisplayResolutionStore.key(host: configuration.host,
             port: configuration.signalPort, remoteID: identifier)
         videoSettings = RemoteVideoSettingsState(settings: RemoteVideoProfileStore.selected(
-            key: resolutionPreferenceKey, fallback: videoAdaptationPolicy.bridgeValue.rawValue))
+            key: resolutionPreferenceKey, fallback: preferences.videoAdaptationPolicy.bridgeValue.rawValue))
         let clipboardKey = "clipboard:" + resolutionPreferenceKey
         clipboardSendEnabled = UserDefaults.standard.object(forKey: clipboardKey + ":send") as? Bool ?? true
         clipboardReceiveEnabled = UserDefaults.standard.object(forKey: clipboardKey + ":receive") as? Bool ?? true
