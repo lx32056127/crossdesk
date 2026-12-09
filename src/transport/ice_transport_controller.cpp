@@ -58,8 +58,12 @@ constexpr int64_t kStartupKeyFrameTimeoutMs = 1500;
 constexpr int kInputsWithoutDecodedOutput = 30;
 constexpr int64_t kDecodeStallRequestIntervalMs = 1000;
 
-bool UsesKeyframeSizeBudget(const MediaCodecConfig& config) {
-  return config.video_content_type == MiniRtcVideoContentType::ScreenContent &&
+constexpr int kUltraLowVideoBitrateBps = 400'000;
+
+bool UsesKeyframeSizeBudget(const MediaCodecConfig& config,
+                            MiniRtcVideoQuality quality) {
+  return quality != MiniRtcVideoQualityOriginal &&
+         config.video_content_type == MiniRtcVideoContentType::ScreenContent &&
          config.video_degradation_preference !=
              MiniRtcVideoDegradationPreference::MaintainResolution;
 }
@@ -182,9 +186,6 @@ void IceTransportController::Create(bool offer_peer, std::string remote_user_id,
 
   controller_ = std::make_unique<CongestionControl>(
       starting_bitrates_, disable_receiver_padding_probing_);
-  if (video_bitrate_limit_bps_ > 0)
-    controller_->SetMaxTotalAllocatedBitrate(
-        DataRate::BitsPerSec(video_bitrate_limit_bps_));
   const int relay_path_state =
       relay_path_state_.load(std::memory_order_acquire);
   if (relay_path_state >= 0) {
@@ -405,6 +406,10 @@ void IceTransportController::Create(bool offer_peer, std::string remote_user_id,
         }
       });
 
+  if (video_quality_ == MiniRtcVideoQualityUltraLow) {
+    controller_->SetMaxTotalAllocatedBitrate(DataRate::BitsPerSec(kUltraLowVideoBitrateBps));
+    paced_sender_->SetProbeBitrateLimit(kUltraLowVideoBitrateBps);
+  }
   resolution_adapter_ = std::make_unique<ResolutionAdapter>(
       video_quality_, media_config_.max_frame_rate,
       media_config_.video_content_type,
@@ -997,7 +1002,7 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
       }
     }
 
-    if (UsesKeyframeSizeBudget(media_config_)) {
+    if (UsesKeyframeSizeBudget(media_config_, video_quality_)) {
       int video_count = 0;
       const int64_t now_ms = clock_->CurrentTimeMs();
       for (const auto& [_, sender] : stream_senders_) {
@@ -1051,11 +1056,12 @@ int IceTransportController::SendVideo(const MiniRtcVideoFrame* video_frame,
         media_config_.video_degradation_preference, media_config_.max_frame_rate);
     // Clamp even the first frame and any stale adaptation target after a
     // display/viewport change. Scaling happens once, on the encode queue.
+    const bool original = video_quality_ == MiniRtcVideoQualityOriginal;
     const auto target_resolution = FitVideoResolution(
         source_width, source_height,
-        context->target_width.value_or(source_width),
-        context->target_height.value_or(source_height), {},
-        resolution_adapter_->GetMaxPixelsForQuality());
+        original ? source_width : context->target_width.value_or(source_width),
+        original ? source_height : context->target_height.value_or(source_height),
+        {}, resolution_adapter_->GetMaxPixelsForQuality());
     encode_queue->PostTask([weak_self, weak_context, encode_queue, channel_name,
                             force_i_frame, target_resolution, settings_generation, latency_budget,
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
@@ -1322,6 +1328,7 @@ void IceTransportController::MaybeDegradeResolutionOnEncodeTime(
     const std::string& channel_name, int queue_delay_ms,
     const EncodedFrame& encoded_frame, uint64_t settings_generation) {
   std::unique_lock lock(stream_senders_mutex_);
+  if (video_quality_ == MiniRtcVideoQualityOriginal) return;
   const bool maintain_frame_rate =
       media_config_.video_degradation_preference ==
       MiniRtcVideoDegradationPreference::MaintainFrameRate;
@@ -2470,7 +2477,7 @@ int IceTransportController::OnVideoEncoded(
                                      target_pixels / pixels * 1.25;
         }
       }
-      if (UsesKeyframeSizeBudget(media_config_)) {
+      if (UsesKeyframeSizeBudget(media_config_, video_quality_)) {
         context->last_sent_keyframe = StreamContext::KeyframeResolutionRecovery{
             static_cast<int>(encoded_frame.EncodedWidth()),
             static_cast<int>(encoded_frame.EncodedHeight()), now_ms + 30000,
@@ -3196,14 +3203,29 @@ int IceTransportController::UpdateVideoBitrateLimit(int max_bitrate_bps) {
     if (!self || !self->is_running_.load()) return;
     if (self->video_bitrate_limit_bps_ == max_bitrate_bps) return;
     self->video_bitrate_limit_bps_ = max_bitrate_bps;
-    if (self->controller_)
-      self->controller_->SetMaxTotalAllocatedBitrate(
-          DataRate::BitsPerSec(max_bitrate_bps));
-    if (self->paced_sender_)
-      self->paced_sender_->SetProbeBitrateLimit(max_bitrate_bps);
-    self->UpdateFecProtection();
-    self->UpdateVideoBitrateAllocation();
+    self->ApplyVideoBitrateLimit();
   }) ? 0 : -1;
+}
+
+int IceTransportController::EffectiveVideoBitrateLimit() const {
+  // Called under the stream lock on the congestion queue.
+  if (video_quality_ != MiniRtcVideoQualityUltraLow) return video_bitrate_limit_bps_;
+  return video_bitrate_limit_bps_ > 0
+      ? std::min(video_bitrate_limit_bps_, kUltraLowVideoBitrateBps)
+      : kUltraLowVideoBitrateBps;
+}
+
+void IceTransportController::ApplyVideoBitrateLimit() {
+  int limit;
+  {
+    std::shared_lock lock(stream_senders_mutex_);
+    limit = EffectiveVideoBitrateLimit();
+  }
+  if (controller_)
+    controller_->SetMaxTotalAllocatedBitrate(DataRate::BitsPerSec(limit));
+  if (paced_sender_) paced_sender_->SetProbeBitrateLimit(limit);
+  UpdateFecProtection();
+  UpdateVideoBitrateAllocation();
 }
 
 int IceTransportController::SetVideoSendPaused(bool paused) {
@@ -3361,6 +3383,10 @@ int IceTransportController::UpdateVideoSettings(
       config.init_height = context->target_height.value_or(config.init_height);
       config.init_bitrate =
           context->applied_target_bitrate.value_or(MINIRTC_INIT_BITRATE);
+      if (quality == MiniRtcVideoQualityUltraLow) {
+        config.init_bitrate = std::min(config.init_bitrate, kUltraLowVideoBitrateBps);
+        config.average_bitrate = std::min(config.average_bitrate, kUltraLowVideoBitrateBps);
+      }
       if (context->source_width > 0 && context->source_height > 0) {
         const auto [width, height] = FitVideoResolution(
             context->source_width, context->source_height, 0, 0,
@@ -3424,6 +3450,9 @@ int IceTransportController::UpdateVideoSettings(
     self->media_config_.video_degradation_preference = preference;
     if (full_chroma >= 0) self->media_config_.full_chroma = full_chroma != 0;
     if (hdr_video >= 0) self->media_config_.hdr_video = hdr_video != 0;
+    const bool bitrate_limit_changed =
+        (self->video_quality_ == MiniRtcVideoQualityUltraLow) !=
+        (quality == MiniRtcVideoQualityUltraLow);
     self->video_quality_ = quality;
     self->resolution_adapter_->SetPreferences(quality, frame_rate, preference);
     self->video_frame_cadences_.clear();
@@ -3477,6 +3506,12 @@ int IceTransportController::UpdateVideoSettings(
       self->FullIntraRequest(name);
     }
     lock.unlock();
+    if (bitrate_limit_changed && self->task_queue_cc_) {
+      self->task_queue_cc_->PostTask([weak] {
+        if (auto owner = weak.lock(); owner && owner->is_running_)
+          owner->ApplyVideoBitrateLimit();
+      });
+    }
     encoders.clear();
     retired_encoders.clear();
     LOG_INFO("Live video settings: quality={}, fps={}, preference={}",
@@ -3923,7 +3958,7 @@ void IceTransportController::PostUpdates(webrtc::NetworkControlUpdate update) {
   // Advance confirmation timers on regular controller ticks as well.
   if (video_network_estimate_) {
     std::unique_lock lock(stream_senders_mutex_);
-    if (!stream_senders_.empty()) {
+    if (video_quality_ != MiniRtcVideoQualityOriginal && !stream_senders_.empty()) {
       // Resolution decisions use the same media budget as encoder updates.
       const int64_t activity_time_ms = clock_->CurrentTimeMs();
       const auto has_recent_video_output = [&](const std::shared_ptr<StreamContext>& context) {
@@ -4351,7 +4386,7 @@ void IceTransportController::UpdateFecProtection() {
     const int64_t other =
         int64_t(audio) * 64000 + (data ? target_bitrate_ / 10 : 0);
     int64_t video_budget = std::max<int64_t>(0, target_bitrate_ - other);
-    const int limit = video_bitrate_limit_bps_;
+    const int limit = EffectiveVideoBitrateLimit();
     if (limit > 0) video_budget = std::min<int64_t>(video_budget, limit);
     const int64_t share = video_budget / std::max(1, videos);
     for (const auto &item : stream_senders_) {

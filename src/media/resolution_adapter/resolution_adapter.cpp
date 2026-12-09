@@ -187,7 +187,10 @@ ResolutionAdapter::~ResolutionAdapter() {}
 
 int ResolutionAdapter::GetMaxPixelsForQuality() const {
   switch (video_quality_) {
+    case MiniRtcVideoQualityUltraLow:
+      return 640 * 360;
     case MiniRtcVideoQualityHigh:
+    case MiniRtcVideoQualityOriginal:
       return kMaxVideoPixels;
     case MiniRtcVideoQualityMedium:
       return 1920 * 1080;  // up to 1080p
@@ -290,6 +293,12 @@ int ResolutionAdapter::GetResolution(int target_bitrate, int current_width,
   if (!target_width || !target_height || current_width < 2 ||
       current_height < 2 || target_bitrate <= 0) {
     return -1;
+  }
+
+  if (video_quality_ == MiniRtcVideoQualityOriginal) {
+    std::tie(*target_width, *target_height) =
+        FitVideoResolution(current_width, current_height, 0, 0);
+    return 0;
   }
 
   auto limits = GetBitrateLimits();

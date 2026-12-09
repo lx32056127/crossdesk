@@ -145,11 +145,13 @@ typedef struct {
 // Video settings and native frame types
 // -----------------------------------------------------------------------------
 
-/// Video quality preset used by adaptation/bitrate policy, not a fixed bitrate.
+/// Video quality preset controlling resolution and encoder bandwidth policy.
 enum MiniRtcVideoQuality {
   MiniRtcVideoQualityLow = 0,
   MiniRtcVideoQualityMedium,
-  MiniRtcVideoQualityHigh
+  MiniRtcVideoQualityHigh,
+  MiniRtcVideoQualityUltraLow,  ///< Up to 360p-equivalent with a low video budget.
+  MiniRtcVideoQualityOriginal  ///< Preserve source resolution within encoder limits.
 };
 
 /// Preferred native video codec. H.265 requires hardware HEVC Main encoding to send and decoding to receive.

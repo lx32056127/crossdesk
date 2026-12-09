@@ -12,7 +12,7 @@ namespace minirtc {
 inline constexpr int kMaxVideoFrameRate = 144;
 
 inline constexpr bool IsVideoFrameRate(int fps) {
-  return fps == 30 || fps == 60 || fps == 120 || fps == kMaxVideoFrameRate;
+  return fps == 15 || fps == 30 || fps == 60 || fps == 120 || fps == kMaxVideoFrameRate;
 }
 
 inline constexpr int NormalizeVideoFrameRate(int fps) {

@@ -273,7 +273,7 @@ int MiniRtcUpdateVideoSettings(MiniRtcPeerPtr* peer_ptr, const char* remote_id,
                                MiniRtcVideoDegradationPreference preference) {
   if (!peer_ptr || !peer_ptr->peer_connection || !remote_id ||
       !remote_id_size || quality < MiniRtcVideoQualityLow ||
-      quality > MiniRtcVideoQualityHigh ||
+      quality > MiniRtcVideoQualityOriginal ||
       !minirtc::IsVideoFrameRate(frame_rate) ||
       preference > MiniRtcVideoDegradationPreference::Balanced)
     return -1;
@@ -293,7 +293,7 @@ int MiniRtcUpdateVideoColorSettings(MiniRtcPeerPtr* peer_ptr, const char* remote
     size_t remote_id_size, MiniRtcVideoQuality quality, int frame_rate,
     MiniRtcVideoDegradationPreference preference, bool full_chroma) {
   if (!peer_ptr || !peer_ptr->peer_connection || !remote_id || !remote_id_size ||
-      quality < MiniRtcVideoQualityLow || quality > MiniRtcVideoQualityHigh ||
+      quality < MiniRtcVideoQualityLow || quality > MiniRtcVideoQualityOriginal ||
       !minirtc::IsVideoFrameRate(frame_rate) ||
       preference > MiniRtcVideoDegradationPreference::Balanced) return -1;
   return peer_ptr->peer_connection->UpdateVideoSettings(std::string(remote_id, remote_id_size),
@@ -312,7 +312,7 @@ int MiniRtcUpdateVideoAdvancedSettings(MiniRtcPeerPtr* peer_ptr, const char* rem
     size_t remote_id_size, MiniRtcVideoQuality quality, int frame_rate,
     MiniRtcVideoDegradationPreference preference, bool full_chroma, bool hdr_video) {
   if (!peer_ptr || !peer_ptr->peer_connection || !remote_id || !remote_id_size ||
-      quality < MiniRtcVideoQualityLow || quality > MiniRtcVideoQualityHigh ||
+      quality < MiniRtcVideoQualityLow || quality > MiniRtcVideoQualityOriginal ||
       !minirtc::IsVideoFrameRate(frame_rate) ||
       preference < MiniRtcVideoDegradationPreference::MaintainFrameRate ||
       preference > MiniRtcVideoDegradationPreference::Balanced || (full_chroma && hdr_video)) return -1;
