@@ -48,6 +48,8 @@ export global StreamStrings {
     in-out property <string> video-bitrate: "Video limit (Mbps)";
     in-out property <string> video-bitrate-hint: "0: Auto. 1–100: video ceiling; actual rate adapts to the network.";
     in-out property <string> apply: "Apply";
+    in-out property <string> quality-ultra-low: "Very Low";
+    in-out property <string> quality-original: "Original";
     in-out property <string> quality-low: "Low";
     in-out property <string> quality-medium: "Medium";
     in-out property <string> quality-high: "High";
@@ -446,9 +448,27 @@ export component StreamWindow inherits Window {
     in property <string> video-settings-feedback: "";
     in-out property <int> video-quality-index: 2;
     in property <bool> high-frame-rate-supported;
+    in property <bool> extended-video-settings-supported;
     private property <[string]> standard-frame-rates: ["30 fps", "60 fps"];
-    private property <[string]> all-frame-rates: ["30 fps", "60 fps", "120 fps", "144 fps"];
-    in-out property <int> frame-rate-index: 1;
+    private property <[string]> full-frame-rates: ["30 fps", "60 fps", "120 fps", "144 fps"];
+    private property <[string]> extended-frame-rates: ["15 fps", "30 fps", "60 fps"];
+    private property <[string]> full-extended-frame-rates: ["15 fps", "30 fps", "60 fps", "120 fps", "144 fps"];
+    private property <[string]> frame-rates: extended-video-settings-supported
+        ? (high-frame-rate-supported ? full-extended-frame-rates : extended-frame-rates)
+        : (high-frame-rate-supported ? full-frame-rates : standard-frame-rates);
+    private property <[string]> standard-qualities: [StreamStrings.quality-low, StreamStrings.quality-medium, StreamStrings.quality-high];
+    private property <[string]> extended-qualities: [StreamStrings.quality-ultra-low, StreamStrings.quality-low, StreamStrings.quality-medium, StreamStrings.quality-high, StreamStrings.quality-original];
+    private property <int> frame-rate-offset: extended-video-settings-supported ? 0 : 1;
+    private property <int> selected-quality-option: extended-video-settings-supported
+        ? (video-quality-index == 3 ? 0 : video-quality-index == 4 ? 4 : video-quality-index + 1)
+        : video-quality-index;
+    function video-quality-value(index: int) -> int {
+        if !root.extended-video-settings-supported { return index; }
+        if index == 0 { return 3; }
+        if index == 4 { return 4; }
+        return index - 1;
+    }
+    in-out property <int> frame-rate-index: 2;
     in-out property <int> adaptation-policy-index: 1;
     callback change-video-settings(int, int, int);
     callback change-video-mode(int);
@@ -1924,14 +1944,15 @@ export component StreamWindow inherits Window {
                         }
                         VideoSettingRow {
                             label: StreamStrings.video-quality;
-                            options: [StreamStrings.quality-low, StreamStrings.quality-medium, StreamStrings.quality-high];
-                            selected: root.video-quality-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(index, root.frame-rate-index, root.adaptation-policy-index); }
+                            options: root.extended-video-settings-supported
+                                ? root.extended-qualities : root.standard-qualities;
+                            selected: root.selected-quality-option; enabled: root.video-settings-enabled;
+                            choose(index) => { root.change-video-settings(root.video-quality-value(index), root.frame-rate-index, root.adaptation-policy-index); }
                         }
                         VideoSettingRow {
-                            label: StreamStrings.frame-rate; options: root.high-frame-rate-supported ? root.all-frame-rates : root.standard-frame-rates;
-                            selected: root.frame-rate-index; enabled: root.video-settings-enabled;
-                            choose(index) => { root.change-video-settings(root.video-quality-index, index, root.adaptation-policy-index); }
+                            label: StreamStrings.frame-rate; options: root.frame-rates;
+                            selected: root.frame-rate-index - root.frame-rate-offset; enabled: root.video-settings-enabled;
+                            choose(index) => { root.change-video-settings(root.video-quality-index, index + root.frame-rate-offset, root.adaptation-policy-index); }
                         }
                         VideoSettingRow {
                             label: StreamStrings.adaptation-policy;

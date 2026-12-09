@@ -305,6 +305,8 @@ inline int ApplyStreamWindowStrings(
   strings.set_remote_resolution(Text(localization::resolution[language]));
   strings.set_adaptation_policy(
       Text(localization::video_adaptation_policy[language]));
+  strings.set_quality_ultra_low(Text(localization::Literal("极低", language)));
+  strings.set_quality_original(Text(localization::Literal("原画", language)));
   strings.set_quality_low(Text(localization::video_quality_low[language]));
   strings.set_quality_medium(
       Text(localization::video_quality_medium[language]));

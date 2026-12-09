@@ -441,6 +441,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           props->confirmed_frame_rate_ = {};
           props->applied_video_settings_.accepted = false;
           props->video_settings_supported_ = false;
+          props->extended_video_settings_supported_ = false;
           props->video_settings_pending_ = false;
           props->video_settings_failed_ = false;
         }
@@ -677,6 +678,7 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.display_resolutions = QueryHostDisplayResolutions();
   action.preferred_display_resolutions = preferences;
   action.i.supports_video_settings = true;
+  action.i.supports_extended_video_settings = true;
   action.i.supports_high_frame_rate = ScreenCapturer::kSupportsHighFrameRate;
   action.i.supports_video_codec_status = true;
   action.i.supports_text_input = devices_.SupportsTextInput();

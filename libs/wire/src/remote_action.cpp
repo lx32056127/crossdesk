@@ -102,6 +102,7 @@ void ResetHostInfo(HostInfo& info) {
   info.bottom = nullptr;
   info.supports_privacy_screen = false;
   info.supports_video_settings = false;
+  info.supports_extended_video_settings = false;
   info.supports_high_frame_rate = false;
   info.supports_video_codec_status = false;
   info.supports_multiple_displays = false;
@@ -387,6 +388,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"displays", displays},
           {"supports_privacy_screen", action.i.supports_privacy_screen},
           {"supports_video_settings", action.i.supports_video_settings},
+          {"supports_extended_video_settings", action.i.supports_extended_video_settings},
           {"supports_high_frame_rate", action.i.supports_high_frame_rate},
           {"supports_video_codec_status", action.i.supports_video_codec_status},
           {"supports_multiple_displays", action.i.supports_multiple_displays},
@@ -714,6 +716,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
             host_info_object.value("supports_high_frame_rate", false);
         output.i.supports_video_settings =
             host_info_object.value("supports_video_settings", false);
+        output.i.supports_extended_video_settings =
+            host_info_object.value("supports_extended_video_settings", false);
         output.i.supports_video_codec_status =
             host_info_object.value("supports_video_codec_status", false);
         output.i.supports_full_chroma = host_info_object.value("supports_full_chroma", false);

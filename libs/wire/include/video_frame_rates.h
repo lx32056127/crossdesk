@@ -13,7 +13,7 @@
 
 namespace crossdesk {
 
-inline constexpr std::array<int, 4> kVideoFrameRates{30, 60, 120, 144};
+inline constexpr std::array<int, 5> kVideoFrameRates{15, 30, 60, 120, 144};
 
 inline bool IsVideoFrameRate(int64_t fps) {
   return std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(), fps) !=

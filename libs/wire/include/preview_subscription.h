@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <video_frame_rates.h>
+#include <video_quality.h>
 #include <nlohmann/json.hpp>
 #include <optional>
 
@@ -103,7 +104,7 @@ struct PreviewSubscription {
                                  json.at("preference")};
       if ((result.fps != 0 && result.fps != 1 && result.fps != 8 &&
            result.fps != 15 && result.fps != 60) ||
-          result.quality < 0 || result.quality > 2 ||
+          !IsVideoQuality(result.quality) ||
           !IsVideoFrameRate(result.frame_rate) ||
           result.preference < 0 || result.preference > 2)
         return {};

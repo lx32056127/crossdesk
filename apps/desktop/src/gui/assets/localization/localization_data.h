@@ -329,6 +329,8 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"爱发电", {"爱发电", "AFDIAN", "AFDIAN", "愛發電", "AFDIAN", "아디안", "AFDIAN", "AFDIEN", "AFDIANO", "AFDIAN", "AFDIAN", "AFDIAN"}},
   {"版本", {"版本", "Version", "Версия", "版本", "バージョン", "버전", "Version", "Version", "Versión", "Versão", "Sürüm", "גרסה"}},
   {"状态", {"状态", "Status", "Состояние", "狀態", "ステータス", "상태", "Status", "Statut", "Estado", "Estado", "Durum", "מצב"}},
+  {"极低", {"极低", "Very Low", "Очень низкое", "極低", "最低", "매우 낮음", "Sehr niedrig", "Très faible", "Muy baja", "Muito baixa", "Çok düşük", "נמוכה מאוד"}},
+  {"原画", {"原画", "Original", "Исходное", "原畫", "オリジナル", "원본", "Original", "Originale", "Original", "Original", "Orijinal", "מקורית"}},
   {"画质优先", {"画质优先", "Quality", "Качество", "畫質優先", "画質", "화질", "Qualität", "Qualité", "Calidad", "Qualidade", "Görüntü kalitesi öncelikli", "עדיפות לאיכות"}},
   {"画面", {"画面", "Video", "Видео", "畫面", "ビデオ", "영상", "Video", "Vidéo", "Vídeo", "Vídeo", "Görüntü", "וידאו"}},
   {"画面传输", {"画面传输", "Video transmission", "Передача видео", "畫面傳輸", "ビデオ送信", "영상 전송", "Videoübertragung", "Transmission vidéo", "Transmisión de vídeo", "Transmissão de vídeo", "Görüntü aktarımı", "העברת וידאו"}},

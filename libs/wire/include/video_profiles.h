@@ -55,7 +55,7 @@ struct VideoProfiles {
       if (result.settings[i].full_chroma && result.settings[i].hdr_video)
         result.settings[i].full_chroma = result.settings[i].hdr_video = false;
       if (mode.contains("quality") && mode["quality"].is_number_integer() &&
-          mode["quality"] >= 0 && mode["quality"] <= 2)
+          mode["quality"] >= kVideoQualityLow && mode["quality"] <= kVideoQualityOriginal)
         result.settings[i].quality = mode["quality"].get<int>();
       if (mode.contains("fps") && mode["fps"].is_number_integer())
         for (int fps : kVideoFrameRates)

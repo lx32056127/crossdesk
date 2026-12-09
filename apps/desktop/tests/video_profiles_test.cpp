@@ -44,7 +44,23 @@ int main() {
     Check(demand.max_bitrate_bps == 15'000'000, "automatic mode must preserve wall budget");
     demand.fps = 0; demand.max_bitrate_bps = 0; demand.LimitBitrate(15'000'000);
     Check(demand.fps == 0, "user limit must not resume a paused stream");
-    Check(!profiles.Remember({3, 60, 0, 0, false}) && profiles.selected == 1, "invalid settings persisted");
+    Check(!profiles.Remember({5, 60, 0, 0, false}) && profiles.selected == 1, "invalid settings persisted");
+    for (int quality : {crossdesk::kVideoQualityUltraLow, crossdesk::kVideoQualityOriginal}) {
+      const crossdesk::VideoSettings settings{quality, 15, 1, 1, true};
+      Check(profiles.Remember(settings), "extended video profile rejected");
+      const auto saved = crossdesk::VideoProfiles::Read(profiles.Json()).Current();
+      Check(saved.quality == quality && saved.frame_rate == 15, "extended profile lost");
+      const auto fallback = crossdesk::VideoSettingsForPeer(saved, false, true);
+      const int legacy_quality = quality == crossdesk::kVideoQualityUltraLow
+          ? crossdesk::kVideoQualityLow : crossdesk::kVideoQualityHigh;
+      Check(fallback.quality == legacy_quality && fallback.frame_rate == 30,
+            "legacy peer would receive unsupported values");
+      auto preview = crossdesk::PreviewSubscription::Interactive(quality, 15, 1);
+      preview.request_id = 2;
+      const auto parsed = crossdesk::PreviewSubscription::Parse(preview.ToJson());
+      Check(parsed && parsed->quality == quality && parsed->frame_rate == 15,
+            "preview discarded extended settings");
+    }
     profiles = crossdesk::VideoProfiles::Read(nlohmann::json::parse(
         R"({"selected":999999999999,"modes":[{"quality":4294967296,"fps":4294967356},null,[]]})"));
     Check(profiles.selected == 1 && profiles.settings[0].quality == 2 && profiles.settings[0].frame_rate == 60,

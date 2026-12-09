@@ -15,6 +15,7 @@
 
 #include <remote_cursor_shape.h>
 #include <video_frame_rates.h>
+#include <video_quality.h>
 #include <display_resolution.h>
 
 namespace crossdesk {
@@ -163,6 +164,7 @@ struct HostInfo {
   // Optional capability; absent in legacy desktop and web host information.
   bool supports_privacy_screen;
   bool supports_video_settings;
+  bool supports_extended_video_settings;
   bool supports_high_frame_rate;
   bool supports_video_codec_status;
   bool supports_text_input;
@@ -211,7 +213,7 @@ struct PrivacyStatus {
 };
 
 struct VideoSettings {
-  int quality;     // 0: low, 1: medium, 2: high
+  int quality;     // MiniRTC quality value.
   int frame_rate;  // One of kVideoFrameRates.
   int preference;  // 0: frame rate, 1: quality, 2: balanced
   uint32_t request_id;
@@ -227,10 +229,23 @@ struct VideoCodecStatus {
 };
 
 inline bool ValidVideoSettings(const VideoSettings& settings) {
-  return settings.quality >= 0 && settings.quality <= 2 &&
+  return IsVideoQuality(settings.quality) &&
          IsVideoFrameRate(settings.frame_rate) &&
          settings.preference >= 0 && settings.preference <= 2 &&
          !(settings.full_chroma && settings.hdr_video);
+}
+
+inline VideoSettings VideoSettingsForPeer(VideoSettings settings,
+                                         bool extended, bool high_frame_rate) {
+  if (!extended) {
+    if (settings.quality == kVideoQualityUltraLow)
+      settings.quality = kVideoQualityLow;
+    if (settings.quality == kVideoQualityOriginal)
+      settings.quality = kVideoQualityHigh;
+    if (settings.frame_rate == 15) settings.frame_rate = 30;
+  }
+  if (!high_frame_rate && settings.frame_rate > 60) settings.frame_rate = 60;
+  return settings;
 }
 
 inline constexpr std::size_t kMaxTextInputBytes = 16 * 1024;

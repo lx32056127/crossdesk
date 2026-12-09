@@ -3085,12 +3085,16 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     view.window->set_video_bitrate_feedback("");
     props->preview_needs_sync_ = true;
   });
-  stream->on_change_video_mode([this, &view, change_video_settings](int mode) {
+  stream->on_change_video_mode([&view, change_video_settings](int mode) {
     if (mode < 0 || mode > 2) return;
-    auto settings = config_center_->GetVideoProfiles(view.session->device_preference_key_).settings[mode];
-    if (!view.session->high_frame_rate_supported_) settings.frame_rate = std::min(settings.frame_rate, 60);
-    const auto index = std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(), settings.frame_rate) - kVideoFrameRates.begin();
-    change_video_settings(settings.quality, static_cast<int>(index), mode, settings.full_chroma ? 1 : 0, settings.hdr_video ? 1 : 0);
+    VideoSettings settings;
+    {
+      std::lock_guard lock(view.session->video_settings_mutex_);
+      settings = view.session->video_settings_;
+    }
+    const auto index = std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(),
+                                 settings.frame_rate) - kVideoFrameRates.begin();
+    change_video_settings(settings.quality, static_cast<int>(index), mode);
   });
   stream->on_change_remote_resolution([this, &view](int index) {
     const auto& props = view.session;
@@ -4950,6 +4954,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     stream->set_video_hdr_enabled(props->video_settings_.hdr_video);
     stream->set_video_quality_index(props->video_settings_.quality);
     stream->set_high_frame_rate_supported(props->high_frame_rate_supported_);
+    stream->set_extended_video_settings_supported(props->extended_video_settings_supported_);
     stream->set_frame_rate_index(int(std::find(kVideoFrameRates.begin(), kVideoFrameRates.end(),
         props->video_settings_.frame_rate) - kVideoFrameRates.begin()));
     stream->set_adaptation_policy_index(props->video_settings_.preference);
@@ -8682,15 +8687,15 @@ void GuiApplication::SyncGallery() {
               props->video_settings_.quality, props->video_settings_.frame_rate,
               props->video_settings_.preference, props->audio_allowed_.load());
         }
-        if (props->wall_managed_)
-          wall.stream_settings.ApplyFrameRate(demand, props->preview_fps15_supported_);
-        if (!props->high_frame_rate_supported_) demand.frame_rate = std::min(demand.frame_rate, 60);
         const bool needs_sync = props->preview_needs_sync_.exchange(false);
         const auto* view = FindStreamView(id);
         const bool stream_visible = std::any_of(ui_->streams.begin(), ui_->streams.end(),
             [&](const auto& item) { return item.second.session == props && item.second.Visible(); });
         const bool stream_needs_video = view && props->stream_window_open_ &&
             (stream_visible || !config_center_->IsPauseVideoWhenMinimized());
+        if (props->wall_managed_ && !stream_needs_video)
+          wall.stream_settings.ApplyFrameRate(demand, props->preview_fps15_supported_);
+        if (!props->high_frame_rate_supported_) demand.frame_rate = std::min(demand.frame_rate, 60);
         if (props->preview_resolution_supported_) {
           const auto wall_viewport = !preview_ids.count(gallery_id)
               ? gallery::PreviewResolution{}
@@ -8713,8 +8718,10 @@ void GuiApplication::SyncGallery() {
                   }()),
               now, needs_sync);
           demand.version = 2;
-          demand.width = resolution.width;
-          demand.height = resolution.height;
+          if (demand.quality != kVideoQualityOriginal || !stream_needs_video) {
+            demand.width = resolution.width;
+            demand.height = resolution.height;
+          }
         }
         if (!preview_ids.count(gallery_id) && !stream_needs_video)
           demand.fps = 0;

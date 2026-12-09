@@ -246,6 +246,7 @@ struct RemoteSession {
   bool full_chroma_supported_ = false;
   bool hdr_video_supported_ = false;
   bool video_settings_supported_ = false;
+  bool extended_video_settings_supported_ = false;
   VideoSettings applied_video_settings_{2, 60, 1, 0, false};
   std::optional<VideoSettings> video_profile_to_save_;  // Drained on the UI thread.
   bool video_settings_pending_ = false;

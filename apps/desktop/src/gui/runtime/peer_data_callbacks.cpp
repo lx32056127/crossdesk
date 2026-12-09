@@ -624,10 +624,14 @@ void PeerEventHandler::OnReceiveDataBuffer(
         props->preview_resolution_supported_ =
             remote_action.i.supports_deskhub_resolution;
         props->high_frame_rate_supported_ = remote_action.i.supports_high_frame_rate;
-        if (!props->high_frame_rate_supported_) {
-          props->video_settings_.frame_rate = std::min(60, props->video_settings_.frame_rate);
-          props->applied_video_settings_.frame_rate = std::min(60, props->applied_video_settings_.frame_rate);
-        }
+        props->extended_video_settings_supported_ =
+            remote_action.i.supports_extended_video_settings;
+        props->video_settings_ = VideoSettingsForPeer(
+            props->video_settings_, props->extended_video_settings_supported_,
+            props->high_frame_rate_supported_);
+        props->applied_video_settings_ = VideoSettingsForPeer(
+            props->applied_video_settings_, props->extended_video_settings_supported_,
+            props->high_frame_rate_supported_);
         props->preview_fps15_supported_ = remote_action.i.supports_deskhub_fps15;
         props->preview_bandwidth_supported_ = remote_action.i.supports_deskhub_bandwidth;
         props->multiple_displays_supported_ = remote_action.i.supports_multiple_displays;
