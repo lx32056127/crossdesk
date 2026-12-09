@@ -1,17 +1,23 @@
 #include "rtp_video_receiver.h"
-#include "rtp_packetizer_h265.h"
+#include "rtp_packetizer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
 
+#include "fir.h"
+
 using namespace std::chrono_literals;
 namespace {
+using minirtc::rtp::PAYLOAD_TYPE;
+
 void Check(bool condition, const char* message) {
   if (!condition) throw std::runtime_error(message);
 }
@@ -21,31 +27,57 @@ struct Receiver {
   std::condition_variable cv;
   bool capacity = false, hold_check = false, release_check = false, corrupt = false;
   unsigned checks = 0, frames = 0;
+  unsigned fir_requests = 0;
   Clock::time_point delivered;
-  minirtc::RtpPacketizerH265 packetizer{42};
-  minirtc::RtpVideoReceiver receiver{std::make_shared<minirtc::SystemClock>()};
+  std::vector<uint8_t> frame_labels;
+  std::atomic<int64_t> test_time_ms{10000};
+  const PAYLOAD_TYPE payload_type;
+  std::unique_ptr<minirtc::RtpPacketizer> packetizer;
+  minirtc::RtpVideoReceiver receiver;
   uint32_t timestamp = 0;
   std::vector<uint8_t> source;
 
-  Receiver() {
-    // An IDR access unit exercises the real HEVC packetizer and assembler.
+  explicit Receiver(bool control_time = false, PAYLOAD_TYPE codec = PAYLOAD_TYPE::H265)
+      : payload_type(codec),
+        packetizer(minirtc::RtpPacketizer::Create(codec, 42)),
+        receiver(control_time ? std::make_shared<minirtc::SystemClock>(
+                                    [this] { return test_time_ms.load() * 1000000; },
+                                    [] { return int64_t{0}; })
+                              : std::make_shared<minirtc::SystemClock>()) {
+    // Synthetic Annex B access units exercise the native RTP assemblers.
     source = {0, 0, 0, 1, 19 << 1, 1, 0x80};
     source.resize(4096, 0x45);
-    receiver.SetMediaConfig(42, 43, minirtc::rtp::H265);
-    receiver.SetSendDataFunc([](const char*, size_t) { return 0; });
-    receiver.SetFrameAdmissionFunc([this](bool keyframe) {
+    receiver.SetMediaConfig(42, 43, codec);
+    receiver.SetSendDataFunc([this](const char* data, size_t size) {
+      using minirtc::webrtc::rtcp::Fir;
+      if (size >= 2 && uint8_t(data[1]) == Fir::kPacketType &&
+          (uint8_t(data[0]) & 0x1f) == Fir::kFeedbackMessageType) {
+        std::lock_guard lock(mutex);
+        ++fir_requests;
+        cv.notify_all();
+      }
+      return 0;
+    });
+    receiver.SetFrameAdmissionFunc([this, control_time](bool keyframe) {
       std::unique_lock lock(mutex);
-      corrupt |= !keyframe;
+      if (!control_time) corrupt |= !keyframe;
       const bool allowed = capacity;
       ++checks; cv.notify_all();
       if (hold_check && !allowed) cv.wait_for(lock, 1s, [&] { return release_check; });
       return allowed;
     });
-    receiver.SetOnReceiveCompleteFrame([this](std::unique_ptr<minirtc::ReceivedFrame> frame) {
+    receiver.SetOnReceiveCompleteFrame([this, control_time](std::unique_ptr<minirtc::ReceivedFrame> frame) {
       std::lock_guard lock(mutex);
-      // Packetization prepends a seven-byte Annex B AUD. Content is unchanged.
-      corrupt |= !capacity || frame->Size() != source.size() + 7 ||
-          std::memcmp(frame->Buffer() + 7, source.data(), source.size()) != 0;
+      // HEVC prepends an AUD, while the native H.264 transport uses a
+      // one-byte wrapper around the Annex B bitstream.
+      const size_t prefix_size = payload_type == PAYLOAD_TYPE::H264 ? 1 : 7;
+      if (!capacity || frame->Size() != source.size() + prefix_size) {
+        corrupt = true;
+      } else if (control_time) {
+        frame_labels.push_back(frame->Buffer()[frame->Size() - 1]);
+      } else {
+        corrupt |= std::memcmp(frame->Buffer() + prefix_size, source.data(), source.size()) != 0;
+      }
       ++frames; delivered = Clock::now(); cv.notify_all();
     });
     receiver.Start();
@@ -54,8 +86,28 @@ struct Receiver {
     { std::lock_guard lock(mutex); release_check = true; cv.notify_all(); }
     receiver.StopRtcp(); receiver.Stop();
   }
-  auto Packets() { return packetizer.Build(source.data(), source.size(), timestamp += 3000, false); }
-  void Send() { auto packets = Packets(); for (auto& packet : packets) receiver.InsertRtpPacket(*packet); }
+  auto Packets(bool keyframe = true, uint8_t label = 0x45) {
+    auto payload = source;
+    if (payload_type == PAYLOAD_TYPE::H264) {
+      payload[4] = keyframe ? 0x65 : 0x41;
+    } else {
+      payload[4] = keyframe ? 19 << 1 : 1 << 1;
+    }
+    payload.back() = label;
+    return packetizer->Build(payload.data(), payload.size(), timestamp += 3000, false);
+  }
+  void Send(bool keyframe = true, uint8_t label = 0x45) {
+    auto packets = Packets(keyframe, label);
+    for (auto& packet : packets) receiver.InsertRtpPacket(*packet);
+  }
+  auto SendWithMissingFragment(bool keyframe, uint8_t label) {
+    auto packets = Packets(keyframe, label);
+    Check(packets.size() > 3, "RTP packetization did not fragment");
+    for (size_t i = 0; i < packets.size(); ++i) {
+      if (i != 2) receiver.InsertRtpPacket(*packets[i]);
+    }
+    return std::move(packets[2]);
+  }
   void AwaitCheck(unsigned previous) {
     std::unique_lock lock(mutex);
     Check(cv.wait_for(lock, 1s, [&] { return checks > previous; }), "complete HEVC frame never reached admission");
@@ -64,6 +116,17 @@ struct Receiver {
     std::unique_lock lock(mutex);
     Check(cv.wait_for(lock, 1s, [&] { return frames >= target; }), "complete frame was not delivered");
     Check(frames == target && !corrupt, "frame was duplicated, corrupted or delivered without capacity");
+  }
+  void AwaitLabels(std::initializer_list<uint8_t> expected, const char* message) {
+    std::unique_lock lock(mutex);
+    Check(cv.wait_for(lock, 1s, [&] { return frames >= expected.size(); }), message);
+    Check(!corrupt && std::equal(frame_labels.begin(), frame_labels.end(),
+                                expected.begin(), expected.end()), message);
+  }
+  void AwaitKeyframeRequest(unsigned expected_frames, const char* message) {
+    std::unique_lock lock(mutex);
+    Check(cv.wait_for(lock, 1s, [&] { return fir_requests || frames > expected_frames; }), message);
+    Check(fir_requests == 1 && frames == expected_frames, message);
   }
   double Release(bool notify) {
     Clock::time_point start;
@@ -125,9 +188,75 @@ void CheckIncompleteAndReordered() {
   std::this_thread::sleep_for(10ms);
   { std::lock_guard lock(test.mutex); Check(test.frames == 1, "late duplicate resurrected a frame"); }
 }
+
+void CheckStartupSkipsDamagedKeyframe(PAYLOAD_TYPE codec) {
+  Receiver test(true, codec);
+  { std::lock_guard lock(test.mutex); test.capacity = true; }
+  auto missing = test.SendWithMissingFragment(true, 1);
+  test.Send(false, 2);
+  test.Send(true, 3);
+  test.AwaitLabels({3}, "complete startup keyframe waited behind a damaged frame");
+  test.receiver.InsertRtpPacket(*missing);
+  test.Send(false, 4);
+  test.AwaitLabels({3, 4}, "late repair resurrected old video after synchronization");
+}
+
+void CheckKeyframeSkipsMissingWholeFrame(PAYLOAD_TYPE codec) {
+  Receiver test(true, codec);
+  test.timestamp = UINT32_MAX - 6000;
+  { std::lock_guard lock(test.mutex); test.capacity = true; }
+  test.Send(true, 1);
+  test.AwaitLabels({1}, "missing initial keyframe");
+  auto lost = test.Packets(false, 2);
+  test.Send(true, 3);
+  test.AwaitLabels({1, 3}, "complete keyframe waited for packets from an older frame");
+  for (auto& packet : lost) test.receiver.InsertRtpPacket(*packet);
+  test.Send(false, 4);
+  test.AwaitLabels({1, 3, 4}, "old NACKs or late packets blocked the new chain");
+}
+
+void CheckStartupDeltaRequestsKeyframe(PAYLOAD_TYPE codec) {
+  Receiver test(true, codec);
+  { std::lock_guard lock(test.mutex); test.capacity = true; }
+  test.Send(false, 1);
+  test.AwaitKeyframeRequest(0, "startup delta reached decoder before a keyframe");
+  test.Send(true, 2);
+  test.Send(false, 3);
+  test.AwaitLabels({2, 3}, "receiver did not synchronize after startup FIR");
+}
+
+void CheckDeltaRepair(PAYLOAD_TYPE codec, bool stale) {
+  Receiver test(true, codec);
+  { std::lock_guard lock(test.mutex); test.capacity = true; }
+  test.Send(true, 1);
+  test.AwaitLabels({1}, "missing initial keyframe");
+  auto missing = test.SendWithMissingFragment(false, 2);
+  test.Send(false, 3);
+  test.Send(false, 4);
+  test.test_time_ms += stale ? 250 : 40;
+  test.receiver.InsertRtpPacket(*missing);
+  if (stale) {
+    test.AwaitKeyframeRequest(1, "late repair replayed the old delta backlog");
+    test.Send(true, 5);
+    test.Send(false, 6);
+    test.AwaitLabels({1, 5, 6}, "recovery did not resume at the new keyframe");
+  } else {
+    test.AwaitLabels({1, 2, 3, 4}, "fast repair did not preserve the delta chain");
+    std::lock_guard lock(test.mutex);
+    Check(test.fir_requests == 0, "fast repair requested an unnecessary keyframe");
+  }
+}
 }
 int main() {
   try {
+    for (auto codec : {PAYLOAD_TYPE::H264, PAYLOAD_TYPE::H265}) {
+      CheckStartupSkipsDamagedKeyframe(codec);
+      CheckKeyframeSkipsMissingWholeFrame(codec);
+      CheckStartupDeltaRequestsKeyframe(codec);
+      CheckDeltaRepair(codec, false);
+      CheckDeltaRepair(codec, true);
+    }
+    std::cout << "H.264/H.265 startup, missing frames, short repairs and stale backlog recovery passed\n";
     CheckWakeupRace();
     CheckIncompleteAndReordered();
     const double polling = Benchmark(false), notification = Benchmark(true);

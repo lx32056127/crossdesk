@@ -36,6 +36,7 @@ uint16_t SequenceNumberAt(uint16_t start_sequence_number, uint32_t offset) {
 }
 
 constexpr int64_t kMaxFrameAssemblyMs = 1500;
+constexpr int64_t kMaxPendingDeltaAgeMs = 200;
 
 bool IsH264KeyFrame(const uint8_t* data, size_t size) {
   if (!data) {
@@ -1229,46 +1230,61 @@ bool RtpVideoReceiver::Process() {
               : (!it->second.is_complete
                      ? now_ms - it->second.last_progress_time
                      : frame_age_ms);
-      const bool is_older_than_decoded_frame =
-          last_complete_frame_ts_.has_value() &&
-          !webrtc::AheadOf(it->first, *last_complete_frame_ts_);
-      bool newer_complete_keyframe_available = false;
-      if ((awaiting_keyframe_ || it->second.recovery_escalated) &&
-          !(it->second.is_complete && it->second.is_keyframe)) {
-        for (auto keyframe_it = std::next(it);
-             keyframe_it != pending_frames_.end(); ++keyframe_it) {
-          if (keyframe_it->second.is_complete &&
-              keyframe_it->second.is_keyframe) {
-            newer_complete_keyframe_available = true;
-            break;
-          }
-        }
-      }
+      const bool is_obsolete_frame =
+          (last_complete_frame_ts_ &&
+           !webrtc::AheadOf(it->first, *last_complete_frame_ts_)) ||
+          (last_discarded_frame_ts_ &&
+           !webrtc::AheadOf(it->first, *last_discarded_frame_ts_));
+      const bool needs_keyframe = awaiting_keyframe_ || !last_complete_frame_ts_;
+      const bool complete_keyframe =
+          it->second.is_complete && it->second.is_keyframe;
+      const auto newer_frames = std::next(it);
+      // A repaired delta can be valid for decoding while still being too old
+      // to replay. Only apply the playback limit when newer video is queued.
+      const bool stale_delta =
+          it->second.is_complete && !it->second.is_keyframe &&
+          newer_frames != pending_frames_.end() && frame_age_ms >= kMaxPendingDeltaAgeMs;
+      const bool blocked = !complete_keyframe &&
+          (needs_keyframe || !it->second.is_complete || has_blocking_nacks ||
+           stale_delta);
+      const bool newer_complete_keyframe_available = blocked &&
+          std::any_of(newer_frames, pending_frames_.end(), [](const auto& entry) {
+            return entry.second.is_complete && entry.second.is_keyframe;
+          });
 
-      if (is_older_than_decoded_frame) {
+      if (is_obsolete_frame) {
         dropped_timestamp = it->first;
         dropped_frame = true;
         pending_frames_.erase(it);
       } else if (newer_complete_keyframe_available) {
-        // A complete synchronization point is already available. Do not let
-        // an older incomplete delta frame hold it behind another timeout.
+        // The complete keyframe can start a new reference chain immediately.
+        // Retire older frames even when their repair deadline has not elapsed.
         awaiting_keyframe_ = true;
         dropped_timestamp = it->first;
         dropped_frame = true;
+        MarkFrameDiscardedLocked(dropped_timestamp);
         pending_frames_.erase(it);
-      } else if (it->second.is_complete && awaiting_keyframe_ &&
-                 !it->second.is_keyframe) {
+      } else if (it->second.is_complete && !it->second.is_keyframe &&
+                 (needs_keyframe || stale_delta)) {
         // An incomplete frame may still be missing its IDR header. Preserve
-        // that repair opportunity; only discard known complete deltas here.
+        // that repair opportunity. Once a delta is dropped, resume on a keyframe.
+        if (!awaiting_keyframe_) {
+          if (!needs_keyframe) {
+            LOG_DEBUG("Dropping stale video backlog: channel={} timestamp={} frame_age_ms={}",
+                      log_context_, it->first, frame_age_ms);
+          }
+          awaiting_keyframe_ = true;
+          RequestProcess();  // Send FIR even if no further packets arrive.
+        }
         dropped_timestamp = it->first;
         dropped_frame = true;
         if (nack_ && it->second.last_sequence_number)
           nack_->ClearUpTo(*it->second.last_sequence_number);
         MarkFrameDiscardedLocked(dropped_timestamp);
         pending_frames_.erase(it);
-      } else if (it->second.is_complete &&
-                 (!has_blocking_nacks || (awaiting_keyframe_ && it->second.is_keyframe)) &&
-                 (it->second.is_keyframe || frame_age_ms <= kMaxFrameAssemblyMs)) {
+      } else if (complete_keyframe ||
+                 (it->second.is_complete && !has_blocking_nacks &&
+                  frame_age_ms <= kMaxFrameAssemblyMs)) {
         // Arm before checking capacity, so an output arriving during the
         // admission callback cannot lose its wakeup behind the retry timer.
         decoder_blocked_.store(bool(frame_admission_));
@@ -1277,7 +1293,7 @@ bool RtpVideoReceiver::Process() {
           // Normal decode completion wakes us immediately. Keep a fallback
           // for another stream filling the shared queue or a missing output.
           RequestProcess(std::chrono::milliseconds(5));
-          if (!it->second.is_keyframe) break;
+          if (!complete_keyframe) break;
           // A complete IDR can recover a stalled decoder when its output
           // timeout expires. Start its wait at the first admission refusal.
           auto& since = it->second.admission_blocked_since_ms;
@@ -1286,7 +1302,9 @@ bool RtpVideoReceiver::Process() {
           recovery_timed_out = true;
         } else {
           decoder_blocked_.store(false);
-          if (awaiting_keyframe_ && nack_ && it->second.last_sequence_number) {
+          if (complete_keyframe && nack_ && it->second.last_sequence_number) {
+            // Assembly verified all the keyframe packets. Any older NACKs
+            // are for video which the new reference chain no longer needs.
             nack_->ClearUpTo(*it->second.last_sequence_number);
           }
           awaiting_keyframe_ = false;
