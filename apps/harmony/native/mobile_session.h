@@ -7,14 +7,18 @@
 #ifndef _MOBILE_SESSION_H_
 #define _MOBILE_SESSION_H_
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace crossdesk::harmony {
 // Commands execute on one worker. MiniRTC callbacks copy their borrowed data
-// before queuing it. Poll is the only bridge to the ArkTS thread.
+// before queuing it. Poll delivers metadata, with cursor pixels read by ID.
 // Mobile uses an identity-only signaling peer and can never accept a guest.
 __attribute__((visibility("default"))) void MobileCommand(const std::string& json);
 __attribute__((visibility("default"))) std::string MobilePoll();
+__attribute__((visibility("default"))) std::vector<uint8_t> MobileCursorRgba(
+    uint64_t session, uint64_t connection, uint32_t bitmap_id);
 __attribute__((visibility("default"))) std::string MobileGameLayout(const std::string& request);
 __attribute__((visibility("default"))) std::string MobileDirectEndpoint(
     const std::string& input, bool domain_only = false);

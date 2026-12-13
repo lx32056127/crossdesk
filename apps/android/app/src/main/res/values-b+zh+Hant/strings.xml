@@ -210,6 +210,13 @@
     <string name="text_a560058e4729153f" formatted="false">"兩種模式都可以用雙指拖動畫面。"</string>
     <string name="text_66062971234f422d" formatted="false">"相對位置"</string>
     <string name="text_c421dc051bea3f11" formatted="false">"相對滑鼠"</string>
+    <string name="text_3eaf0a92d52c64b9" formatted="false">"滑鼠模式"</string>
+    <string name="text_a541a8d749803a7b" formatted="false">"主控滑鼠"</string>
+    <string name="text_94d5b2a844138de8" formatted="false">"被控滑鼠"</string>
+    <string name="text_7d8a21ce843f35c3" formatted="false">"智慧滑鼠"</string>
+    <string name="text_c3bb8d28a71fac26" formatted="false">"遊戲滑鼠"</string>
+    <string name="text_10a07873e14ba522" formatted="false">"解鎖滑鼠"</string>
+    <string name="text_7e5578679f2c819c" formatted="false">"已切換至主控滑鼠"</string>
     <string name="text_de32e20193ad1042" formatted="false">"知道了"</string>
     <string name="text_fac2a67ad87807c4" formatted="false">"確定"</string>
     <string name="text_36f33adaf0942634" formatted="false">"確認"</string>
@@ -306,6 +313,7 @@
     <string name="text_e464b41fd5c45ba5" formatted="false">"隱私政策"</string>
     <string name="text_554e957e8e3c00af" formatted="false">"隱私政策暫時無法讀取，請拒絕聯網並重新安裝應用。"</string>
     <string name="text_7db2e189ecb01065" formatted="false">"靜音"</string>
+    <string name="text_8bf8b9780d342816" formatted="false">"音量"</string>
     <string name="text_296c632ec857a0ba" formatted="false">"音訊"</string>
     <string name="text_0cadb49096a382e0" formatted="false">"專案主頁"</string>
     <string name="text_3beca60bd0c654f7" formatted="false">"預覽可能包含遠端電腦上的個人或工作資訊。開啟後，每次連線會自動將一張畫面儲存在本機並顯示在最近連線中。你可以隨時關閉並清除。"</string>

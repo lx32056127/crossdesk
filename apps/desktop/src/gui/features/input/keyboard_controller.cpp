@@ -103,22 +103,25 @@ KeyboardController::KeyboardController(GuiRuntime& owner) : owner_(owner) {}
 void KeyboardController::TrackPressedKey(int key_code, bool is_down,
                                          uint32_t scan_code, bool extended) {
   std::lock_guard<std::mutex> lock(pressed_keys_mutex_);
+  const int slot = KeyboardKeySlot(key_code, scan_code, extended);
   if (is_down) {
-    pressed_keys_[key_code] = KeyboardKey{key_code, scan_code, extended};
+    pressed_keys_[slot] = KeyboardKey{key_code, scan_code, extended};
   } else {
-    pressed_keys_.erase(key_code);
+    pressed_keys_.erase(slot);
   }
 }
 
 void KeyboardController::ForceReleasePressedKeys() {
   window_shift_ = {};  // The inferred key, if any, is in pressed_keys_ too.
+  // Unlocking releases held game keys, but F8 still belongs to us until key-up.
+  if (!mouse_locked_) unlock_key_down_ = false;
   PressedKeys pressed_keys;
   {
     std::lock_guard<std::mutex> lock(pressed_keys_mutex_);
     pressed_keys.swap(pressed_keys_);
   }
 
-  for (const auto& [_, key] : pressed_keys) {
+  for (const auto& key : ReconcileKeyboardState(pressed_keys, {})) {
     SendKeyCommand(key.key_code, false, key.scan_code, key.extended);
   }
   SendHeartbeat(true);
@@ -174,7 +177,45 @@ WindowShiftState::Held KeyboardController::HeldShift() {
           pressed_keys_.count(WindowShiftState::kRight) != 0};
 }
 
+#ifdef _WIN32
+PressedKeys KeyboardController::WindowKeysForCapture() {
+  std::lock_guard lock(pressed_keys_mutex_);
+  PressedKeys keys = pressed_keys_;
+  // A locally consumed F8 still needs its release after a hook handoff.
+  if (unlock_key_down_) keys[VK_F8] = {VK_F8, 0x42, false};
+  return keys;
+}
+
+void KeyboardController::CheckWindowKeyReleases() {
+  // Only the window fallback sees local Windows state. Never use async
+  // state to expire a key swallowed by the low-level hook.
+  const auto now = SDL_GetTicks();
+  if (now - last_window_key_tick_ < 150) return;
+  last_window_key_tick_ = now;
+  PressedKeys held;
+  {
+    std::lock_guard lock(pressed_keys_mutex_);
+    held = pressed_keys_;
+  }
+  const auto original_count = held.size();
+  for (auto it = held.begin(); it != held.end();) {
+    if (GetAsyncKeyState(it->second.key_code) & 0x8000)
+      ++it;
+    else
+      it = held.erase(it);
+  }
+  if (unlock_key_down_ && !(GetAsyncKeyState(VK_F8) & 0x8000)) unlock_key_down_ = false;
+  if (held.size() != original_count) {
+    if (!held.count(WindowShiftState::kLeft)) window_shift_ = {};
+    RecoverCapturedState(held);
+  }
+}
+#endif
+
 void KeyboardController::SendWindowKey(int key_code, bool is_down, bool shift) {
+#ifdef _WIN32
+  last_window_key_tick_ = SDL_GetTicks();
+#endif
   window_shift_.Forward(key_code, is_down, shift, HeldShift(),
                         [this](int key, bool down) { SendKeyCommand(key, down); });
 }
@@ -185,12 +226,23 @@ void KeyboardController::SyncPointerShift(bool shift) {
 }
 
 void KeyboardController::ReleaseInferredWindowShift() {
+#ifdef _WIN32
+  // The hook has already adopted or queued a release for this Shift.
+  window_shift_ = {};
+#else
   window_shift_.ReleaseInferred(
       [this](int key, bool down) { SendKeyCommand(key, down); });
+#endif
 }
 
 int KeyboardController::SendKeyCommand(int key_code, bool is_down,
                                        uint32_t scan_code, bool extended) {
+  // Consume F8 locally through key-up, including repeats after unlocking.
+  if (key_code == 0x77 && (unlock_key_down_ || (is_down && mouse_locked_))) {
+    if (is_down) mouse_unlock_requested_ = true;
+    unlock_key_down_ = is_down;
+    return 0;
+  }
   if (scan_code == 0) {
     PopulateWindowsKeyMetadataFromVk(key_code, &scan_code, &extended);
   }
@@ -211,15 +263,16 @@ int KeyboardController::SendKeyCommand(int key_code, bool is_down,
   return 0;
 }
 
-bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
-                                         uint32_t scan_code, bool extended) {
+KeyInjection KeyboardController::InjectRemoteKey(int key_code, bool is_down,
+                                                  uint32_t scan_code, bool extended) {
 #if _WIN32
   if (owner_.privacy_.Engaged() && !IsWindowsPrivacyDesktopAvailable()) {
     owner_.privacy_.SuspendForDesktop();
   }
   if (owner_.is_server_mode_ || !owner_.WindowsInputStage().empty()) {
     static const bool process_elevated = IsAdministratorProcess();
-    return DispatchDesktopInput(
+    bool uncertain = false;
+    const bool delivered = DispatchDesktopInput(
         [&] {
           return PreferUserDesktopInput(IsCurrentSessionUserDesktopActive(),
                                         owner_.windows_consent_ui_.load(),
@@ -256,6 +309,8 @@ bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
               return {false, false};
             }
 
+            uncertain = !json.is_object() || error.empty() ||
+                        error == "pipe_read_failed" || error == "pipe_write_failed";
             LogSecureDesktopInputBlocked(
                 &owner_.last_local_secure_input_block_log_tick_,
                 owner_.WindowsInputStage().c_str());
@@ -268,30 +323,49 @@ bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
           }
           return {true, false};
         });
+    if (delivered) return KeyInjection::applied;
+    return uncertain ? KeyInjection::uncertain : KeyInjection::rejected;
   }
 #endif
-  return owner_.devices_.SendKeyboardCommand(key_code, is_down, scan_code,
-                                             extended);
+  return owner_.devices_.SendKeyboardCommand(key_code, is_down, scan_code, extended)
+             ? KeyInjection::applied : KeyInjection::rejected;
+}
+
+bool KeyboardController::HeldByOtherController(const std::string& remote_id, int slot) const {
+  for (const auto& [id, other] : remote_states_)
+    if (id != remote_id && other.pressed_keys.count(slot)) return true;
+  return false;
+}
+
+InputOutcome KeyboardController::ApplyKeyLocked(const std::string& remote_id,
+                                                RemoteState& state,
+                                                KeyboardInput input) {
+  const int slot = KeyboardKeySlot(input.key_code, input.scan_code, input.extended);
+  if (!input.is_down) {
+    const auto held = state.pressed_keys.find(slot);
+    if (held == state.pressed_keys.end()) return InputOutcome::ignored;
+    // Every real press is delivered. Only the last owner releases a shared key.
+    if (HeldByOtherController(remote_id, slot)) {
+      state.pressed_keys.erase(held);
+      return InputOutcome::applied;
+    }
+    input.scan_code = held->second.scan_code;
+    input.extended = held->second.extended;
+  }
+  const auto result = InjectRemoteKey(input.key_code, input.is_down,
+                                      input.scan_code, input.extended);
+  pending_key_releases_.Record(remote_id, state.pressed_keys, input, result);
+  return result == KeyInjection::applied ? InputOutcome::applied : InputOutcome::failed;
 }
 
 InputOutcome KeyboardController::ApplyRemoteEvent(const std::string& remote_id,
-                                          const RemoteAction& action) {
+                                                 const RemoteAction& action) {
   std::lock_guard input_lock(remote_input_mutex_);
-  const int key_code = static_cast<int>(action.k.key_value);
-  const bool is_down = action.k.flag == KeyFlag::key_down;
-  const bool injected =
-      InjectRemoteKey(key_code, is_down, action.k.scan_code, action.k.extended);
-  if (injected) pending_key_releases_.Supersede(key_code);
-
   auto& state = remote_states_[remote_id];
   state.last_seen_tick = static_cast<uint32_t>(SDL_GetTicks());
-  if (is_down && injected) {
-    state.pressed_keys[key_code] =
-        KeyboardKey{key_code, action.k.scan_code, action.k.extended};
-  } else if (!is_down && injected) {
-    state.pressed_keys.erase(key_code);
-  }
-  return injected ? InputOutcome::applied : InputOutcome::failed;
+  return ApplyKeyLocked(remote_id, state,
+                        {static_cast<int>(action.k.key_value), action.k.flag == KeyFlag::key_down,
+                         action.k.scan_code, action.k.extended});
 }
 
 InputOutcome KeyboardController::ApplyRemoteText(const std::string& remote_id,
@@ -365,26 +439,20 @@ InputOutcome KeyboardController::ApplyRemoteState(const std::string& remote_id,
   for (size_t index = 0; index < count; ++index) {
     const auto& key = action.ks.pressed_keys[index];
     const int key_code = static_cast<int>(key.key_value);
-    desired_keys[key_code] = {key_code, key.scan_code, key.extended};
+    desired_keys[KeyboardKeySlot(key_code, key.scan_code, key.extended)] =
+        {key_code, key.scan_code, key.extended};
   }
   const auto changes = ReconcileKeyboardState(state.pressed_keys, desired_keys);
   bool can_press = true;
   bool applied = true;
   for (const auto& key : changes) {
     if (key.is_down && !can_press) continue;
-    if (!InjectRemoteKey(key.key_code, key.is_down, key.scan_code, key.extended)) {
-      // Do not replay a shortcut with a stale/missing modifier. The next
-      // heartbeat will retry from the state that was actually injected.
+    const auto outcome = ApplyKeyLocked(remote_id, state, key);
+    if (outcome != InputOutcome::applied) {
+      // Do not replay a shortcut with a stale/missing modifier.
       can_press = false;
-      applied = false;
-      continue;
+      if (outcome == InputOutcome::failed) applied = false;
     }
-    pending_key_releases_.Supersede(key.key_code);
-    if (key.is_down)
-      state.pressed_keys[key.key_code] =
-          {key.key_code, key.scan_code, key.extended};
-    else
-      state.pressed_keys.erase(key.key_code);
   }
   return applied ? InputOutcome::applied : InputOutcome::failed;
 }
@@ -399,7 +467,13 @@ bool KeyboardController::ReleaseRemotePressedKeysLocked(
     std::string remote_id, const char* reason) {
   const auto state_it = remote_states_.find(remote_id);
   if (state_it != remote_states_.end()) {
-    const auto& keys = state_it->second.pressed_keys;
+    auto& keys = state_it->second.pressed_keys;
+    for (auto it = keys.begin(); it != keys.end();) {
+      if (HeldByOtherController(remote_id, it->first))
+        it = keys.erase(it);
+      else
+        ++it;
+    }
     if (!keys.empty()) {
       LOG_WARN("Releasing {} remote keyboard keys, reason={}", keys.size(),
                reason ? reason : "unknown");
@@ -409,9 +483,19 @@ bool KeyboardController::ReleaseRemotePressedKeysLocked(
     pending_key_releases_.Queue(remote_id, keys);
     remote_states_.erase(state_it);
   }
+  return RetryRemoteKeyReleasesLocked(remote_id);
+}
+
+bool KeyboardController::RetryRemoteKeyReleases(const std::string& remote_id) {
+  std::lock_guard input_lock(remote_input_mutex_);
+  return RetryRemoteKeyReleasesLocked(remote_id);
+}
+
+bool KeyboardController::RetryRemoteKeyReleasesLocked(const std::string& remote_id) {
   return pending_key_releases_.ReleaseController(
       remote_id, [this](const KeyboardKey& key) {
-        return InjectRemoteKey(key.key_code, false, key.scan_code, key.extended);
+        return InjectRemoteKey(key.key_code, false, key.scan_code, key.extended) ==
+               KeyInjection::applied;
       });
 }
 
@@ -451,8 +535,9 @@ void KeyboardController::CheckRemoteTimeouts() {
   for (auto it = remote_states_.begin(); it != remote_states_.end();) {
     const auto& state = it->second;
     if (state.keyboard_state_seen && !state.pressed_keys.empty() &&
-        state.last_seen_tick != 0 &&
-        now - state.last_seen_tick > kRemoteReleaseTimeoutMs) {
+        now - state.last_seen_tick > kRemoteReleaseTimeoutMs &&
+        !owner_.remote_input_.HasRecentKeyboardState(
+            it->first, state.last_seq, std::chrono::milliseconds(kRemoteReleaseTimeoutMs))) {
       const auto expired = it++;
       ReleaseRemotePressedKeysLocked(expired->first, "keyboard_heartbeat_timeout");
     } else {

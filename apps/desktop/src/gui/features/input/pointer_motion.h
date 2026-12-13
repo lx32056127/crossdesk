@@ -30,7 +30,25 @@ class PointerMotion {
     return {static_cast<float>(x_), static_cast<float>(y_)};
   }
 
+  // Slint can replay a hover after a button grab or wheel event. Compare
+  // video-mapped local coordinates, not the corrected host hotspot we sent.
+  std::optional<VideoPoint> Target(VideoPoint mapped, bool motion,
+                                   std::optional<VideoPoint> held,
+                                   std::optional<VideoPoint> host) {
+    const bool stationary = last_mapped_ && last_mapped_->x == mapped.x &&
+                            last_mapped_->y == mapped.y;
+    last_mapped_ = mapped;
+    if (motion) {
+      if (stationary) return std::nullopt;
+      return mapped;
+    }
+    // A newer host sample cannot change the endpoint of a drag or chord.
+    if (held) return held;
+    return host.value_or(mapped);
+  }
+
  private:
+  std::optional<VideoPoint> last_mapped_;
   std::optional<VideoPoint> previous_;
   VideoPoint size_{};
   double x_ = 0, y_ = 0;

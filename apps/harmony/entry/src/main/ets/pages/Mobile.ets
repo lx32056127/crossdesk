@@ -3,7 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { MobileController, MobileState, RemoteDisplay } from '../mobile/MobileController';
 import { MobileRemoteView } from '../mobile/MobileRemoteView';
 import { MobileTheme, MobileSegment, MobileIcon, MobileIconButton, MobilePrimaryButton } from '../mobile/MobileWidgets';
-import { videoFrameRates } from '../mobile/ControllerModels';
+import { MouseMode, mouseModeLabels, videoFrameRates } from '../mobile/ControllerModels';
 import { RecentDevice } from '../mobile/MobileStore';
 import { AnnouncementItem } from '../mobile/AnnouncementInbox';
 import { AnnouncementSpan, announcementSpans } from '../mobile/AnnouncementText';
@@ -54,7 +54,8 @@ struct Mobile {
   onBackPress(): boolean {
     if (this.state.modal === 'connecting') { this.controller?.end(''); return true; }
     if (this.state.modal) { if (this.state.modal !== 'consent') this.dismissModal(); return true; }
-    if (this.state.ready) { this.state.modal = 'disconnect'; return true; }
+    if (this.state.ready && this.state.activeMouseMode === MouseMode.Game) { this.controller?.unlockMouse(); return true; }
+    if (this.state.ready) { this.controller?.release(); this.state.modal = 'disconnect'; return true; }
     if (this.state.page === 'home') return false;
     this.back(); return true;
   }
@@ -400,13 +401,15 @@ struct Mobile {
     Column() {
       this.SectionTitle(tr("鼠标控制"))
       Column() {
-        Text(tr("控制模式")).fontSize(14).fontColor(MobileTheme.ink).width('100%').margin({ bottom: 4 })
+        Text(tr("鼠标模式")).fontSize(14).fontColor(MobileTheme.ink).width('100%').margin({ bottom: 4 })
+        MobileSegment({ labels: mouseModeLabels(), selection: this.state.mouseMode,
+          changed: (i: number) => this.controller?.setMouseMode(i) })
+        Text(tr("控制模式")).fontSize(14).fontColor(MobileTheme.ink).width('100%').margin({ top: 12, bottom: 4 })
         MobileSegment({ labels: [tr("相对位置"), tr("绝对位置")], selection: this.state.relative ? 0 : 1,
           changed: (i: number) => this.controller?.setRelative(i === 0) })
         Text(tr("虚拟鼠标")).fontSize(14).fontColor(MobileTheme.ink).width('100%').margin({ top: 12, bottom: 4 })
         MobileSegment({ labels: [tr("显示"), tr("隐藏")], selection: this.state.virtualMouseVisible ? 0 : 1,
           changed: (i: number) => this.controller?.setVirtualMouseVisible(i === 0) })
-        this.SettingsToggle(tr("游戏模式"), this.state.gameMode, '', (value: boolean) => this.controller?.setGameMode(value))
         this.SettingsToggle(tr("原生触控"), this.state.nativeTouch, '', (value: boolean) => this.controller?.setNativeTouch(value))
       }.padding(12).width('100%').backgroundColor(Color.White).borderRadius(26).border({ width: 0.5, color: MobileTheme.line })
       Column() {

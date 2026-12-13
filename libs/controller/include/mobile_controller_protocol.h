@@ -11,10 +11,18 @@
 #include <nlohmann/json.hpp>
 #include <remote_action.h>
 #include <preview_subscription.h>
+#include <stream_names.h>
+#include <string_view>
 #include <cstring>
 #include <cmath>
 
 namespace crossdesk::mobile_controller {
+// MiniRTC reports the sender's stream name. Desktop hosts publish "audio".
+inline bool IsPlaybackStream(const char* name, size_t size) {
+  if (!name) return false;
+  const std::string_view stream(name, size);
+  return stream == kAudioStream || stream == "audio";
+}
 inline std::string PrivacyMessage(int flag, bool block_local_input) {
   if (flag < 0 || flag > 3) return {};
   RemoteAction action{};

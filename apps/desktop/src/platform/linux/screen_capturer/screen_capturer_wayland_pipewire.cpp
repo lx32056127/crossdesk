@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <mutex>
 #include <thread>
@@ -220,14 +221,16 @@ CursorBitmapResult ReadCursorBitmap(const spa_meta& metadata,
   }
 
   const size_t bitmap_offset = cursor.bitmap_offset;
-  if (bitmap_offset > metadata.size ||
+  if (bitmap_offset < sizeof(spa_meta_cursor) || bitmap_offset > metadata.size ||
       metadata.size - bitmap_offset < sizeof(spa_meta_bitmap)) {
     return CursorBitmapResult::kInvalid;
   }
 
   const auto* metadata_bytes = static_cast<const uint8_t*>(metadata.data);
-  const auto* bitmap = reinterpret_cast<const spa_meta_bitmap*>(
-      metadata_bytes + bitmap_offset);
+  // Offsets in received metadata need not be naturally aligned.
+  spa_meta_bitmap header{};
+  std::memcpy(&header, metadata_bytes + bitmap_offset, sizeof(header));
+  const auto* bitmap = &header;
   if (bitmap->format == 0) {
     return CursorBitmapResult::kNoUpdate;
   }
@@ -243,11 +246,12 @@ CursorBitmapResult ReadCursorBitmap(const spa_meta& metadata,
     return CursorBitmapResult::kInvalid;
   }
 
+  if (bitmap->offset < sizeof(spa_meta_bitmap) || bitmap->offset > metadata.size - bitmap_offset)
+    return CursorBitmapResult::kInvalid;
   const size_t pixel_offset = bitmap_offset + bitmap->offset;
-  const size_t required_size =
-      static_cast<size_t>(bitmap->stride) * (height - 1u) + width * 4u;
-  if (pixel_offset > metadata.size ||
-      required_size > metadata.size - pixel_offset) {
+  const uint64_t required_size =
+      static_cast<uint64_t>(bitmap->stride) * (height - 1u) + width * 4u;
+  if (required_size > metadata.size - pixel_offset) {
     return CursorBitmapResult::kInvalid;
   }
 
@@ -968,7 +972,7 @@ void ScreenCapturerWayland::HandlePipeWireBuffer() {
   }
 
   spa_buffer* spa_buffer = buffer->buffer;
-  if (!spa_buffer || spa_buffer->n_datas == 0 || !spa_buffer->datas[0].data) {
+  if (!spa_buffer) {
     requeue();
     return;
   }
@@ -996,20 +1000,24 @@ void ScreenCapturerWayland::HandlePipeWireBuffer() {
       const auto* cursor =
           static_cast<const spa_meta_cursor*>(cursor_metadata->data);
       if (spa_meta_cursor_is_valid(cursor)) {
+        const SharedCursorPosition position{cursor->position.x, cursor->position.y,
+                                            frame_width_, frame_height_};
         std::vector<uint32_t> cursor_argb;
         LinuxCursorImageView cursor_view;
         const CursorBitmapResult cursor_result = ReadCursorBitmap(
             *cursor_metadata, *cursor, &cursor_argb, &cursor_view);
         if (cursor_result == CursorBitmapResult::kInvisible) {
           PublishSharedCursorState(CursorRenderMode::hidden,
-                                   RemoteCursorShape::none);
+                                   RemoteCursorShape::none, position);
           LOG_INFO("PipeWire cursor became invisible, id={}", cursor->id);
         } else if (cursor_result == CursorBitmapResult::kImage) {
           const RemoteCursorShape shape =
               cursor_theme_matcher_
                   ? cursor_theme_matcher_->Match(cursor_view)
                   : RemoteCursorShape::default_cursor;
-          PublishSharedCursorState(CursorRenderMode::separate, shape);
+          PublishSharedCursorState(CursorRenderMode::separate, shape, position,
+              CursorBitmap::Encode(cursor_view.width, cursor_view.height,
+                                   cursor->hotspot.x, cursor->hotspot.y, cursor_argb));
           LOG_INFO(
               "PipeWire cursor shape update: id={}, size={}x{}, "
               "hotspot=({},{}), shape={}",
@@ -1017,16 +1025,20 @@ void ScreenCapturerWayland::HandlePipeWireBuffer() {
               cursor_view.xhot, cursor_view.yhot, static_cast<int>(shape));
         } else if (cursor_result == CursorBitmapResult::kInvalid) {
           PublishSharedCursorState(CursorRenderMode::separate,
-                                   RemoteCursorShape::default_cursor);
+                                   RemoteCursorShape::default_cursor, position);
           LOG_WARN("Using default shape for malformed PipeWire cursor "
                    "metadata, id={}",
                    cursor->id);
+        } else {
+          PublishSharedCursorPosition(position);
         }
       }
     }
   }
 
-  if (!spa_buffer->datas[0].chunk || !spa_buffer->datas[0].chunk->size) {
+  // Cursor-only buffers may have no video pixels.
+  if (!spa_buffer->n_datas || !spa_buffer->datas || !spa_buffer->datas[0].data ||
+      !spa_buffer->datas[0].chunk || !spa_buffer->datas[0].chunk->size) {
     requeue();
     return;
   }

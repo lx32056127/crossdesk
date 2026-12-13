@@ -325,6 +325,13 @@ inline int ApplyStreamWindowStrings(
   strings.set_privacy_unlock_lock(Text(localization::privacy_unlock_lock[language]));
   strings.set_privacy_enable(Text(localization::privacy_enable[language]));
   strings.set_privacy_disable(Text(localization::privacy_disable[language]));
+  strings.set_cursor_mode(Text(localization::cursor_mode[language]));
+  strings.set_cursor_local(Text(localization::cursor_local[language]));
+  strings.set_cursor_remote(Text(localization::cursor_remote[language]));
+  strings.set_cursor_smart(Text(localization::cursor_smart[language]));
+  strings.set_cursor_game(Text(localization::cursor_game[language]));
+  strings.set_cursor_unlock(Text(localization::cursor_unlock[language]));
+  strings.set_cursor_fallback(Text(localization::cursor_fallback[language]));
   strings.set_control_mouse(Text(localization::control_mouse[language]));
   strings.set_release_mouse(Text(localization::release_mouse[language]));
   strings.set_settings(Text(localization::settings[language]));
@@ -351,6 +358,7 @@ inline int ApplyStreamWindowStrings(
   strings.set_priority_balanced(
       Text(localization::video_priority_balanced[language]));
   strings.set_audio(Text(localization::audio_capture[language]));
+  strings.set_volume(Text(localization::Literal("音量", language)));
   strings.set_mute(Text(localization::mute[language]));
   strings.set_select_file(Text(localization::select_file[language]));
   strings.set_show_stats(

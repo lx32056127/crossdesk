@@ -27,7 +27,13 @@ public:
                      bool extended = false);
   void SendWindowKey(int key_code, bool is_down, bool shift);
   void SyncPointerShift(bool shift);
+  void SetMouseLocked(bool locked) { mouse_locked_ = locked; mouse_unlock_requested_ = false; }
+  bool MouseUnlockRequested() const { return mouse_unlock_requested_; }
   void ReleaseInferredWindowShift();
+#ifdef _WIN32
+  PressedKeys WindowKeysForCapture();
+  void CheckWindowKeyReleases();
+#endif
   void ForceReleasePressedKeys();
   void RecoverCapturedState(const PressedKeys& pressed);
   void SendHeartbeat(bool force);
@@ -38,6 +44,7 @@ public:
                         const RemoteAction &remote_action);
   bool ReleaseRemotePressedKeys(const std::string &remote_id,
                                 const char *reason);
+  bool RetryRemoteKeyReleases(const std::string& remote_id);
   void ReleaseAllRemotePressedKeys(const char* reason);
   void CheckRemoteTimeouts();
 
@@ -52,15 +59,24 @@ private:
   WindowShiftState::Held HeldShift();
   void TrackPressedKey(int key_code, bool is_down, uint32_t scan_code,
                        bool extended);
-  bool InjectRemoteKey(int key_code, bool is_down, uint32_t scan_code,
-                       bool extended);
+  KeyInjection InjectRemoteKey(int key_code, bool is_down, uint32_t scan_code,
+                               bool extended);
+  InputOutcome ApplyKeyLocked(const std::string& remote_id, RemoteState& state,
+                              KeyboardInput input);
+  bool HeldByOtherController(const std::string& remote_id, int slot) const;
+  bool RetryRemoteKeyReleasesLocked(const std::string& remote_id);
   // Caller holds remote_input_mutex_. Copy the id because this erases state.
   bool ReleaseRemotePressedKeysLocked(std::string remote_id, const char* reason);
 
   GuiRuntime &owner_;
   PressedKeys pressed_keys_;
   WindowShiftState window_shift_;
+  // Both native and window key events are drained on the GUI thread.
+  bool mouse_locked_ = false, mouse_unlock_requested_ = false, unlock_key_down_ = false;
   std::mutex pressed_keys_mutex_;
+#ifdef _WIN32
+  uint64_t last_window_key_tick_ = 0;
+#endif
   uint32_t state_sequence_ = 0;
   uint32_t last_heartbeat_tick_ = 0;
   std::unordered_map<std::string, RemoteState> remote_states_;

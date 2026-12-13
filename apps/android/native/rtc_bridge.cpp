@@ -307,16 +307,43 @@ struct Session {
   mobile_controller::GameInput game;
   void GameEvent(int control, float x, float y, int binding) {
     game.Update(static_cast<mobile_controller::GameControl>(control), x, y, binding, game_pointer,
-                [this](const RemoteAction& action) {
+                [this](RemoteAction& action) {
+      if (action.type == mouse) {
+        const int flag = action.m.flag;
+        if (flag >= MouseFlag::left_down && flag <= MouseFlag::middle_up &&
+            buttons[(flag - 1) / 2] != ButtonState::up) return;
+        if (!action.m.relative) action.cursor_feedback = true;
+      }
       Send(action.type == mouse ? kMouseStream : kKeyboardStream, action.to_json());
     });
   }
   std::set<int> pressed_keys;
   enum class ButtonState { up, absolute_down, relative_down };
   std::array<ButtonState, 3> buttons{};
-  void TrackMouseButton(int flag, ButtonState down_state) {
-    if (flag >= MouseFlag::left_down && flag <= MouseFlag::middle_up)
-      buttons[(flag - 1) / 2] = (flag & 1) ? down_state : ButtonState::up;
+  bool TrackMouseButton(int flag, ButtonState down_state) {
+    if (flag < MouseFlag::left_down || flag > MouseFlag::middle_up) return true;
+    const int index = (flag - 1) / 2;
+    buttons[index] = (flag & 1) ? down_state : ButtonState::up;
+    // A mapped touch key and a captured physical button may own the same hold.
+    const auto& bindings = game.HeldBindings();
+    return std::find(bindings.begin(), bindings.end(), -1 - index) == bindings.end();
+  }
+  void ReleaseMouseButtons(bool relative_only) {
+    for (size_t button = 0; button < buttons.size(); ++button) {
+      if (buttons[button] == ButtonState::up) continue;
+      const auto flag = static_cast<MouseFlag>(MouseFlag::left_up + button * 2);
+      if (buttons[button] == ButtonState::relative_down) {
+        Send(kMouseStream, android_controller::RelativeMouseMessage(flag, 0, 0, 0));
+      } else {
+        if (relative_only) continue;
+        RemoteAction action{};
+        action.type = mouse;
+        action.m = {game_pointer.x, game_pointer.y, 0, flag};
+        action.cursor_feedback = true;
+        Send(kMouseStream, action.to_json());
+      }
+      buttons[button] = ButtonState::up;
+    }
   }
   mobile_controller::GamePointer game_pointer;
   android_controller::LatestFrameWorker<VideoPicture> renderer{
@@ -442,18 +469,7 @@ struct Session {
         action.k = {static_cast<size_t>(key), 0, false, key_up};
         Send(kKeyboardStream, action.to_json());
       }
-      for (size_t button = 0; button < buttons.size(); ++button) {
-        if (buttons[button] == ButtonState::up) continue;
-        const auto flag = static_cast<MouseFlag>(MouseFlag::left_up + button * 2);
-        if (buttons[button] == ButtonState::relative_down) {
-          Send(kMouseStream, android_controller::RelativeMouseMessage(flag, 0, 0, 0));
-        } else {
-          RemoteAction action{};
-          action.type = mouse;
-          action.m = {game_pointer.x, game_pointer.y, 0, flag};
-          Send(kMouseStream, action.to_json());
-        }
-      }
+      ReleaseMouseButtons(false);
     }
     stopping = true;
     renderer.Stop();
@@ -658,7 +674,7 @@ void Audio(const char* data, size_t size, const char*, size_t,
   auto* ctx = static_cast<CallbackContext*>(user);
   auto* s = ctx->owner;
   if (!ctx->controller || s->stopping || !data || !size || size > 23040 ||
-      !stream || std::string_view(stream, stream_size) != kAudioStream) return;
+      !mobile_controller::IsPlaybackStream(stream, stream_size)) return;
   Environment scope;
   if (!scope.env) return;
   auto bytes = scope.env->NewByteArray(size);
@@ -1052,12 +1068,12 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nTouch)(
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointer)(
     JNIEnv*, jclass, jlong handle, jfloat x, jfloat y, jint flag, jint wheel) {
-  auto* s = From(handle); if (!s || flag < 0 || flag > 8) return;
+  auto* s = From(handle); if (!s || flag < 0 || flag > 8 || !std::isfinite(x) || !std::isfinite(y)) return;
   RemoteAction action{}; action.type = mouse;
+  action.cursor_feedback = true;
   action.m = {std::clamp(x, 0.f, 1.f), std::clamp(y, 0.f, 1.f), wheel, static_cast<MouseFlag>(flag)};
   s->game_pointer.x = action.m.x; s->game_pointer.y = action.m.y;
-  s->TrackMouseButton(flag, Session::ButtonState::absolute_down);
-  s->Send(kMouseStream, action.to_json());
+  if (s->TrackMouseButton(flag, Session::ButtonState::absolute_down)) s->Send(kMouseStream, action.to_json());
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(gameLayout)(JNIEnv* env, jclass, jbyteArray request) {
   if (!request || env->GetArrayLength(request) > 1024 * 1024) return nullptr;
@@ -1066,19 +1082,34 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(gameLayout)(JNIEnv* env, jclass,
   return env->NewStringUTF(mobile_controller::UpdateGameLayout(bytes).c_str());
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nGameInput)(
-    JNIEnv*, jclass, jlong handle, jint control, jfloat x, jfloat y, jint binding, jboolean relative) {
+    JNIEnv*, jclass, jlong handle, jint control, jfloat x, jfloat y, jint binding,
+    jboolean relative, jfloat pointer_x, jfloat pointer_y) {
   if (auto* s = From(handle)) {
+    const auto& held = s->game.HeldBindings();
+    // Only the first positioned button may rebase a gesture. Later button
+    // edges, including reset, must use its last actual input position.
+    if (!relative && pointer_x >= 0 && pointer_x <= 1 && pointer_y >= 0 && pointer_y <= 1 &&
+        std::none_of(held.begin(), held.end(), [](int key) { return key < 0; }) &&
+        std::all_of(s->buttons.begin(), s->buttons.end(), [](auto b) { return b == Session::ButtonState::up; })) {
+      s->game_pointer.x = pointer_x;
+      s->game_pointer.y = pointer_y;
+    }
     s->game_pointer.relative = relative;
     s->GameEvent(control, x, y, binding);
   }
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointerRelative)(
     JNIEnv*, jclass, jlong handle, jint flag, jfloat dx, jfloat dy, jint wheel) {
-  auto* s = From(handle); if (!s) return;
+  auto* s = From(handle); if (!s || std::abs(dx) > kMaxRelativeMouseDelta || std::abs(dy) > kMaxRelativeMouseDelta) return;
   const std::string message = android_controller::RelativeMouseMessage(flag, dx, dy, wheel);
   if (message.empty()) return;
-  s->TrackMouseButton(flag, Session::ButtonState::relative_down);
-  s->Send(kMouseStream, message);
+  if (s->TrackMouseButton(flag, Session::ButtonState::relative_down)) s->Send(kMouseStream, message);
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReleaseRelativeMouse)(JNIEnv*, jclass, jlong handle) {
+  if (auto* s = From(handle)) {
+    if (s->game_pointer.relative) s->GameEvent(static_cast<int>(mobile_controller::GameControl::reset), 0, 0, 0);
+    s->ReleaseMouseButtons(true);
+  }
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nKey)(JNIEnv*, jclass, jlong handle, jint key, jboolean down) {
   auto* s = From(handle); if (!s) return;

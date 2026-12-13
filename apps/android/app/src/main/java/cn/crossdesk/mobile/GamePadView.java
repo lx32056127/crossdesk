@@ -28,6 +28,9 @@ import org.json.JSONObject;
 
 final class GamePadView extends FrameLayout {
     private static final int STICK = 1, LOOK = 2;
+    static void look(NativeSession session, float dx, float dy) {
+        session.gameInput(LOOK, 2 * dx, 2 * dy, 0);
+    }
     private static final String[] ARROWS = {"↑", "←", "↓", "→"};
     private final java.util.LinkedHashMap<Integer,String> keys = new java.util.LinkedHashMap<>();
     private final NativeSession session;
@@ -425,6 +428,8 @@ final class GamePadView extends FrameLayout {
         }
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            // A physical mouse locks to the video, not to a mapped touch control.
+            if (session.remoteCursor.mode == RemoteCursor.Mode.GAME && RemoteVideoView.isMouse(e)) return false;
             int a = e.getActionMasked(), idx = e.getActionIndex(), finger = e.getPointerId(idx);
             if (a == MotionEvent.ACTION_CANCEL) {
                 release();
@@ -456,7 +461,7 @@ final class GamePadView extends FrameLayout {
                     if (id == STICK)
                         stick(controls.get(0), x, y);
                     if (id == camera && (x != prev.x || y != prev.y))
-                        session.gameInput(LOOK, 2 * (x - prev.x), 2 * (y - prev.y), 0);
+                        look(session, x - prev.x, y - prev.y);
                     prev.set(x, y);
                 }
             } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_POINTER_UP) {

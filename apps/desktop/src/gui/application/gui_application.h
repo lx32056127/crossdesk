@@ -49,6 +49,8 @@ private:
     bool has_sent = false;
     bool feedback_pending = false;
     std::chrono::steady_clock::time_point last_sent_time{};
+    std::chrono::steady_clock::time_point last_heartbeat{};
+    std::chrono::steady_clock::time_point last_feedback_sample{};
   };
 
   void InitializeLogger();
@@ -169,8 +171,10 @@ private:
   void ConnectFromUi(const std::string &remote_id);
   void DisconnectSession(const std::string &remote_id);
   void CloseDisconnectedSessions();
+  bool PollLockedMouse(StreamView& view, bool starting);
+  void UnlockMouse();
   void ResetPointerMotion();
-  std::optional<VideoPoint> MapRemotePointer(RemoteSession& session, float x, float y);
+  std::optional<VideoPoint> MapRemotePointer(RemoteSession& session, float x, float y, bool motion);
   void SyncPointerShift(bool shift);
   void SendPointerInput(int button, int kind, float x, float y, bool shift);
   void SendScrollInput(float delta_x, float delta_y, float x, float y, bool shift);

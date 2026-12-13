@@ -2,12 +2,12 @@
 
 from pathlib import Path
 import subprocess
-import sys
+import shutil
 import tempfile
 import unittest
 
 
-@unittest.skipUnless(sys.platform == "darwin", "requires the Apple Swift runtime")
+@unittest.skipUnless(shutil.which("swiftc"), "requires Swift Foundation toolchain")
 class NetworkStatisticsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -55,6 +55,19 @@ enum NetworkStatisticsTests {
             state.receive(report, at: 11)
             expect(state.snapshot(at: 11).connectionMode == "P2P 直连", "Route updates")
             expect(state.snapshot(at: 11).report?.srtpActive == false, "Security is not inferred from connection")
+        } else if test == "endpoints" {
+            report.mode = .direct
+            report.localEndpoint = "192.0.2.21:49010"
+            state.receive(report, at: 1)
+            expect(state.snapshot(at: 1).localEndpoint == report.localEndpoint, "Local endpoint available independently")
+            expect(state.snapshot(at: 1).remoteEndpoint == "—", "Missing remote endpoint")
+            report.remoteEndpoint = "[fd00:cd:7::20]:47038"
+            state.receive(report, at: 2)
+            expect(state.snapshot(at: 4.99).remoteEndpoint == report.remoteEndpoint, "IPv6 brackets and port")
+            expect(state.snapshot(at: 5).remoteEndpoint == "—", "Expired address")
+            report.mode = .relay
+            state.receive(report, at: 6)
+            expect(state.snapshot(at: 6).localEndpoint == "—" && state.snapshot(at: 6).remoteEndpoint == "—", "Relay hides direct endpoints")
         } else if test == "expiry" {
             state.receive(report, at: 10)
             expect(state.snapshot(at: 12.99).report != nil, "One missed report does not flicker")
@@ -158,11 +171,14 @@ enum NetworkStatisticsTests {
 ''')
         source = Path(__file__).resolve().parents[1] / "CrossDeskMobile/RemoteNetworkStatistics.swift"
         cls.binary = root / "network-statistics-tests"
-        subprocess.run(["xcrun", "swiftc", str(source), str(harness), "-o", str(cls.binary)],
+        subprocess.run(["swiftc", str(source), str(harness), "-o", str(cls.binary)],
                        check=True, capture_output=True, text=True)
 
     def test_channel_and_security_reports(self):
         self.run_case("report")
+
+    def test_direct_endpoints(self):
+        self.run_case("endpoints")
 
     def test_missing_reports_and_reconnect(self):
         self.run_case("expiry")

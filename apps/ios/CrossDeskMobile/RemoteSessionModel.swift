@@ -229,11 +229,19 @@ private final class RemoteAudioPlayer {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48_000,
                                        channels: 1)!
     private var enabled = true
+    private var gain: Float = 1
     private var queuedBuffers = 0
 
     init() {
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
+    }
+
+    func setVolume(_ percent: Int) {
+        queue.async {
+            self.gain = Float(percent) / 100
+            self.player.volume = self.gain
+        }
     }
 
     func setEnabled(_ value: Bool) {
@@ -296,6 +304,7 @@ private final class RemoteAudioPlayer {
         do {
             try RemoteAudioSession.beginPlayback()
             try engine.start()
+            player.volume = gain
             player.play()
         } catch {
             // The next PCM packet retries activation after route changes.
@@ -412,18 +421,16 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var sessionVisible = false
     var canStartConnection: Bool { !isConnecting && !isConnected && !sessionVisible }
     @Published private var videoFrame: RemoteVideoFrame?
-    @Published private(set) var remoteCursorVisible = true
-    @Published private(set) var remoteCursorShape = 0
-    @Published private(set) var remoteCursorPosition: CGPoint?
-    @Published private(set) var remoteCursorPositionRevision: UInt64 = 0
-    @Published private(set) var remoteCursorVisualOffset = CGPoint.zero
-    @Published private(set) var hasRemoteCursorState = false
+    let mouseInput = RemoteMouseInput()
     private var networkStatistics = RemoteNetworkStatistics()
     private var videoFrameID: UInt64 = 0
     @Published private(set) var displays: [String] = [NSLocalizedString("显示器 1", comment: "")]
     @Published private(set) var displaySizes: [CGSize] = []
     @Published var selectedDisplay = 0
-    @Published var audioEnabled = true
+    @Published private(set) var audioVolume = 100
+    var audioEnabled: Bool { audioVolume > 0 }
+    private var lastAudibleVolume = 100
+    private var playbackPaused = false
     @Published private(set) var clipboardStatus = ""
     @Published private(set) var clipboardSendEnabled = true
     @Published private(set) var clipboardReceiveEnabled = true
@@ -499,7 +506,6 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     private var connectionRecorded = false
     private var shouldCaptureThumbnail = false
     private var activeDisplayName = ""
-    private var remoteCursorSequence: UInt32?
     private var remoteServiceAvailable = false
     private var videoWasBackgrounded = false
     private var videoRecoveryTask: Task<Void, Never>?
@@ -562,6 +568,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         }
         pictureInPicture.playbackChanged = { [weak self] playing in
             guard let self, self.isConnected else { return }
+            self.playbackPaused = !playing
             self.audioPlayer.setEnabled(playing && self.audioEnabled)
         }
         pictureInPicture.failed = { [weak self] in
@@ -782,6 +789,10 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         guard let configuration = bridgeConfiguration else { return }
         AppOrientation.endSession()
         networkStatistics = RemoteNetworkStatistics()
+        audioVolume = 100
+        lastAudibleVolume = 100
+        playbackPaused = false
+        audioPlayer.setVolume(audioVolume)
         resetRemoteHostInfo()
         cancelVideoRecovery()
         let key = profileKey(for: identifier)
@@ -808,7 +819,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         isConnecting = true
         isConnected = false
         sessionVisible = false
-        resetRemoteCursorState()
+        mouseInput.resetCursor(newSession: true)
         connectionStatus = NSLocalizedString("正在准备连接…", comment: "")
         bridge.connect(toRemoteID: identifier, password: password, expectedKey: expectedHostKey, saved: usingSavedCredential,
                        displayResolutions: RemoteDisplayResolutionStore.message(key: resolutionPreferenceKey))
@@ -893,6 +904,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     private func resetConnection() {
+        mouseInput.resetCursor(newSession: true)
         pictureInPicture.endSession()
         clipboardStatus = ""
         controlStatus = ""
@@ -915,7 +927,6 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         isConnected = false
         sessionVisible = false
         videoFrame = nil
-        resetRemoteCursorState()
         frameCount = 0
         networkStatistics = RemoteNetworkStatistics()
         displays = [NSLocalizedString("显示器 1", comment: "")]
@@ -1267,10 +1278,10 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     func selectDisplay(_ index: Int) {
         guard displays.indices.contains(index) else { return }
+        mouseInput.resetCursor()
         selectedDisplay = index
         networkStatistics.resetVideo()
         videoFrame = nil
-        resetRemoteCursorState()
         frameCount = 0
         bridge.switch(toDisplay: index)
     }
@@ -1584,19 +1595,21 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         }
     }
 
-    private func resetRemoteCursorState() {
-        remoteCursorVisible = true
-        remoteCursorShape = 0
-        remoteCursorPosition = nil
-        remoteCursorPositionRevision &+= 1
-        remoteCursorVisualOffset = .zero
-        hasRemoteCursorState = false
-        remoteCursorSequence = nil
+    func toggleAudio() {
+        setAudioVolume(audioEnabled ? 0 : lastAudibleVolume)
     }
 
-    func toggleAudio() {
-        audioEnabled.toggle()
-        audioPlayer.setEnabled(audioEnabled)
+    func setAudioVolume(_ percent: Int) {
+        let next = min(100, max(0, percent))
+        guard next != audioVolume else { return }
+        let wasEnabled = audioEnabled
+        audioVolume = next
+        if audioEnabled {
+            lastAudibleVolume = next
+            audioPlayer.setVolume(next)
+        }
+        guard wasEnabled != audioEnabled else { return }
+        audioPlayer.setEnabled(audioEnabled && !playbackPaused)
         bridge.setAudioEnabled(audioEnabled)
         if videoSettings.supportsBitrate { updateVideoSettings() }
     }
@@ -1794,6 +1807,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         isConnected = state.rawValue == 1
         updateGamepadFocus()
         if !isConnected {
+            mouseInput.resetCursor()
             stopGamepad()
             remoteGamepad = RemoteGamepadState()
             stopMicrophone()
@@ -1816,7 +1830,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             if videoSettings.requestID == 0 { updateVideoSettings() }
             checkRemoteVersionIfNeeded()
             recordSuccessfulConnectionIfNeeded()
-            audioPlayer.setEnabled(audioEnabled)
+            audioPlayer.setEnabled(audioEnabled && !playbackPaused)
             bridge.setAudioEnabled(audioEnabled)
             AppOrientation.beginSession(autoLandscape: autoLandscape)
         case 2: connectionStatus = NSLocalizedString("正在收集 ICE 候选", comment: "")
@@ -1990,45 +2004,29 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         if !names.isEmpty {
             displays = names
             displaySizes = remoteDisplaySizes.map(\.cgSizeValue)
-            selectedDisplay = min(selectedDisplay, names.count - 1)
+            if selectedDisplay >= names.count {
+                mouseInput.resetCursor()
+                selectedDisplay = names.count - 1
+                videoFrame = nil
+            }
             bridge.switch(toDisplay: selectedDisplay)
         }
     }
 
-    func rtcBridge(_ bridge: CrossDeskRTCBridge,
-                   didReceiveCursorVisible visible: Bool,
-                   shape: Int,
-                   positionUpdate: Bool,
-                   positionValid: Bool,
-                   x: Float,
-                   y: Float,
-                   visualOffsetX: Float,
-                   visualOffsetY: Float,
-                   display displayIndex: Int,
-                   sequence: UInt32) {
-        if let previous = remoteCursorSequence,
-           sequence != 0,
-           Int32(bitPattern: sequence &- previous) <= 0 {
-            return
+    func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveCursor cursor: CrossDeskCursorState, rgba: Data?) {
+        guard hasNetworkConsent, isConnected else { return }
+        mouseInput.updateFeedback { feedback in
+            feedback.receive(sequence: cursor.sequence, display: cursor.displayIndex, selectedDisplay: selectedDisplay,
+                positionUpdate: cursor.positionUpdate,
+                position: cursor.positionValid ? CGPoint(x: CGFloat(cursor.x), y: CGFloat(cursor.y)) : nil,
+                visible: cursor.visible, shape: cursor.shape, renderMode: cursor.renderMode, hiddenReason: cursor.hiddenReason,
+                visualOffset: CGPoint(x: CGFloat(cursor.visualOffsetX), y: CGFloat(cursor.visualOffsetY)),
+                bitmapID: cursor.bitmapID,
+                bitmap: RemoteCursorBitmap(id: cursor.bitmapID, width: cursor.width, height: cursor.height,
+                    hotspotX: cursor.hotspotX, hotspotY: cursor.hotspotY,
+                    sourceWidth: cursor.sourceWidth, sourceHeight: cursor.sourceHeight, rgba: rgba),
+                at: cursor.receivedUptime)
         }
-
-        remoteCursorSequence = sequence
-        remoteCursorVisible = visible
-        remoteCursorShape = min(max(shape, 0), 28)
-        remoteCursorVisualOffset = CGPoint(x: CGFloat(visualOffsetX),
-                                           y: CGFloat(visualOffsetY))
-        if positionUpdate {
-            if positionValid, displayIndex == selectedDisplay {
-                remoteCursorPosition = CGPoint(
-                    x: CGFloat(min(max(x, 0), 1)),
-                    y: CGFloat(min(max(y, 0), 1))
-                )
-            } else {
-                remoteCursorPosition = nil
-            }
-            remoteCursorPositionRevision &+= 1
-        }
-        hasRemoteCursorState = true
     }
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveAudioPCM pcmData: Data) {

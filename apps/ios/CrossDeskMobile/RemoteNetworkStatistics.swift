@@ -19,10 +19,6 @@ struct RemoteNetworkReport {
     var localVideoDecoder = ""
     var localEndpoint = ""
     var remoteEndpoint = ""
-
-    var hasDirectEndpoints: Bool {
-        mode == .direct && !localEndpoint.isEmpty && !remoteEndpoint.isEmpty
-    }
 }
 
 struct RemoteNetworkSnapshot {
@@ -32,6 +28,16 @@ struct RemoteNetworkSnapshot {
     var rttMilliseconds: Double?
     var remoteVideoEncoder = ""
     var localVideoDecoder = ""
+
+    var localEndpoint: String {
+        guard let report, report.mode == .direct, !report.localEndpoint.isEmpty else { return "—" }
+        return report.localEndpoint
+    }
+
+    var remoteEndpoint: String {
+        guard let report, report.mode == .direct, !report.remoteEndpoint.isEmpty else { return "—" }
+        return report.remoteEndpoint
+    }
 
     var connectionMode: String {
         switch report?.mode {

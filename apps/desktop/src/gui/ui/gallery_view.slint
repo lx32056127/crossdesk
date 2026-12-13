@@ -648,7 +648,8 @@ export component GalleryView inherits Rectangle {
                     }
                     video-pointer := TouchArea {
                         mouse-cursor: root.controlling && !root.input-suspended
-                            ? (RemoteCursor.adjusted ? MouseCursor.none : RemoteCursor.shape(root.remote-cursor-shape))
+                            ? (!RemoteCursor.outside-video && (RemoteCursor.adjusted || RemoteCursor.follow || RemoteCursor.has-bitmap)
+                                ? MouseCursor.none : RemoteCursor.shape(root.remote-cursor-shape))
                             : MouseCursor.default;
                         changed has-hover => { if !self.has-hover && !self.pressed { RemoteCursor.reset(); } }
                         pointer-event(event) => {
@@ -669,7 +670,10 @@ export component GalleryView inherits Rectangle {
                         }
                     }
                 }
-                if video-pointer.has-hover && root.controlling && !root.input-suspended: AdjustedPointer {
+                if root.controlling && !root.input-suspended && root.focused.has-frame: AdjustedPointer {
+                    area-width: parent.width; area-height: parent.height;
+                    local-active: video-pointer.has-hover;
+                    local-x: video-pointer.mouse-x; local-y: video-pointer.mouse-y;
                     shape: root.remote-cursor-shape;
                 }
                 if !root.focused.has-frame || root.focused.stale || !root.focused.connected: Text { text: root.focused.status; color: root.focused.online ? white : DeviceCardStyle.offline-placeholder; horizontal-alignment: center; vertical-alignment: center; }

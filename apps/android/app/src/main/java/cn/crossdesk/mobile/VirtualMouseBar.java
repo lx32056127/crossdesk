@@ -41,8 +41,9 @@ final class VirtualMouseBar extends FrameLayout {
 
     /** Left/right share the bottom center; the wheel sits independently at the right center. */
     boolean positionControls(float centerX, float bottom, float wheelRight, float centerY) {
-        float size = ui.dp(KEY_SIZE_DP), gap = ui.dp(PAIR_GAP_DP);
-        float pairX = Math.max(0, centerX - size - gap / 2);
+        float size = ui.dp(KEY_SIZE_DP);
+        // Match the single dp conversion used for the parent layout width.
+        float pairX = Math.max(0, centerX - ui.dp(WIDTH_DP) / 2f);
         float pairY = Math.max(0, bottom - size);
         float wheelX = Math.max(0, wheelRight - size);
         float wheelY = Math.max(0, Math.min(centerY - size / 2, bottom - size));

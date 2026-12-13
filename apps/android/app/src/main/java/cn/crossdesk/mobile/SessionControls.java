@@ -26,6 +26,7 @@ final class SessionControls extends FrameLayout {
         void viewOnly(boolean enabled);
         default void togglePrivacy() { }
         default void microphone() { }
+        default void volume(int percent) { }
         default void power() { }
         default void tcpForward() { }
         default void gamepad() { }
@@ -109,11 +110,14 @@ final class SessionControls extends FrameLayout {
     private final java.util.List<SettingRow> settingRows=new java.util.ArrayList<>();
     private TextView[][] trafficCells;
     private LinearLayout[] trafficRows;
-    private static final int CONNECTION_MODE = 4, LOCAL_ENDPOINT = 5, REMOTE_ENDPOINT = 6, ENCRYPTION = 7;
+    private static final int LOCAL_ENDPOINT = 5, REMOTE_ENDPOINT = 6, ENCRYPTION = 7;
     private TextView[] networkDetails;
-    private boolean endpointsExpanded;
     private View encryptionLock,encryptionOpen;
-    private boolean muted,relative=true,secureAttentionVisible;
+    private int audioVolume = 100;
+    private View audioButton;
+    private SeekBar volumeSlider;
+    private TextView volumeLabel;
+    private boolean relative=true,secureAttentionVisible;
     private boolean orbDockedLeft, orbDragging, orbPressed, orbHovered, orbIdle;
     private float orbDragX, orbY;
     private final Runnable hideIdleOrb = () -> setOrbIdle(true);
@@ -206,6 +210,16 @@ final class SessionControls extends FrameLayout {
         gameSession = session;
         gameVideo = video;
         video.setStreamFrameRate(settings.applied.frameRate);
+        TextView unlock = ui.action(L10n.tr("解锁鼠标"), PANEL_INK, video::unlockMouse);
+        unlock.setTextSize(13);
+        unlock.setPadding(ui.dp(16), 0, ui.dp(16), 0);
+        unlock.setBackground(ui.background(PANEL_CARD, 12));
+        unlock.setVisibility(GONE);
+        addView(unlock, new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        video.captureChanged = captured -> {
+            unlock.setVisibility(captured ? VISIBLE : GONE);
+            if (!captured && gameActive) gamePad.release();
+        };
     }
     private void toggleNativeTouch() {
         gameVideo.setNativeTouch(!gameVideo.nativeTouchEnabled());
@@ -265,7 +279,12 @@ final class SessionControls extends FrameLayout {
         if (mouseBar.getVisibility() == VISIBLE && moved) cancelMouseInput();
         mouseBar.setControlsVisibility(VISIBLE);
     }
-    void setMuted(boolean value){muted=value;if(menu!=null&&menuPage.equals("controls"))openMenu("controls");}
+    void setAudioVolume(int percent) {
+        audioVolume = Math.max(0, Math.min(100, percent));
+        if (audioButton != null) audioButton.setSelected(audioVolume > 0);
+        if (volumeLabel != null) volumeLabel.setText(String.format(java.util.Locale.ROOT, "%d%%", audioVolume));
+        if (volumeSlider != null && volumeSlider.getProgress() != audioVolume) volumeSlider.setProgress(audioVolume);
+    }
     void videoSize(int width,int height){waiting.setVisibility(GONE);if(gameActive)gamePad.setVisibility(VISIBLE);positionMouse();}
     void resetVideoStatistics(){statistics(new RemoteNetworkStatistics.Snapshot(network.report,0,0,0,Double.NaN,network.rtt,network.remoteEncoder,network.localDecoder));}
     void statistics(RemoteNetworkStatistics.Snapshot value){network=value;renderNetwork();}
@@ -338,6 +357,9 @@ final class SessionControls extends FrameLayout {
         shield = null;
         videoFeedback = transferLabel = saveFileButton = null;
         microphoneFeedback = microphoneButton = null;
+        audioButton = null;
+        volumeSlider = null;
+        volumeLabel = null;
         privacyFeedback = privacyCaption = null;
         privacyButton = privacyIcon = null;
         trafficCells = null;
@@ -391,6 +413,24 @@ final class SessionControls extends FrameLayout {
         }
         if (page.equals("controls")) {
             operationPanel(body);
+        } else if (page.equals("mouse")) {
+            for (RemoteCursor.Mode mode : RemoteCursor.Mode.values()) {
+                String label = switch (mode) {
+                    case LOCAL -> L10n.tr("主控鼠标");
+                    case HOST -> L10n.tr("被控鼠标");
+                    case SMART -> L10n.tr("智能鼠标");
+                    case GAME -> L10n.tr("游戏鼠标");
+                };
+                TextView option = ui.action(label, PANEL_INK, () -> {
+                    cancelMouseInput();
+                    gameVideo.setMouseMode(mode);
+                    closeMenu();
+                });
+                option.setSelected(mode == gameVideo.mouseMode());
+                option.setBackground(ui.background(option.isSelected() ? BLUE : PANEL_CARD, 8));
+                body.addView(option, ui.size(-1, -2));
+                ui.gap(body, 8);
+            }
         } else if (page.equals("files")) {
             addMenuRows(body,
                     new Control("folder", L10n.tr("远程文件管理"), false, actions::files),
@@ -493,6 +533,7 @@ final class SessionControls extends FrameLayout {
     }
 
     private String pageTitle(String page) {
+        if (page.equals("mouse")) return L10n.tr("鼠标模式");
         return L10n.tr(switch (page) {
             case "video" -> "画面设置";
             case "microphone" -> "麦克风";
@@ -539,7 +580,7 @@ final class SessionControls extends FrameLayout {
             closeMenu(); closeKeyboard(); actions.disconnect();
         });
         addQuick(quick, "rotate", L10n.tr("旋转屏幕"), false, actions::rotate);
-        addQuick(quick, "audio", L10n.tr("声音"), !muted, actions::mute);
+        audioButton = addQuick(quick, "audio", L10n.tr("声音"), audioVolume > 0, actions::mute);
         addQuick(quick, "eye", L10n.tr("仅观看"), viewOnly, this::toggleViewOnly);
         addQuick(quick, "expand", L10n.tr("全屏窗口"), compact, () -> {
             closeMenu();
@@ -547,7 +588,30 @@ final class SessionControls extends FrameLayout {
         });
         if(showMicrophone) addQuick(quick,"microphone",L10n.tr("麦克风"),microphone.active(),()->openMenu("microphone"));
         body.addView(scroll,ui.size(-1,64));
-        ui.gap(body,12);
+        LinearLayout volume = ui.row();
+        volume.addView(ui.text(L10n.tr("音量"), 13, false));
+        volumeSlider = new SeekBar(getContext());
+        volumeSlider.setContentDescription(L10n.tr("音量"));
+        volumeSlider.setMax(100);
+        volumeSlider.setKeyProgressIncrement(1);
+        volumeSlider.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
+        volumeSlider.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        volumeSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                if (fromUser) actions.volume(value);
+            }
+            public void onStartTrackingTouch(SeekBar bar) { }
+            public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        volume.addView(volumeSlider, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
+        volumeLabel = ui.text("", 13, false);
+        volumeLabel.setGravity(Gravity.END);
+        volumeLabel.setFontFeatureSettings("tnum");
+        volumeLabel.setMinEms(3);
+        volume.addView(volumeLabel);
+        setAudioVolume(audioVolume);
+        body.addView(volume, ui.size(-1, -2));
+        ui.gap(body,4);
         TextView section=ui.text(L10n.tr("操作"),13,false);section.setTextColor(SECONDARY);body.addView(section);
         ui.gap(body,8);
 
@@ -587,6 +651,8 @@ final class SessionControls extends FrameLayout {
                 });
             body.addView(input);
             ui.gap(body,12);
+            if (gameVideo != null) addMenuRows(body,
+                    new Control("mouse", L10n.tr("鼠标模式"), false, () -> openMenu("mouse")));
         }
         addMenuRows(body,
                 new Control("display", L10n.tr("显示"), false, () -> openMenu("display")),
@@ -596,7 +662,7 @@ final class SessionControls extends FrameLayout {
                 new Control("settings",L10n.tr("更多设置"),false,()->openMenu("more")));
     }
 
-    private void addQuick(LinearLayout row, String icon, String label, boolean selected, Runnable action) {
+    private View addQuick(LinearLayout row, String icon, String label, boolean selected, Runnable action) {
         View button = tool(icon, label, action);
         android.graphics.drawable.StateListDrawable background = new android.graphics.drawable.StateListDrawable();
         background.addState(new int[]{android.R.attr.state_selected}, ui.background(BLUE, 10));
@@ -606,6 +672,7 @@ final class SessionControls extends FrameLayout {
         LinearLayout.LayoutParams size=ui.size(60,60);
         size.setMarginEnd(ui.dp(8));
         row.addView(button, size);
+        return button;
     }
 
     private void addToggle(LinearLayout body, String label, boolean checked, Runnable action) {
@@ -764,7 +831,6 @@ final class SessionControls extends FrameLayout {
         for(SettingRow row:settingRows)row.render();
     }
     private void networkPage(LinearLayout body){
-        endpointsExpanded = false;
         trafficCells=new TextView[4][3];trafficRows=new LinearLayout[4];String[] names={L10n.tr("视频"),L10n.tr("音频"),L10n.tr("数据"),L10n.tr("合计")};
         LinearLayout heading=trafficRow(body,"",new TextView[3],false);((TextView)heading.getChildAt(1)).setText(L10n.tr("接收"));((TextView)heading.getChildAt(2)).setText(L10n.tr("发送"));((TextView)heading.getChildAt(3)).setText(L10n.tr("丢包率"));
         for(int i=0;i<heading.getChildCount();i++)((TextView)heading.getChildAt(i)).setTextColor(SECONDARY);
@@ -776,10 +842,15 @@ final class SessionControls extends FrameLayout {
             TextView title=ui.text(titles[i],12,false);title.setTextColor(SECONDARY);row.addView(title,longValue?new LinearLayout.LayoutParams(-2,-2):new LinearLayout.LayoutParams(0,-2,1));
             if(i==ENCRYPTION){encryptionLock=ui.icon("lock",GREEN);encryptionOpen=ui.icon("unlock",SECONDARY);for(View icon:new View[]{encryptionLock,encryptionOpen}){LinearLayout.LayoutParams p=ui.size(14,14);p.rightMargin=ui.dp(4);row.addView(icon,p);}}
             TextView value=ui.text("—",12,false);value.setFontFeatureSettings("tnum");
-            if(longValue){value.setGravity(Gravity.END);value.setSingleLine();value.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);value.setMarqueeRepeatLimit(-1);value.setSelected(true);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=ui.dp(8);row.addView(value,p);}else row.addView(value);
-            if(i==CONNECTION_MODE) {
-                row.setOnClickListener(v -> { endpointsExpanded=!endpointsExpanded; renderNetwork(); });
-            }
+            if(longValue){
+                value.setGravity(Gravity.END);
+                if(i==LOCAL_ENDPOINT || i==REMOTE_ENDPOINT){
+                    value.setTextDirection(TEXT_DIRECTION_LTR);
+                }else{
+                    value.setSingleLine();value.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);value.setMarqueeRepeatLimit(-1);value.setSelected(true);
+                }
+                LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=ui.dp(8);row.addView(value,p);
+            }else row.addView(value);
             networkDetails[i]=value;
             LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-1,-2);
             if(i>0)layout.topMargin=ui.dp(7);
@@ -802,23 +873,12 @@ final class SessionControls extends FrameLayout {
             String in=RemoteNetworkStatistics.bitrate(traffic==null?-1:traffic.inbound),out=RemoteNetworkStatistics.bitrate(traffic==null?-1:traffic.outbound),loss=RemoteNetworkStatistics.loss(traffic==null?Double.NaN:traffic.loss);
             trafficCells[i][0].setText(in);trafficCells[i][1].setText(out);trafficCells[i][2].setText(loss);trafficRows[i].setContentDescription(L10n.format("{0}，接收 {1}，发送 {2}，丢包率 {3}",names[i],in,out,loss));
         }
-        boolean direct=network.report!=null && network.report.mode==0
-                && !network.report.localEndpoint.isEmpty() && !network.report.remoteEndpoint.isEmpty();
-        if(!direct) endpointsExpanded=false;
-        View modeRow=(View)networkDetails[CONNECTION_MODE].getParent();
-        modeRow.setClickable(direct);
-        modeRow.setFocusable(direct);
-        String mode=network.mode();
-        if(direct) mode+=endpointsExpanded?"  ▾":"  ▸";
         String[] values={network.fps+" FPS",network.resolution(),RemoteNetworkStatistics.latency(network.latency),
-                RemoteNetworkStatistics.latency(network.rtt),mode,direct?network.report.localEndpoint:"",
-                direct?network.report.remoteEndpoint:"",network.report==null?"—":network.report.srtp?L10n.tr("SRTP 已启用"):L10n.tr("未启用"),
+                RemoteNetworkStatistics.latency(network.rtt),network.mode(),network.localEndpoint(),
+                network.remoteEndpoint(),network.report==null?"—":network.report.srtp?L10n.tr("SRTP 已启用"):L10n.tr("未启用"),
                 network.remoteEncoder.isEmpty()?"—":network.remoteEncoder,network.localDecoder.isEmpty()?"—":network.localDecoder};
-        for(int i=LOCAL_ENDPOINT;i<=REMOTE_ENDPOINT;i++)
-            ((View)networkDetails[i].getParent()).setVisibility(endpointsExpanded?VISIBLE:GONE);
         // Reassigning identical text every statistics tick restarts the marquee.
         for(int i=0;i<values.length;i++)if(!android.text.TextUtils.equals(networkDetails[i].getText(),values[i]))networkDetails[i].setText(values[i]);
-        networkDetails[CONNECTION_MODE].setTextColor(direct?BLUE:INK);
         networkDetails[ENCRYPTION].setTextColor(network.report!=null&&network.report.srtp?GREEN:SECONDARY);
         encryptionLock.setVisibility(network.report!=null&&network.report.srtp?VISIBLE:GONE);encryptionOpen.setVisibility(network.report!=null&&!network.report.srtp?VISIBLE:GONE);
     }
@@ -902,7 +962,7 @@ final class SessionControls extends FrameLayout {
     boolean closeKeyboard(){return keyboard.close();}
     void resetKeyboardContext(){keyboard.resetContext();}
     void keyboardInsets(int height,boolean visible,int navigation){keyboard.updateInsets(height,visible,navigation);}
-    private void toggleKeyboard(){keyboard.bringToFront();keyboard.toggle();}
+    private void toggleKeyboard(){cancelMouseInput();keyboard.bringToFront();keyboard.toggle();}
     @android.annotation.SuppressLint("ClickableViewAccessibility") // Tap dispatches performClick; dragging is an additional action.
     private void dragToolbarHandle(View handle,Runnable tap){
         if (tap != null) handle.setOnClickListener(v -> tap.run());

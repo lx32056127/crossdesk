@@ -10,12 +10,28 @@ final class AudioPlayer implements AutoCloseable {
     private final ArrayBlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(20);
     private volatile boolean closed;
     private volatile boolean enabled = true;
+    private int volumePercent = 100;
+    private AudioTrack output;
     private final Thread thread = new Thread(this::play, "CrossDesk audio");
     AudioPlayer() { thread.start(); }
     void offer(byte[] pcm) {
         if (!closed && enabled && !queue.offer(pcm)) { queue.poll(); queue.offer(pcm); }
     }
-    void setEnabled(boolean value) { enabled = value; queue.clear(); }
+    synchronized void setEnabled(boolean value) {
+        enabled = value;
+        queue.clear();
+        applyVolume();
+    }
+    synchronized int volume() { return volumePercent; }
+    synchronized void setVolume(int percent) {
+        // Muting and background suspension use setEnabled, retaining the last audible level.
+        if (percent <= 0) return;
+        volumePercent = Math.min(100, percent);
+        applyVolume();
+    }
+    private void applyVolume() {
+        if (output != null) output.setVolume(enabled ? volumePercent / 100f : 0f);
+    }
     private void play() {
         AudioTrack track = null;
         try {
@@ -26,6 +42,10 @@ final class AudioPlayer implements AutoCloseable {
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(48000)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                     .setBufferSizeInBytes(Math.max(minimum, 9600)).setTransferMode(AudioTrack.MODE_STREAM).build();
+            synchronized (this) {
+                output = track;
+                applyVolume();
+            }
             track.play();
             while (!closed) {
                 byte[] data = queue.take();
@@ -42,6 +62,7 @@ final class AudioPlayer implements AutoCloseable {
         } catch (IllegalArgumentException | IllegalStateException ignored) {
             // Devices with unavailable output can still operate as a silent controller.
         } finally {
+            synchronized (this) { output = null; }
             if (track != null) { track.release(); }
         }
     }

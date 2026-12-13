@@ -282,6 +282,8 @@ struct RemoteAction {
   uint64_t pointer_sequence = 0;
   // Negotiated display-specific pointer coordinates; -1 is the legacy target.
   int pointer_display = -1;
+  // The controller arbitrates local prediction and authoritative samples itself.
+  bool cursor_feedback = false;
 
   // Committed UTF-8 text. Kept outside the POD union for automatic ownership.
   std::string text;

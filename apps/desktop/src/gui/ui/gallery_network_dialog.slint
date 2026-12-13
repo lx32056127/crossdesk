@@ -156,31 +156,24 @@ component NetworkRow inherits Rectangle {
         available-width: root.width - 24px;
         text: root.device.name; wrap: no-wrap;
     }
-    if !root.heading: HorizontalLayout {
-        x: 12px; y: 52px; width: parent.width - 24px; height: 20px;
-        spacing: 12px;
-        Rectangle {
-            width: (parent.width - 12px) / 2;
-            encoder-label := Text {
+    if !root.heading: Rectangle {
+        x: 12px; y: 52px; width: parent.width - 24px; height: 40px;
+        for detail[index] in [
+            { label: GalleryStrings.texts[213], value: root.device.local-endpoint },
+            { label: GalleryStrings.texts[214], value: root.device.remote-endpoint },
+            { label: GalleryStrings.texts[45], value: root.device.encoder },
+            { label: GalleryStrings.texts[46], value: root.device.decoder },
+        ]: Rectangle {
+            width: (parent.width - 12px) / 2; height: 20px;
+            x: mod(index, 2) * (self.width + 12px); y: floor(index / 2) * self.height;
+            label := Text {
                 height: parent.height; width: self.preferred-width;
-                text: GalleryStrings.texts[45];
+                text: detail.label;
                 font-size: 10px; color: #586f87; vertical-alignment: center;
             }
             ScrollingText {
-                x: encoder-label.width; width: max(0px, parent.width - self.x); height: parent.height;
-                text: root.device.encoder; font-size: 10px; text-color: #586f87;
-            }
-        }
-        Rectangle {
-            width: (parent.width - 12px) / 2;
-            decoder-label := Text {
-                height: parent.height; width: self.preferred-width;
-                text: GalleryStrings.texts[46];
-                font-size: 10px; color: #586f87; vertical-alignment: center;
-            }
-            ScrollingText {
-                x: decoder-label.width; width: max(0px, parent.width - self.x); height: parent.height;
-                text: root.device.decoder; font-size: 10px; text-color: #586f87;
+                x: label.width + 4px; width: max(0px, parent.width - self.x); height: parent.height;
+                text: detail.value == "" ? "—" : detail.value; font-size: 10px; text-color: #586f87;
             }
         }
     }
@@ -203,7 +196,7 @@ component NetworkEmptyState inherits Rectangle {
 
 export component GalleryNetworkDialog inherits Rectangle {
     in property <[GalleryNetworkDevice]> devices;
-    private property <length> row-height: 78px;
+    private property <length> row-height: 98px;
     private property <length> list-height: max(2, min(root.devices.length, 6)) * root.row-height;
     private property <int> hovered-index: -1;
     private property <length> hovered-badge-x;

@@ -216,6 +216,13 @@ final class LocalizationKeys {
         IDS.put("两种模式都可以用双指拖动画面。", R.string.text_a560058e4729153f);
         IDS.put("相对位置", R.string.text_66062971234f422d);
         IDS.put("相对鼠标", R.string.text_c421dc051bea3f11);
+        IDS.put("鼠标模式", R.string.text_3eaf0a92d52c64b9);
+        IDS.put("主控鼠标", R.string.text_a541a8d749803a7b);
+        IDS.put("被控鼠标", R.string.text_94d5b2a844138de8);
+        IDS.put("智能鼠标", R.string.text_7d8a21ce843f35c3);
+        IDS.put("游戏鼠标", R.string.text_c3bb8d28a71fac26);
+        IDS.put("解锁鼠标", R.string.text_10a07873e14ba522);
+        IDS.put("已切换到主控鼠标", R.string.text_7e5578679f2c819c);
         IDS.put("知道了", R.string.text_de32e20193ad1042);
         IDS.put("确定", R.string.text_fac2a67ad87807c4);
         IDS.put("确认", R.string.text_36f33adaf0942634);
@@ -312,6 +319,7 @@ final class LocalizationKeys {
         IDS.put("隐私政策", R.string.text_e464b41fd5c45ba5);
         IDS.put("隐私政策暂时无法读取，请拒绝联网并重新安装应用。", R.string.text_554e957e8e3c00af);
         IDS.put("静音", R.string.text_7db2e189ecb01065);
+        IDS.put("音量", R.string.text_8bf8b9780d342816);
         IDS.put("音频", R.string.text_296c632ec857a0ba);
         IDS.put("项目主页", R.string.text_0cadb49096a382e0);
         IDS.put("预览可能包含远程电脑上的个人或工作信息。开启后，每次连接会自动将一张画面保存在本机并显示在最近连接中。你可以随时关闭并清除。", R.string.text_3beca60bd0c654f7);
@@ -624,14 +632,6 @@ final class LocalizationKeys {
         IDS.put("安全", R.string.text_afb63a620bdcff15);
         IDS.put("展示所有窗口", R.string.text_3c0d93f66b28da96);
         IDS.put("退出远控", R.string.text_5a767b28ce1b0564);
-        IDS.put("显示方向", R.string.text_2167450db090ba6e);
-        IDS.put("横屏", R.string.text_055a6b3a3de7a788);
-        IDS.put("竖屏", R.string.text_c35bd83b94b433f4);
-        IDS.put("自动旋转", R.string.text_c2a68d18ee20e124);
-        IDS.put("默认横屏，重力感应仅在两个横屏方向之间切换。", R.string.text_465dc35821950a51);
-        IDS.put("保持竖屏，重力感应仅在两个竖屏方向之间切换。", R.string.text_cf5d9a621ae0c3e6);
-        IDS.put("允许重力感应在横屏和竖屏之间切换。", R.string.text_dd3185ac4c8dccdf);
-        IDS.put("恢复重力感应", R.string.text_f0396cc11b83e59f);
         IDS.put("旋转屏幕", R.string.text_5809b1531fd7298a);
         IDS.put("仅观看", R.string.text_66fa8c7999229c6f);
         IDS.put("全屏窗口", R.string.text_86250386dbe9dca0);
@@ -648,6 +648,14 @@ final class LocalizationKeys {
         IDS.put("全局隐藏", R.string.text_1dc1573bc9dcc79d);
         IDS.put("不隐藏", R.string.text_518d04cab4f4b4cc);
         IDS.put("在操作顶部显示麦克风", R.string.text_bfba86eadbd37ae1);
+        IDS.put("显示方向", R.string.text_2167450db090ba6e);
+        IDS.put("横屏", R.string.text_055a6b3a3de7a788);
+        IDS.put("竖屏", R.string.text_c35bd83b94b433f4);
+        IDS.put("自动旋转", R.string.text_c2a68d18ee20e124);
+        IDS.put("默认横屏，重力感应仅在两个横屏方向之间切换。", R.string.text_465dc35821950a51);
+        IDS.put("保持竖屏，重力感应仅在两个竖屏方向之间切换。", R.string.text_cf5d9a621ae0c3e6);
+        IDS.put("允许重力感应在横屏和竖屏之间切换。", R.string.text_dd3185ac4c8dccdf);
+        IDS.put("恢复重力感应", R.string.text_f0396cc11b83e59f);
     }
     private LocalizationKeys() {}
 }

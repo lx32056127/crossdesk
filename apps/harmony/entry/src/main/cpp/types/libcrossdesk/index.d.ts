@@ -1,5 +1,6 @@
 export const mobileCommand: (json: string) => void;
 export const mobilePoll: () => string;
+export const mobileCursorRgba: (session: number, connection: number, bitmapId: number) => ArrayBuffer;
 export const mobileGenerateTrustKey: () => string;
 export const mobileTrustInfo: (seed: string, deviceId: string) => string;
 export const mobileDirectEndpoint: (target: string, domainOnly?: boolean) => string;

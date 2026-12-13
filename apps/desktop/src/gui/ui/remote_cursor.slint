@@ -1,4 +1,18 @@
 export global RemoteCursor {
+    // Host coordinates and hotspot offsets are fractions of the video, never
+    // of the surrounding window. Keep them independent of local hit testing.
+    in-out property <bool> follow;
+    in-out property <float> host-x;
+    in-out property <float> host-y;
+    in-out property <float> offset-x;
+    in-out property <float> offset-y;
+    in-out property <float> aspect: 1;
+    in-out property <image> bitmap;
+    in-out property <bool> has-bitmap;
+    in-out property <float> image-width;
+    in-out property <float> image-height;
+    in-out property <float> hotspot-x;
+    in-out property <float> hotspot-y;
     in-out property <length> adjusted-x: -1px;
     in-out property <length> adjusted-y: 0px;
     in-out property <bool> outside-video: false;
@@ -42,21 +56,45 @@ export global RemoteCursor {
     }
 }
 
-// The native pointer follows local motion. Draw the remote hotspot over the
-// video when pointer gain makes the two positions differ.
+// Clip to the same aspect-fit rectangle as the video, including at the edges.
 export component AdjustedPointer inherits Rectangle {
     in property <int> shape;
-    x: RemoteCursor.adjusted-x; y: RemoteCursor.adjusted-y;
-    width: 16px; height: 21px;
-    visible: RemoteCursor.adjusted && (RemoteCursor.outside-video || root.shape != 1);
+    in property <length> area-width;
+    in property <length> area-height;
+    in property <bool> local-active;
+    in property <length> local-x;
+    in property <length> local-y;
+    private property <length> tip-x: RemoteCursor.follow ? RemoteCursor.host-x * self.width
+        : (RemoteCursor.adjusted ? RemoteCursor.adjusted-x : root.local-x) - self.x;
+    private property <length> tip-y: RemoteCursor.follow ? RemoteCursor.host-y * self.height
+        : (RemoteCursor.adjusted ? RemoteCursor.adjusted-y : root.local-y) - self.y;
+    width: min(area-width, area-height * RemoteCursor.aspect);
+    height: min(area-height, area-width / max(0.001, RemoteCursor.aspect));
+    x: (area-width - self.width) / 2;
+    y: (area-height - self.height) / 2;
+    clip: true;
+    visible: root.shape != 1 && (RemoteCursor.follow || (root.local-active && !RemoteCursor.outside-video
+        && (RemoteCursor.adjusted || RemoteCursor.has-bitmap)));
     accessible-role: none;
-    Path {
+    if RemoteCursor.has-bitmap: Image {
+        source: RemoteCursor.bitmap;
+        x: root.tip-x - RemoteCursor.hotspot-x * root.width;
+        y: root.tip-y - RemoteCursor.hotspot-y * root.height;
+        width: RemoteCursor.image-width * root.width;
+        height: RemoteCursor.image-height * root.height;
+        image-fit: fill;
+    }
+    if !RemoteCursor.has-bitmap: Path {
+        x: root.tip-x + RemoteCursor.offset-x * root.width;
+        y: root.tip-y + RemoteCursor.offset-y * root.height;
         width: 16px; height: 21px; viewbox-width: 16; viewbox-height: 21;
         commands: "M1 1 L1 17 L5.5 13 L8.8 20 L12 18.5 L8.7 11.8 L15 11.5 Z";
         fill: #202020; stroke: white; stroke-width: 1px;
     }
-    if root.shape > 1 && !RemoteCursor.outside-video: Text {
-        x: 9px; y: 9px; font-size: 13px; font-weight: 700;
+    if !RemoteCursor.has-bitmap && root.shape > 1: Text {
+        x: root.tip-x + RemoteCursor.offset-x * root.width + 9px;
+        y: root.tip-y + RemoteCursor.offset-y * root.height + 9px;
+        font-size: 13px; font-weight: 700;
         color: white; stroke: black; stroke-width: 1px;
         text: root.shape == 2 ? "?" : root.shape == 3 ? "☞"
             : root.shape == 4 || root.shape == 5 ? "◷" : root.shape == 6 ? "⊕"

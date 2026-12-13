@@ -210,6 +210,13 @@
     <string name="text_a560058e4729153f" formatted="false">"En ambos modos puedes mover la vista arrastrando con dos dedos."</string>
     <string name="text_66062971234f422d" formatted="false">"Panel táctil"</string>
     <string name="text_c421dc051bea3f11" formatted="false">"Ratón relativo"</string>
+    <string name="text_3eaf0a92d52c64b9" formatted="false">"Modo de ratón"</string>
+    <string name="text_a541a8d749803a7b" formatted="false">"Ratón local"</string>
+    <string name="text_94d5b2a844138de8" formatted="false">"Ratón remoto"</string>
+    <string name="text_7d8a21ce843f35c3" formatted="false">"Ratón inteligente"</string>
+    <string name="text_c3bb8d28a71fac26" formatted="false">"Ratón para juegos"</string>
+    <string name="text_10a07873e14ba522" formatted="false">"Desbloquear el ratón"</string>
+    <string name="text_7e5578679f2c819c" formatted="false">"Se ha cambiado al ratón local"</string>
     <string name="text_de32e20193ad1042" formatted="false">"Entendido"</string>
     <string name="text_fac2a67ad87807c4" formatted="false">"Aceptar"</string>
     <string name="text_36f33adaf0942634" formatted="false">"Confirmar"</string>
@@ -306,6 +313,7 @@
     <string name="text_e464b41fd5c45ba5" formatted="false">"Política de privacidad"</string>
     <string name="text_554e957e8e3c00af" formatted="false">"La política de privacidad no se puede leer temporalmente. Rechace conectarse a Internet y reinstale la aplicación."</string>
     <string name="text_7db2e189ecb01065" formatted="false">"Silencio"</string>
+    <string name="text_8bf8b9780d342816" formatted="false">"Volumen"</string>
     <string name="text_296c632ec857a0ba" formatted="false">"Audio"</string>
     <string name="text_0cadb49096a382e0" formatted="false">"Sitio web del proyecto"</string>
     <string name="text_3beca60bd0c654f7" formatted="false">"Las vistas previas pueden contener información personal o laboral de la computadora remota. Después de encenderlo, cada conexión guardará automáticamente una imagen en la máquina y la mostrará en las conexiones recientes. Puedes cerrar y borrar en cualquier momento."</string>

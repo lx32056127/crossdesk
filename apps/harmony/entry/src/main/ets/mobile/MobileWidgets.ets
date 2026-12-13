@@ -1,5 +1,6 @@
 import { tr } from './Localization';
 import { LengthMetricsUnit } from '@kit.ArkUI';
+import { CursorShape } from './ControllerModels';
 
 export class MobileTheme {
   static readonly background: string = '#F2F2F7';
@@ -15,13 +16,48 @@ export class MobileTheme {
 export struct MobileIcon {
   @Prop @Watch('draw') name: string = 'info';
   @Prop @Watch('draw') color: string = MobileTheme.ink;
+  @Prop @Watch('draw') cursorShape: CursorShape = CursorShape.Arrow;
   iconExtent: number = 22;
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true), LengthMetricsUnit.PX);
+  private cursorPaths(): string[] {
+    const arrow = 'M1 1L2 17L6 13L10 20L13 18L9 11L16 11Z';
+    const horizontal = 'M2 12H22M6 8L2 12L6 16M18 8L22 12L18 16';
+    const vertical = 'M12 2V22M8 6L12 2L16 6M8 18L12 22L16 18';
+    switch (this.cursorShape) {
+      case CursorShape.None: return [];
+      case CursorShape.Help: return [arrow, 'M16 5a3 3 0 1 1 5 2L19 9V11M19 14v.1'];
+      case CursorShape.Pointer: return ['M7 13V4Q7 2 9 2Q11 2 11 4V10Q12 6 15 9Q18 8 19 11Q22 10 21 15L19 22H9L3 14Q2 10 7 13Z', 'M15 9V13M19 11V14'];
+      case CursorShape.Progress: return [arrow, 'M15 5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0'];
+      case CursorShape.Wait: return ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z', 'M12 6V12L16 15'];
+      case CursorShape.Crosshair: return ['M2 12H22M12 2V22M6 12a6 6 0 1 0 12 0a6 6 0 1 0 -12 0'];
+      case CursorShape.Text: return ['M8 3Q12 3 12 6Q12 3 16 3M12 6V18M8 21Q12 21 12 18Q12 21 16 21M9 12H15'];
+      case CursorShape.Alias: return [arrow, 'M15 20V16Q15 13 21 13M18 10L21 13L18 16'];
+      case CursorShape.Copy: return [arrow, 'M18 12V20M14 16H22'];
+      case CursorShape.Move: return [horizontal, vertical];
+      case CursorShape.NoDrop:
+      case CursorShape.NotAllowed: return ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z', 'M6 6L18 18'];
+      case CursorShape.Grab: return ['M6 13L4 6Q4 3 7 5L10 11L9 3Q11 1 13 3V10L15 4Q18 3 18 6L17 11L20 8Q23 7 22 11L18 21H9L2 14Q1 10 6 13Z'];
+      case CursorShape.Grabbing: return ['M5 11V8Q6 5 9 7Q11 4 14 6Q17 5 18 8Q21 7 21 11L19 20H8L3 14Q2 11 5 11Z', 'M9 7V11M14 6V11M18 8V12M5 11H11'];
+      case CursorShape.Column: return [horizontal, 'M10 4V20M14 4V20'];
+      case CursorShape.Row: return [vertical, 'M4 10H20M4 14H20'];
+      case CursorShape.North:
+      case CursorShape.South:
+      case CursorShape.Vertical: return [vertical];
+      case CursorShape.East:
+      case CursorShape.West:
+      case CursorShape.Horizontal: return [horizontal];
+      case CursorShape.NorthEast:
+      case CursorShape.SouthWest:
+      case CursorShape.Rising: return ['M4 20L20 4M13 4H20V11M4 13V20H11'];
+      case CursorShape.NorthWest:
+      case CursorShape.SouthEast:
+      case CursorShape.Falling: return ['M4 4L20 20M4 11V4H11M13 20H20V13'];
+      default: return [arrow];
+    }
+  }
   private paths(): string[] {
     switch (this.name) {
-      case 'cursor': return ['M1 1L1 13L5 10L9 17L12 15L8 9L15 9Z'];
-      // The 1 vp inset puts the tip on the virtual mouse target after positioning.
-      case 'virtual_cursor': return ['M1 1L2 17L6 13L10 20L13 18L9 11L16 11Z'];
+      case 'cursor': return this.cursorPaths();
       case 'folder': return ["M2 19V5h7l3 3h10v11z"];
       case 'gamepad': return ["M2 16L4 7L7 5H17L20 7L22 16L20 19L17 18L14 15H10L7 18L4 19Z", "M6 10h4M8 8v4M15 11h.01M18 9h.01"];
       case 'keyboard': return ["M5.0 5.0H19.0Q22.0 5.0 22.0 8.0V16.0Q22.0 19.0 19.0 19.0H5.0Q2.0 19.0 2.0 16.0V8.0Q2.0 5.0 5.0 5.0Z", "M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 16h10"];
@@ -63,10 +99,14 @@ export struct MobileIcon {
     ctx.strokeStyle = this.color; ctx.fillStyle = this.color; ctx.lineWidth = 1.7; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     this.paths().forEach((data: string) => {
       const path = new Path2D(data, LengthMetricsUnit.PX);
-      if (this.name === 'cursor' || this.name === 'virtual_cursor') {
+      if (this.name === 'cursor') {
         ctx.fillStyle = '#FFFFFF';
-        ctx.lineWidth = this.name === 'virtual_cursor' ? 1 : 1.5;
-        ctx.fill(path);
+        if (data.endsWith('Z')) ctx.fill(path);
+        else {
+          ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 3.5; ctx.stroke(path);
+          ctx.strokeStyle = this.color;
+        }
+        ctx.lineWidth = 1.5;
       }
       ctx.stroke(path);
     });

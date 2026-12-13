@@ -336,7 +336,8 @@ void PeerEventHandler::OnReceiveAudioBuffer(
       runtime->FindRemoteSession(handler->ConnectionKey(user_id, user_id_size));
   if (!session || session->closing_ || !session->audio_allowed_.load()) return;
 
-  runtime->devices_.PushAudio(session->remote_id_, data, size);
+  runtime->devices_.PushAudio(session->remote_id_, data, size,
+                              session->audio_volume_percent_);
 }
 
 }  // namespace crossdesk

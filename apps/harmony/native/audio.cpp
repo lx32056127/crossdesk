@@ -21,9 +21,17 @@ bool AudioPlayer::Start() {
     std::memset(buffer, 0, length);
     std::lock_guard lock(self->mutex_);
     auto* output = static_cast<uint8_t*>(buffer);
-    const auto count = std::min(size_t(length), self->queue_.size());
+    const auto count = std::min(size_t(length), self->queue_.size()) & ~size_t{1};
     for (size_t i = 0; i < count; ++i) {
       output[i] = self->queue_.front(); self->queue_.pop_front();
+    }
+    if (self->volume_percent_ != 100) {
+      for (size_t i = 0; i < count; i += sizeof(int16_t)) {
+        int16_t sample;
+        std::memcpy(&sample, output + i, sizeof(sample));
+        sample = static_cast<int16_t>(sample * self->volume_percent_ / 100);
+        std::memcpy(output + i, &sample, sizeof(sample));
+      }
     }
     if (count && !self->rendered_bytes_)
       OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CrossDesk", "Audio playback received PCM: %{public}zu bytes at 48000 Hz mono", count);
@@ -47,6 +55,10 @@ void AudioPlayer::Stop() {
   std::lock_guard lock(mutex_);
   if (rendered_bytes_) OH_LOG_Print(LOG_APP, LOG_INFO, 0, "CrossDesk", "Audio playback stopped after %{public}llu PCM bytes", (unsigned long long)rendered_bytes_);
   queue_.clear(); rendered_bytes_ = 0;
+}
+void AudioPlayer::SetVolume(int percent) {
+  std::lock_guard lock(mutex_);
+  volume_percent_ = std::clamp(percent, 0, 100);
 }
 void AudioPlayer::Push(const char* data, size_t size) {
   if (!data || size == 0 || size > 19200 || (size & 1)) return;

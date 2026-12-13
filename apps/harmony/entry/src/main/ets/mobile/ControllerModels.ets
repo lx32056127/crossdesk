@@ -100,6 +100,126 @@ export class RemoteViewport {
     this.offsetY = clamp(this.offsetY, minimumY, maximumY);
   }
 }
+export enum MouseMode { Local, Remote, Smart, Game }
+export function mouseModeLabels(): string[] {
+  return [tr("主控鼠标"), tr("被控鼠标"), tr("智能鼠标"), tr("游戏鼠标")];
+}
+export interface CursorBitmap {
+  width: number; height: number; hotspot_x: number; hotspot_y: number;
+  source_width: number; source_height: number;
+}
+export interface CursorSample {
+  seq: number; visible: boolean; shape: number; render_mode: number; display_id: number;
+  position_update: boolean; position_valid: boolean; x: number; y: number;
+  visual_offset_x: number; visual_offset_y: number; bitmap_id: number; bitmap?: CursorBitmap;
+  age: number; positionAge: number;
+}
+export interface CursorDrawing {
+  x: number; y: number; width: number; height: number; shape: number; visible: boolean;
+}
+// Numeric values follow CursorRenderMode and RemoteCursorShape on the wire.
+export enum CursorShape {
+  Arrow, None, Help, Pointer, Progress, Wait, Crosshair, Text, Alias, Copy, Move, NoDrop, NotAllowed,
+  Grab, Grabbing, Column, Row, North, East, South, West, NorthEast, NorthWest, SouthEast, SouthWest,
+  Horizontal, Vertical, Rising, Falling
+}
+enum CursorRenderMode { Legacy, Separate, Embedded, Hidden, Unknown }
+export class RemoteCursor {
+  static readonly EXPIRY: number = 1500;
+  static readonly SETTLE: number = 64;
+  private sequence: number = -1;
+  private sample?: CursorSample;
+  private appearanceAt: number = -Infinity;
+  private positionAt: number = -Infinity;
+  private position?: TouchPoint;
+  private elsewhere: boolean = false;
+  private lastMotion: number = -Infinity;
+  private feedbackAfterMotion: boolean = false;
+  private settleAt: number = -Infinity;
+  private waiting: boolean = false;
+  private local?: TouchPoint;
+  bitmap?: CursorBitmap;
+  bitmapId: number = 0;
+
+  receive(value: CursorSample, display: number, now: number): boolean {
+    if (!Number.isInteger(value.display_id) || value.display_id < -1 || value.display_id > 31 ||
+        !Number.isInteger(value.seq) || value.seq < 0 || value.seq > 0xffffffff ||
+        (this.sequence >= 0 && ((value.seq - this.sequence) | 0) <= 0)) return false;
+    const elsewhere = value.display_id !== -1 && value.display_id !== display;
+    if (elsewhere && (!value.position_update || !value.position_valid)) return false;
+    this.sequence = value.seq;
+    if (value.render_mode === CursorRenderMode.Unknown || value.age >= RemoteCursor.EXPIRY) return false;
+    if (value.position_update) {
+      this.positionAt = now - value.positionAge;
+      this.elsewhere = elsewhere;
+      this.position = !elsewhere && value.position_valid && Number.isFinite(value.x) && Number.isFinite(value.y) &&
+        value.positionAge < RemoteCursor.EXPIRY ? { x: clamp(value.x, 0, 1), y: clamp(value.y, 0, 1) } : undefined;
+      this.feedbackAfterMotion = !!this.position && this.positionAt >= this.lastMotion;
+    }
+    // A departure advances the serial and invalidates position, not the selected screen's appearance.
+    if (elsewhere) return true;
+    this.sample = value;
+    this.appearanceAt = now - value.age;
+    if (value.bitmap_id !== this.bitmapId) { this.bitmap = undefined; this.bitmapId = value.bitmap_id; }
+    if (this.bitmapId && value.bitmap) this.bitmap = value.bitmap;
+    return true;
+  }
+  // A silent smart correction changes the origin of the next local movement.
+  rebase(position: TouchPoint): void { this.local = position; }
+  input(x: number, y: number, now: number): void {
+    // A release at the same target must not discard feedback received while dragging.
+    if (!this.local || this.local.x !== x || this.local.y !== y) {
+      this.lastMotion = now;
+      this.feedbackAfterMotion = false; // Order matters even when both events share a millisecond.
+    }
+    this.local = { x: x, y: y };
+    this.settleAt = now + RemoteCursor.SETTLE;
+    this.waiting = true;
+  }
+  tick(now: number): boolean {
+    let changed = false;
+    if (this.waiting && now >= this.settleAt) { this.waiting = false; changed = true; }
+    if ((this.position || this.elsewhere) && now - this.positionAt >= RemoteCursor.EXPIRY) {
+      this.position = undefined; this.elsewhere = false; changed = true;
+    }
+    if (this.sample && now - this.appearanceAt >= RemoteCursor.EXPIRY) {
+      this.sample = undefined; this.bitmap = undefined; this.bitmapId = 0; changed = true;
+    }
+    return changed;
+  }
+  onOtherDisplay(now: number): boolean {
+    return this.elsewhere && now - this.positionAt < RemoteCursor.EXPIRY;
+  }
+  target(mode: MouseMode, now: number, dragging: boolean): TouchPoint | undefined {
+    if (mode === MouseMode.Local || now - this.positionAt >= RemoteCursor.EXPIRY) return undefined;
+    if (mode === MouseMode.Smart && (dragging || now < this.settleAt || !this.feedbackAfterMotion)) return undefined;
+    return this.position;
+  }
+  visible(now: number): boolean {
+    const sample = this.sample;
+    return !sample || now - this.appearanceAt >= RemoteCursor.EXPIRY || (sample.visible && sample.shape !== CursorShape.None &&
+      sample.render_mode !== CursorRenderMode.Embedded && sample.render_mode !== CursorRenderMode.Hidden);
+  }
+  draw(view: RemoteViewport, target: TouchPoint, now: number, videoWidth: number, videoHeight: number,
+    bitmapReady: boolean): CursorDrawing {
+    const sample = now - this.appearanceAt < RemoteCursor.EXPIRY ? this.sample : undefined;
+    const visible = this.visible(now);
+    const shape = sample?.shape ?? CursorShape.Arrow;
+    const x = view.left() + (target.x + (sample?.visual_offset_x ?? 0)) * view.width();
+    const y = view.top() + (target.y + (sample?.visual_offset_y ?? 0)) * view.height();
+    const b = sample && bitmapReady ? this.bitmap : undefined;
+    if (b) {
+      const sx = view.width() / (b.source_width || videoWidth), sy = view.height() / (b.source_height || videoHeight);
+      return { x: x - b.hotspot_x * sx, y: y - b.hotspot_y * sy, width: b.width * sx, height: b.height * sy,
+        visible: visible, shape: shape };
+    }
+    const arrow = shape === CursorShape.Arrow || shape === CursorShape.Help || shape === CursorShape.Progress ||
+      shape === CursorShape.Alias || shape === CursorShape.Copy;
+    const hand = shape === CursorShape.Pointer;
+    return { x: x - (arrow ? 1 : hand ? 9 : 12), y: y - (arrow ? 1 : hand ? 2 : 12),
+      width: 24, height: 24, visible: visible, shape: shape };
+  }
+}
 export class MouseInput {
   x: number = 0.5;
   y: number = 0.5;
@@ -127,6 +247,7 @@ export class MouseInput {
     this.sendChanges(previous);
   }
   held(): boolean { return this.left || this.right; }
+  dragging(): boolean { return this.buttons() !== 0; }
   move(x: number, y: number): void { this.x = clamp(x, 0, 1); this.y = clamp(y, 0, 1); this.send(0); }
   aimVirtualPointer(): void {
     if (this.virtualPointer) this.move(this.virtualPointer.x, this.virtualPointer.y);
@@ -270,6 +391,14 @@ export class NetworkStatistics {
     return count ? valid.reduce((n: number, f: FrameSample) => n + f.latency * f.latencyCount, 0) / count : -1;
   }
   current(now: number): NetworkReport | undefined { return now - this.reportTime < 3000 ? this.report : undefined; }
+  localEndpoint(now: number): string {
+    const report = this.current(now);
+    return report?.mode === 0 ? report.localEndpoint || '—' : '—';
+  }
+  remoteEndpoint(now: number): string {
+    const report = this.current(now);
+    return report?.mode === 0 ? report.remoteEndpoint || '—' : '—';
+  }
   mode(now: number): string { const report = this.current(now); return !report ? '—' : report.mode === 0 ? tr("P2P 直连") : report.mode === 1 ? tr("TURN 中继") : '—'; }
   static rate(n: number): string { return !Number.isFinite(n) || n < 0 ? '—' : n >= 1000000 ? `${(n / 1000000).toFixed(1)} Mbps` : n >= 1000 ? `${(n / 1000).toFixed(0)} Kbps` : `${n} bps`; }
   static loss(n: number): string { return Number.isFinite(n) && n >= 0 ? `${(n * 100).toFixed(1)}%` : '—'; }
@@ -454,5 +583,6 @@ export class TouchInput {
       this.mouse.gestureLeft(false); this.active = false;
     }
   }
+  tracking(): boolean { return this.active; }
   begin(): void { if (!this.active) this.multi = false; }
 }

@@ -44,7 +44,7 @@ class RemoteInputDispatcher {
 
   RemoteInputDispatcher(Apply apply, Release release, Report report = {},
                         ResetDisplay reset_display = {},
-                        ReleaseMouse release_mouse = {});
+                        ReleaseMouse release_mouse = {}, Release release_keys = {});
   ~RemoteInputDispatcher();
   static bool Accepts(const RemoteAction& action);
   void Connect(const std::string& id);
@@ -56,21 +56,24 @@ class RemoteInputDispatcher {
   // or Stop() before destroying the devices used by callbacks.
   void WaitIdle();
   bool HasPendingReleases();
+  bool HasRecentKeyboardState(const std::string& id, uint32_t last_sequence,
+                              std::chrono::milliseconds timeout);
   // Cancels pending input/timers and makes a final bounded cleanup attempt.
   void Stop();
 
  private:
   using Clock = std::chrono::steady_clock;
   enum class ItemKind { input, cleanup, reset_display };
+  // The low three bits identify mouse buttons. Zero requests full cleanup.
+  static constexpr unsigned kKeyboardReleases = 1u << 3;
   struct Item {
     std::string id;
     std::optional<RemoteAction> action;  // Present only for ordinary input.
     Clock::time_point queued_at;
     ItemKind kind = ItemKind::cleanup;
-    // Zero requests full controller cleanup; otherwise only these mouse
-    // buttons.
-    unsigned mouse_mask = 0;
+    unsigned release_mask = 0;
     Completion completion;
+    bool repeat = false;
     bool IsReset() const { return kind == ItemKind::reset_display; }
     bool IsInput() const { return kind == ItemKind::input; }
     bool IsCleanup() const { return kind == ItemKind::cleanup; }
@@ -78,7 +81,7 @@ class RemoteInputDispatcher {
   struct Retry {
     Clock::time_point due;
     std::chrono::milliseconds delay{100};
-    unsigned mouse_mask = 0;
+    unsigned release_mask = 0;
   };
   struct LogState {
     Clock::time_point slow{};
@@ -89,9 +92,9 @@ class RemoteInputDispatcher {
   static unsigned MouseUpMask(const RemoteAction& action);
   void RemoveResetsLocked();
   void QueueReleaseLocked(const std::string& id);
-  void QueueMouseReleaseLocked(const std::string& id, unsigned mask);
+  void QueueRepairLocked(const std::string& id, unsigned mask);
   void RemoveQueuedCleanupLocked(const std::string& id);
-  void ScheduleRetryLocked(const std::string& id, unsigned mouse_mask,
+  void ScheduleRetryLocked(const std::string& id, unsigned release_mask,
                            Clock::time_point finished);
   void CompleteCleanupLocked(const Item& item, InputOutcome outcome,
                              Clock::time_point finished);
@@ -107,12 +110,18 @@ class RemoteInputDispatcher {
   Report report_;
   ResetDisplay reset_display_;
   ReleaseMouse release_mouse_;
+  Release release_keys_;
   std::mutex mutex_;
   std::condition_variable ready_, idle_;
   std::deque<Item> pending_;
   std::unordered_set<std::string> connected_, blocked_;
   std::unordered_map<std::string, size_t> pending_counts_;
   std::unordered_map<std::string, uint64_t> last_pointer_sequence_;
+  struct Heartbeat {
+    uint32_t sequence = 0;
+    Clock::time_point received{};
+  };
+  std::unordered_map<std::string, Heartbeat> heartbeats_;
   std::unordered_map<std::string, Retry> retries_;
   std::unordered_map<std::string, LogState> logs_;
   bool last_was_retry_ = false;

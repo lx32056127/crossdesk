@@ -10,9 +10,12 @@
 #include <remote_action.h>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 
 namespace crossdesk {
+
+enum class CursorMode { local, remote, smart, game };
 
 // All times use one monotonic millisecond clock. The owning session's cursor
 // mutex protects this policy from the transport and UI threads.
@@ -21,10 +24,11 @@ class CursorPresentation {
   static constexpr uint64_t kStateTimeoutMs = 1500;  // Three 500ms heartbeats.
   static constexpr uint64_t kInputActivityMs = 1500;
 
-  void Observe(const CursorState& state, uint64_t now) {
+  static constexpr uint64_t kPredictionMs = 64;
+
+  void Observe(const CursorState& state, uint64_t now, const CursorBitmap& image = {}) {
     if (state.render_mode == CursorRenderMode::unknown) {
-      // Repeated unavailable samples must not extend the recovery deadline.
-      if (!sample_unavailable_) stale_at_ = now + kStateTimeoutMs;
+      // Only an actual sample can establish or extend the recovery deadline.
       sample_unavailable_ = true;
       return;
     }
@@ -33,6 +37,16 @@ class CursorPresentation {
     const bool separate =
         state.render_mode == CursorRenderMode::separate ||
         (state.render_mode == CursorRenderMode::legacy && state.visible);
+    if (!separate || !state.bitmap_id || state.bitmap_id != bitmap_id_) {
+      bitmap_.reset();
+      bitmap_id_ = 0;
+    }
+    if (separate && state.bitmap_id && !bitmap_ && !image.argb_runs.empty() &&
+        image.Id() == state.bitmap_id && image.Valid()) {
+      bitmap_ = std::make_shared<const CursorBitmap>(image);
+      bitmap_id_ = state.bitmap_id;
+    }
+    if (state.position_update) position_at_ = state.position_valid ? std::optional(now) : std::nullopt;
     hidden_reason_ = state.render_mode == CursorRenderMode::hidden
                          ? state.hidden_reason : CursorHiddenReason::unspecified;
     if (separate) {
@@ -51,6 +65,21 @@ class CursorPresentation {
   }
 
   void NoteInput(uint64_t now) { last_input_ = now; }
+
+  bool Fresh(uint64_t now) const { return stale_at_ && now < *stale_at_; }
+  bool HasPosition(uint64_t now) const {
+    return Fresh(now) && position_at_ && now - *position_at_ < kStateTimeoutMs;
+  }
+  bool Follow(CursorMode mode, uint64_t now, bool dragging) const {
+    if (!HasPosition(now) || mode == CursorMode::local) return false;
+    if (mode != CursorMode::smart) return true;
+    // Do not switch back to a position that pre-dates the latest local input.
+    return !dragging && (!last_input_ || (*position_at_ >= *last_input_ &&
+                                         now - *last_input_ >= kPredictionMs));
+  }
+  std::shared_ptr<const CursorBitmap> Bitmap(uint64_t now) const {
+    return Fresh(now) ? bitmap_ : nullptr;
+  }
 
   RemoteCursorShape Resolve(uint64_t now, HostPlatform remote_platform) {
     if (!stale_at_) return RemoteCursorShape::default_cursor;
@@ -92,7 +121,9 @@ class CursorPresentation {
   bool mac_locator_allowed_ = true;
   bool fallback_engaged_ = false;
   std::optional<uint64_t> stale_at_;
-  std::optional<uint64_t> last_input_;
+  std::optional<uint64_t> last_input_, position_at_;
+  std::shared_ptr<const CursorBitmap> bitmap_;
+  uint32_t bitmap_id_ = 0;
   RemoteCursorShape held_shape_ = RemoteCursorShape::default_cursor;
   RemoteCursorShape last_visible_shape_ = RemoteCursorShape::default_cursor;
 };

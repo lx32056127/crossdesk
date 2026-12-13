@@ -210,6 +210,13 @@
     <string name="text_a560058e4729153f" formatted="false">"In either mode, drag with two fingers to pan the view."</string>
     <string name="text_66062971234f422d" formatted="false">"Trackpad"</string>
     <string name="text_c421dc051bea3f11" formatted="false">"Relative mouse"</string>
+    <string name="text_3eaf0a92d52c64b9" formatted="false">"Mouse mode"</string>
+    <string name="text_a541a8d749803a7b" formatted="false">"Local mouse"</string>
+    <string name="text_94d5b2a844138de8" formatted="false">"Remote mouse"</string>
+    <string name="text_7d8a21ce843f35c3" formatted="false">"Smart mouse"</string>
+    <string name="text_c3bb8d28a71fac26" formatted="false">"Game mouse"</string>
+    <string name="text_10a07873e14ba522" formatted="false">"Unlock mouse"</string>
+    <string name="text_7e5578679f2c819c" formatted="false">"Switched to local mouse"</string>
     <string name="text_de32e20193ad1042" formatted="false">"Got it"</string>
     <string name="text_fac2a67ad87807c4" formatted="false">"OK"</string>
     <string name="text_36f33adaf0942634" formatted="false">"Confirm"</string>
@@ -306,6 +313,7 @@
     <string name="text_e464b41fd5c45ba5" formatted="false">"Privacy Policy"</string>
     <string name="text_554e957e8e3c00af" formatted="false">"The privacy policy cannot be read temporarily. Please refuse to connect to the Internet and reinstall the application."</string>
     <string name="text_7db2e189ecb01065" formatted="false">"Mute"</string>
+    <string name="text_8bf8b9780d342816" formatted="false">"Volume"</string>
     <string name="text_296c632ec857a0ba" formatted="false">"Audio"</string>
     <string name="text_0cadb49096a382e0" formatted="false">"Project website"</string>
     <string name="text_3beca60bd0c654f7" formatted="false">"Previews may contain personal or work information from the remote computer. After turning it on, each connection will automatically save a picture on the machine and display it in recent connections. You can close and clear at any time."</string>

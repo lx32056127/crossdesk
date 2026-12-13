@@ -210,6 +210,13 @@
     <string name="text_a560058e4729153f" formatted="false">"どちらのモードでも、2 本指でドラッグして表示を移動できます。"</string>
     <string name="text_66062971234f422d" formatted="false">"トラックパッド"</string>
     <string name="text_c421dc051bea3f11" formatted="false">"相対マウス"</string>
+    <string name="text_3eaf0a92d52c64b9" formatted="false">"マウスモード"</string>
+    <string name="text_a541a8d749803a7b" formatted="false">"ローカルマウス"</string>
+    <string name="text_94d5b2a844138de8" formatted="false">"リモートマウス"</string>
+    <string name="text_7d8a21ce843f35c3" formatted="false">"スマートマウス"</string>
+    <string name="text_c3bb8d28a71fac26" formatted="false">"ゲーム用マウス"</string>
+    <string name="text_10a07873e14ba522" formatted="false">"マウスのロックを解除"</string>
+    <string name="text_7e5578679f2c819c" formatted="false">"ローカルマウスに切り替えました"</string>
     <string name="text_de32e20193ad1042" formatted="false">"分かりました"</string>
     <string name="text_fac2a67ad87807c4" formatted="false">"OK"</string>
     <string name="text_36f33adaf0942634" formatted="false">"確認する"</string>
@@ -306,6 +313,7 @@
     <string name="text_e464b41fd5c45ba5" formatted="false">"プライバシーポリシー"</string>
     <string name="text_554e957e8e3c00af" formatted="false">"一時的にプライバシーポリシーが閲覧できなくなります。インターネットへの接続を拒否し、アプリケーションを再インストールしてください。"</string>
     <string name="text_7db2e189ecb01065" formatted="false">"ミュート"</string>
+    <string name="text_8bf8b9780d342816" formatted="false">"音量"</string>
     <string name="text_296c632ec857a0ba" formatted="false">"オーディオ"</string>
     <string name="text_0cadb49096a382e0" formatted="false">"プロジェクトWebサイト"</string>
     <string name="text_3beca60bd0c654f7" formatted="false">"プレビューには、リモート コンピューターからの個人情報または仕事情報が含まれる場合があります。オンにすると、接続するたびにマシンに写真が自動的に保存され、最近の接続で表示されます。いつでも閉じてクリアできます。"</string>

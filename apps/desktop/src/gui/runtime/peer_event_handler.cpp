@@ -468,6 +468,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         props->preview_needs_sync_ = true;
         props->audio_allowed_ = false;
         props->microphone_supported_ = false;
+        props->relative_mouse_supported_ = false;
         {
           std::lock_guard lock(props->microphone_reply_mutex_);
           props->microphone_request_id_ = 0;

@@ -94,6 +94,159 @@ public class FixedMouseControlsTest {
     private static Object field(Object object,String name){
         try{var f=object.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(object);}catch(Exception e){throw new AssertionError(e);}
     }
+    private static View option(View root,String key){
+        String label=L10n.tr(key);ArrayList<View> matches=new ArrayList<>();
+        root.findViewsWithText(matches,label,View.FIND_VIEWS_WITH_TEXT);
+        for(View view:matches)if(view instanceof android.widget.TextView text && label.contentEquals(text.getText()))return view;
+        throw new AssertionError(label);
+    }
+    @Test public void volumeUpdatesKeepTheSliderAndNetworkAddressesDoNotRequireExpansion() throws Exception {
+        var instrumentation=InstrumentationRegistry.getInstrumentation();Context context=instrumentation.getTargetContext();
+        String local="[2001:0db8:1234:5678:1234:5678:1234:5678]:65535",remote="192.0.2.20:47038";
+        RemoteNetworkStatistics stats=new RemoteNetworkStatistics();
+        stats.receive(new RemoteNetworkStatistics.Report(NetworkStatisticsTest.report(0,true,4)
+                .put("localEndpoint",local).put("remoteEndpoint",remote)),1);
+        instrumentation.runOnMainSync(()->{
+            MobileUi ui = new MobileUi(context,true);
+            SessionControls controls=new SessionControls(context,ui,inset->{},ACTIONS);
+            layout(controls,ui.dp(320),ui.dp(560));
+            ((View)field(controls,"operationButton")).performClick();
+            var slider=(android.widget.SeekBar)field(controls,"volumeSlider");
+            assertEquals(100,slider.getProgress());
+            for(int percent:new int[]{75,37,0,37,1,100}) {
+                controls.setAudioVolume(percent);
+                assertSame(slider,field(controls,"volumeSlider"));assertEquals(percent,slider.getProgress());
+                assertEquals(percent>0,((View)field(controls,"audioButton")).isSelected());
+                assertEquals(percent+"%",((android.widget.TextView)field(controls,"volumeLabel")).getText().toString());
+            }
+            controls.statistics(stats.snapshot(1));
+            ((View)option(controls,"显示").getParent()).performClick();
+            ((View)option(controls,"网络状态").getParent()).performClick();
+            layout(controls,ui.dp(320),ui.dp(560));
+            var details=(android.widget.TextView[])field(controls,"networkDetails");
+            assertEquals(View.VISIBLE,((View)details[5].getParent()).getVisibility());
+            assertEquals(local,details[5].getText().toString());assertTrue(details[5].getLineCount()>1);
+            assertEquals(remote,details[6].getText().toString());
+            controls.statistics(stats.snapshot(4));
+            assertEquals("—",details[5].getText().toString());assertEquals("—",details[6].getText().toString());
+            controls.closeMenu();
+        });
+    }
+    @Test public void sessionMouseModeIsSeparateFromTouchMappingAndGatesUnsupportedGameInput() throws Exception {
+        var instrumentation=InstrumentationRegistry.getInstrumentation();Context context=instrumentation.getTargetContext();
+        NativeSession session=session(context);
+        var relative=NativeSession.class.getDeclaredField("supportsRelativeMouse");relative.setAccessible(true);
+        try{instrumentation.runOnMainSync(()->{
+            RemoteVideoView video=new RemoteVideoView(context,session);video.setRelative(true);
+            SessionControls controls=new SessionControls(context,new MobileUi(context,true),video::setKeyboardInset,ACTIONS);
+            controls.attachGamePad(session,video);layout(controls,800,600);
+            ((View)field(controls,"operationButton")).performClick();
+            assertTrue(option(controls,"鼠标指针").isSelected());
+            ((View)option(controls,"鼠标模式").getParent()).performClick();
+            assertTrue(option(controls,"智能鼠标").isSelected());
+            assertFalse(option(controls,"主控鼠标").isSelected());
+            assertFalse(option(controls,"游戏鼠标").isSelected());
+            option(controls,"被控鼠标").performClick();assertFalse(controls.isMenuOpen());
+            assertEquals(RemoteCursor.Mode.HOST,video.mouseMode());assertEquals(true,field(video,"relative"));
+            video.setRelative(false);assertEquals(RemoteCursor.Mode.HOST,video.mouseMode());
+            video.setMouseMode(RemoteCursor.Mode.GAME);assertEquals(RemoteCursor.Mode.LOCAL,video.mouseMode());
+            try{relative.setBoolean(session,true);}catch(Exception e){throw new AssertionError(e);}
+            video.setMouseMode(RemoteCursor.Mode.GAME);assertEquals(RemoteCursor.Mode.GAME,video.mouseMode());
+            assertEquals(false,field(video,"relative"));assertFalse(video.unlockMouse());
+            video.mouseInput.hardwareButtons(7);assertTrue(video.mouseInput.hasButton());
+            try{relative.setBoolean(session,false);}catch(Exception e){throw new AssertionError(e);}
+            video.refreshCursorVisibility();assertEquals(RemoteCursor.Mode.LOCAL,video.mouseMode());
+            assertFalse(video.mouseInput.hasButton());
+        });}finally{session.close();}
+    }
+    @Test public void pendingCaptureReleasesButtonsOnExitDeviceRemovalAndSystemCancellation() throws Exception {
+        var instrumentation=InstrumentationRegistry.getInstrumentation();NativeSession session=session(instrumentation.getTargetContext());
+        var relative=NativeSession.class.getDeclaredField("supportsRelativeMouse");relative.setAccessible(true);relative.setBoolean(session,true);
+        var device=RemoteVideoView.class.getDeclaredField("captureDevice");device.setAccessible(true);
+        try{instrumentation.runOnMainSync(()->{
+            RemoteVideoView video=new RemoteVideoView(instrumentation.getTargetContext(),session);
+            video.setMouseMode(RemoteCursor.Mode.GAME);
+            List<Boolean> capture=new ArrayList<>();video.captureChanged=capture::add;
+            for(int i=0;i<4;i++){
+                // No real input device or window capture is needed for a pending request.
+                try{device.setInt(video,42);}catch(Exception e){throw new AssertionError(e);}
+                video.mouseInput.hardwareButtons(7);video.mouseInput.virtualButton(RemoteMouseInput.LEFT,true);
+                video.inputDeviceRemoved(41);assertTrue(video.mouseInput.hasButton());
+                switch(i){
+                    case 0 -> assertTrue(video.unlockMouse());
+                    case 1 -> video.inputDeviceRemoved(42);
+                    case 2 -> video.getChildAt(1).onPointerCaptureChange(false);
+                    case 3 -> video.setPictureInPicture(true);
+                }
+                assertFalse(video.mouseInput.hasButton());assertFalse(video.unlockMouse());
+            }
+            assertEquals(List.of(false,false,false,false),capture);
+        });}finally{session.close();}
+    }
+    @Test public void capturedMotionRetainsFractionsUntilRelease(){
+        List<Packet> packets=new ArrayList<>();
+        RemoteMouseInput.CapturedMotion motion=new RemoteMouseInput.CapturedMotion((x,y)->packets.add(new Packet(x,y,0,0)));
+        for(int i=0;i<10;i++)motion.move(.4f,-.4f);
+        assertEquals(4,packets.size());
+        for(Packet packet:packets){assertEquals(1,packet.x,0);assertEquals(-1,packet.y,0);}
+        motion.move(.75f,-.75f);motion.reset();motion.move(.5f,-.5f);
+        assertEquals(4,packets.size());motion.move(.5f,0);
+        assertEquals(1,packets.get(4).x,0);assertEquals(0,packets.get(4).y,0);
+    }
+    private static void physical(RemoteVideoView video,int action,float x,int buttons){
+        long now=SystemClock.uptimeMillis();
+        MotionEvent.PointerProperties props=new MotionEvent.PointerProperties();props.id=0;props.toolType=MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords point=new MotionEvent.PointerCoords();point.x=x;point.y=150;
+        if(action==MotionEvent.ACTION_SCROLL)point.setAxisValue(MotionEvent.AXIS_VSCROLL,1);
+        MotionEvent event=MotionEvent.obtain(now,now,action,1,new MotionEvent.PointerProperties[]{props},
+                new MotionEvent.PointerCoords[]{point},0,buttons,1,1,7,0,android.view.InputDevice.SOURCE_MOUSE,0);
+        try{assertTrue(video.absoluteMouse(event));}finally{event.recycle();}
+    }
+    @Test public void smartHardwareClickKeepsCorrectedPointAcrossAllButtonEdges() throws Exception {
+        var instrumentation=InstrumentationRegistry.getInstrumentation();NativeSession session=session(instrumentation.getTargetContext());
+        JSONObject packet=new JSONObject("{\"type\":8,\"cursor_state\":{\"seq\":1,\"shape\":0,\"visible\":true,\"position_valid\":true,\"x\":0.25,\"y\":0.2}}");
+        try{instrumentation.runOnMainSync(()->{
+            RemoteVideoView video=new RemoteVideoView(instrumentation.getTargetContext(),session);
+            layout(video,400,300);video.videoSize(400,300);
+            physical(video,MotionEvent.ACTION_HOVER_MOVE,300,0);
+            assertEquals(.75f,(float)field(video.mouseInput,"x"),.0001f);
+            long now=SystemClock.elapsedRealtime();session.remoteCursor.noteInput(now-100,true);
+            assertTrue(session.remoteCursor.receive(packet,now));video.cursorChanged(0);
+            for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_BUTTON_PRESS,MotionEvent.ACTION_MOVE,
+                    MotionEvent.ACTION_BUTTON_RELEASE,MotionEvent.ACTION_UP,MotionEvent.ACTION_SCROLL}){
+                boolean down=action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_BUTTON_PRESS||action==MotionEvent.ACTION_MOVE;
+                physical(video,action,300,down?MotionEvent.BUTTON_PRIMARY:0);
+                assertEquals(down,video.mouseInput.hasButton());
+                assertEquals(.25f,(float)field(video.mouseInput,"x"),.0001f);
+                assertEquals(.2f,(float)field(video.mouseInput,"y"),.0001f);
+            }
+            physical(video,MotionEvent.ACTION_DOWN,300,1);physical(video,MotionEvent.ACTION_MOVE,320,1);
+            physical(video,MotionEvent.ACTION_UP,320,0);
+            assertEquals(.8f,(float)field(video.mouseInput,"x"),.0001f);
+            assertFalse(video.mouseInput.hasButton());
+        });}finally{session.close();}
+    }
+    @Test public void capturedMouseUsesSignedDeltasAndNeverTreatsTrackpadCoordinatesAsMotion(){
+        long now=SystemClock.uptimeMillis();List<Packet> packets=new ArrayList<>();
+        RemoteMouseInput.RelativeMotion send=(x,y)->packets.add(new Packet(x,y,0,0));
+        MotionEvent mouse=MotionEvent.obtain(now,now,MotionEvent.ACTION_MOVE,-5,7,0);
+        try{
+            mouse.setSource(android.view.InputDevice.SOURCE_MOUSE_RELATIVE);
+            mouse.addBatch(now+1,3,-2,1,1,0);
+            RemoteVideoView.capturedMotion(mouse,send);
+            assertEquals(2,packets.size());assertEquals(-5,packets.get(0).x,0);assertEquals(7,packets.get(0).y,0);
+            assertEquals(3,packets.get(1).x,0);assertEquals(-2,packets.get(1).y,0);
+        }finally{mouse.recycle();}
+        MotionEvent.PointerProperties props=new MotionEvent.PointerProperties();props.id=0;props.toolType=MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords point=new MotionEvent.PointerCoords();point.x=490;point.y=800;
+        for(int i=0;i<2;i++){
+            point.setAxisValue(MotionEvent.AXIS_RELATIVE_X,-2*i);point.setAxisValue(MotionEvent.AXIS_RELATIVE_Y,4*i);
+            MotionEvent pad=MotionEvent.obtain(now,now,MotionEvent.ACTION_MOVE,1,new MotionEvent.PointerProperties[]{props},
+                new MotionEvent.PointerCoords[]{point},0,0,1,1,1,0,android.view.InputDevice.SOURCE_TOUCHPAD,0);
+            try{RemoteVideoView.capturedMotion(pad,send);}finally{pad.recycle();}
+        }
+        assertEquals(3,packets.size());assertEquals(-2,packets.get(2).x,0);assertEquals(4,packets.get(2).y,0);
+    }
     private static void compact(SessionControls controls,boolean value){
         try{var method=SessionControls.class.getDeclaredMethod("setCompact",boolean.class);method.setAccessible(true);method.invoke(controls,value);}catch(Exception e){throw new AssertionError(e);}
     }
@@ -142,6 +295,51 @@ public class FixedMouseControlsTest {
         }
         long now=SystemClock.uptimeMillis();MotionEvent event=MotionEvent.obtain(now,now,action,points.length,properties,coordinates,0,0,1,1,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0);
         try{view.dispatchTouchEvent(event);}finally{event.recycle();}
+    }
+    @Test public void hostGesturesStartAtTheHotspotAndIgnoreFeedbackUntilRelease() throws Exception {
+        var instrumentation=InstrumentationRegistry.getInstrumentation();NativeSession session=session(instrumentation.getTargetContext());
+        JSONObject first=new JSONObject("{\"type\":8,\"cursor_state\":{\"seq\":1,\"shape\":0,\"visible\":true,\"position_valid\":true,\"x\":0.25,\"y\":0.2,\"visual_offset_x\":0.1}}");
+        JSONObject next=new JSONObject(first.toString());next.getJSONObject("cursor_state").put("seq",2).put("x",.8);
+        try{instrumentation.runOnMainSync(()->{
+            RemoteVideoView video=new RemoteVideoView(instrumentation.getTargetContext(),session);
+            layout(video,400,300);video.videoSize(400,300);video.setRelative(true);video.setMouseMode(RemoteCursor.Mode.HOST);
+            assertTrue(session.remoteCursor.receive(first,SystemClock.elapsedRealtime()));video.cursorChanged(0);
+            video.mouseInput.virtualButton(RemoteMouseInput.LEFT,true);
+            assertEquals(.25f,(float)field(video.mouseInput,"x"),.0001f);
+            assertTrue(session.remoteCursor.receive(next,SystemClock.elapsedRealtime()));video.cursorChanged(0);
+            video.mouseInput.drag(40,0);video.mouseInput.virtualButton(RemoteMouseInput.LEFT,false);
+            assertEquals(.35f,(float)field(video.mouseInput,"x"),.0001f);
+            video.mouseInput.scroll(1);assertEquals(.8f,(float)field(video.mouseInput,"x"),.0001f);
+            video.mouseInput.move(.4f,.5f);
+            multiTouch(video,MotionEvent.ACTION_DOWN,new float[][]{{170,100}});
+            assertEquals(.8f,(float)field(video.mouseInput,"x"),.0001f);
+            multiTouch(video,MotionEvent.ACTION_UP,new float[][]{{170,100}});
+        });}finally{session.close();}
+    }
+    @Test public void smartFeedbackWaitsForHeldButtonsAndAllFingersToLift() throws Exception {
+        var instrumentation=InstrumentationRegistry.getInstrumentation();NativeSession session=session(instrumentation.getTargetContext());
+        JSONObject packet=new JSONObject("{\"type\":8,\"cursor_state\":{\"seq\":1,\"shape\":0,\"visible\":true,\"position_valid\":true,\"x\":0.1,\"y\":0.2}}");
+        try{instrumentation.runOnMainSync(()->{
+            RemoteVideoView video=new RemoteVideoView(instrumentation.getTargetContext(),session);
+            layout(video,400,300);video.videoSize(400,300);video.setRelative(true);
+            video.mouseInput.move(.8f,.6f);video.mouseInput.virtualButton(RemoteMouseInput.LEFT,true);
+            RemoteCursor state=session.remoteCursor;long now=SystemClock.elapsedRealtime();
+            state.noteInput(now-100,true);assertTrue(state.receive(packet,now));video.cursorChanged(0);
+            assertEquals(.8f,(float)field(video.mouseInput,"x"),.0001f);
+            video.mouseInput.virtualButton(RemoteMouseInput.LEFT,false);
+            multiTouch(video,MotionEvent.ACTION_DOWN,new float[][]{{170,100}});
+            multiTouch(video,MotionEvent.ACTION_POINTER_DOWN|(1<<MotionEvent.ACTION_POINTER_INDEX_SHIFT),new float[][]{{170,100},{210,150}});
+            state.noteInput(now-100,false);video.cursorChanged(0);
+            assertEquals(.8f,(float)field(video.mouseInput,"x"),.0001f);
+            multiTouch(video,MotionEvent.ACTION_POINTER_UP|(1<<MotionEvent.ACTION_POINTER_INDEX_SHIFT),new float[][]{{170,100},{210,150}});
+            video.cursorChanged(0);assertEquals(.8f,(float)field(video.mouseInput,"x"),.0001f);
+            multiTouch(video,MotionEvent.ACTION_UP,new float[][]{{170,100}});
+            state.noteInput(now-100,false);video.cursorChanged(0);
+            assertEquals(.1f,(float)field(video.mouseInput,"x"),.0001f);assertEquals(.2f,(float)field(video.mouseInput,"y"),.0001f);
+            video.mouseInput.hardwareButtons(3);video.onWindowFocusChanged(false);
+            assertFalse(video.mouseInput.hasButton());assertFalse(state.fresh(SystemClock.elapsedRealtime()));
+            video.onWindowFocusChanged(true);assertFalse(state.fresh(SystemClock.elapsedRealtime()));
+        });}finally{session.close();}
     }
     @Test public void secondFingerReachesDesktopWhileFirstFingerHoldsFixedButton(){
         InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{

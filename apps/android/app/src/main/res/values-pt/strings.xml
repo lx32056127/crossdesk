@@ -210,6 +210,13 @@
     <string name="text_a560058e4729153f" formatted="false">"Nos dois modos, arraste com dois dedos para mover a visualização."</string>
     <string name="text_66062971234f422d" formatted="false">"Touchpad"</string>
     <string name="text_c421dc051bea3f11" formatted="false">"Rato relativo"</string>
+    <string name="text_3eaf0a92d52c64b9" formatted="false">"Modo do mouse"</string>
+    <string name="text_a541a8d749803a7b" formatted="false">"Mouse local"</string>
+    <string name="text_94d5b2a844138de8" formatted="false">"Mouse remoto"</string>
+    <string name="text_7d8a21ce843f35c3" formatted="false">"Mouse inteligente"</string>
+    <string name="text_c3bb8d28a71fac26" formatted="false">"Mouse para jogos"</string>
+    <string name="text_10a07873e14ba522" formatted="false">"Desbloquear o mouse"</string>
+    <string name="text_7e5578679f2c819c" formatted="false">"O mouse local agora está ativo"</string>
     <string name="text_de32e20193ad1042" formatted="false">"Entendi"</string>
     <string name="text_fac2a67ad87807c4" formatted="false">"OK"</string>
     <string name="text_36f33adaf0942634" formatted="false">"Confirmar"</string>
@@ -306,6 +313,7 @@
     <string name="text_e464b41fd5c45ba5" formatted="false">"Política de Privacidade"</string>
     <string name="text_554e957e8e3c00af" formatted="false">"A política de privacidade não pode ser lida temporariamente. Recuse-se a se conectar à Internet e reinstale o aplicativo."</string>
     <string name="text_7db2e189ecb01065" formatted="false">"Mudo"</string>
+    <string name="text_8bf8b9780d342816" formatted="false">"Volume"</string>
     <string name="text_296c632ec857a0ba" formatted="false">"Áudio"</string>
     <string name="text_0cadb49096a382e0" formatted="false">"Site do projeto"</string>
     <string name="text_3beca60bd0c654f7" formatted="false">"As visualizações podem conter informações pessoais ou de trabalho do computador remoto. Após ligá-lo, cada conexão salvará automaticamente uma imagem na máquina e a exibirá nas conexões recentes. Você pode fechar e limpar a qualquer momento."</string>

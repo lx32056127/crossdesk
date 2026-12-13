@@ -554,9 +554,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
         props = props_it->second;
       }
     }
-    if (!props) {
-      return;
-    }
+    if (!props || source_id != props->mouse_label_ || props->closing_) return;
 
     std::lock_guard lock(props->remote_cursor_state_mutex_);
     const uint32_t previous_seq = props->remote_cursor_state_.seq;
@@ -573,8 +571,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
           props->remote_cursor_state_.hidden_reason !=
               remote_action.cs.hidden_reason;
       CursorState merged = remote_action.cs;
-      if (!remote_action.cs.position_update &&
-          props->remote_cursor_state_received_) {
+      if (!remote_action.cs.position_update) {
         merged.position_valid = props->remote_cursor_state_.position_valid;
         merged.x = props->remote_cursor_state_.x;
         merged.y = props->remote_cursor_state_.y;
@@ -582,7 +579,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
       }
       props->remote_cursor_state_ = merged;
       props->remote_cursor_state_received_ = true;
-      props->cursor_presentation_.Observe(merged, SDL_GetTicks());
+      props->cursor_presentation_.Observe(merged, SDL_GetTicks(), remote_action.cursor_bitmap);
       if (changed) {
         LOG_DEBUG("Received cursor state: seq={}, visible={}, shape={}, "
                  "mode={}, reason={}",
@@ -624,6 +621,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
         std::lock_guard lock(props->remote_version_mutex_);
         props->remote_host_info_received_ = true;
         props->microphone_supported_ = remote_action.i.supports_microphone;
+        props->relative_mouse_supported_ = remote_action.i.supports_relative_mouse;
         props->remote_platform_ = remote_action.i.platform;
         props->recent_platform_ = remote_action.i.platform;
         props->remote_app_version_ = IsValidAppVersion(remote_action.i.app_version)
@@ -809,19 +807,20 @@ InputOutcome GuiRuntime::ApplyRemoteInput(const std::string& remote_id,
   }
   if (remote_action.type == ControlType::touch_frame)
     return devices_.ApplyTouch(remote_id, remote_action, display);
-  if (is_server_mode_ && remote_action.type == ControlType::mouse) {
-    std::lock_guard lock(remote_pointer_input_mutex_);
-    const auto now = std::chrono::steady_clock::now();
-    auto [position, first] = last_remote_pointer_input_time_.try_emplace(remote_id, now);
-    position->second = now;
-    if (first) LOG_INFO("Remote pointer input received");
-  }
-
   if (remote_action.type == ControlType::mouse) {
-    return devices_.ApplyRemoteMouse(remote_id, remote_action.m.flag,
+    const auto outcome = devices_.ApplyRemoteMouse(remote_id, remote_action.m.flag,
         [this, &remote_action, display] {
           return InjectRemoteMouse(remote_action, display);
         });
+    if (is_server_mode_) {
+      // A clamped or rejected move still needs a position correction.
+      std::lock_guard lock(remote_pointer_input_mutex_);
+      auto [position, first] = last_remote_pointer_input_time_.try_emplace(remote_id);
+      position->second = {std::chrono::steady_clock::now(),
+                          remote_action.cursor_feedback || remote_action.m.relative};
+      if (first) LOG_INFO("Remote pointer input received");
+    }
+    return outcome;
   } else if (remote_action.type == ControlType::keyboard) {
     return keyboard_.ApplyRemoteEvent(remote_id, remote_action);
   } else if (remote_action.type == ControlType::keyboard_state) {

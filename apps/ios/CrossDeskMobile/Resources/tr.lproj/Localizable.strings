@@ -202,6 +202,13 @@
 "画面采集帧率" = "Ekran yakalama kare hızı";
 "相对位置" = "Dokunmatik yüzey";
 "相对鼠标" = "Göreli fare";
+"鼠标模式" = "Fare modu";
+"主控鼠标" = "Yerel fare";
+"被控鼠标" = "Uzak fare";
+"智能鼠标" = "Akıllı fare";
+"游戏鼠标" = "Oyun faresi";
+"解锁鼠标" = "Fare kilidini aç";
+"已切换到主控鼠标" = "Yerel fareye geçildi";
 "知道了" = "Anladım";
 "确定" = "Tamam";
 "确认" = "Onayla";
@@ -281,6 +288,7 @@
 "隐私政策暂时无法读取，请拒绝联网并重新安装应用。" = "Gizlilik politikası şu anda okunamıyor. Ağ erişimini reddedin ve uygulamayı yeniden kurun.";
 "隐藏密码" = "Parolayı gizle";
 "静音" = "Sesi kapat";
+"音量" = "Ses düzeyi";
 "音频" = "Ses";
 "项目主页" = "Projenin ana sayfası";
 "预览可能包含远程电脑上的个人或工作信息。开启后，每次连接会自动将一张画面保存在本机并显示在最近连接中。你可以随时关闭并清除。" = "Önizlemeler uzak bilgisayardaki kişisel veya işle ilgili bilgileri içerebilir. Etkinleştirirseniz her bağlantıda bir ekran görüntüsü bu cihaza kaydedilir ve son bağlantılarda gösterilir. Bu özelliği istediğiniz zaman kapatabilir ve önizlemeleri silebilirsiniz.";

@@ -3,8 +3,34 @@
 #include <cmath>
 #include <limits>
 
+static void TestMouseFeedback() {
+  using namespace crossdesk;
+  for (int flag = MouseFlag::move; flag <= MouseFlag::wheel_horizontal; ++flag) {
+    RemoteAction action{};
+    action.type = mouse;
+    action.m = {.25f, .75f, 0, static_cast<MouseFlag>(flag)};
+    RemoteAction decoded{};
+    assert(decoded.from_json(action.to_json()) && !decoded.cursor_feedback);
+    action.cursor_feedback = true;
+    assert(decoded.from_json(action.to_json()) && decoded.cursor_feedback);
+    assert(decoded.m.flag == flag && !decoded.m.relative && decoded.m.x == .25f && decoded.m.y == .75f);
+    auto relative = android_controller::RelativeMouseMessage(flag, -5, 7, 0);
+    assert(decoded.from_json(relative) && decoded.m.relative && decoded.m.flag == flag);
+    assert(!decoded.cursor_feedback && decoded.m.x == 0 && decoded.m.y == 0);
+    assert(decoded.m.dx == (flag == MouseFlag::move ? -5 : 0) && decoded.m.dy == (flag == MouseFlag::move ? 7 : 0));
+  }
+  assert(android_controller::RelativeMouseMessage(-1, 0, 0, 0).empty());
+  assert(android_controller::RelativeMouseMessage(0, std::numeric_limits<float>::infinity(), 0, 0).empty());
+}
+
 int main() {
   using namespace crossdesk;
+  TestMouseFeedback();
+  assert(mobile_controller::IsPlaybackStream("audio", 5));
+  assert(mobile_controller::IsPlaybackStream(kAudioStream, sizeof(kAudioStream) - 1));
+  assert(!mobile_controller::IsPlaybackStream(kMicrophoneStream, sizeof(kMicrophoneStream) - 1));
+  assert(!mobile_controller::IsPlaybackStream("audio_extra", 11));
+  assert(!mobile_controller::IsPlaybackStream(nullptr, 0));
   for (int bitrate : {-1, 0, 1, 20, 100, 101}) {
     const auto message = mobile_controller::VideoSubscriptionMessage(2, 144, 0, bitrate, false, UINT32_MAX);
     const bool valid = bitrate >= 0 && bitrate <= 100;
@@ -22,11 +48,12 @@ int main() {
     auto bad = status; bad["request_id"] = id; assert(!mobile_controller::IsVideoSubscriptionStatus(bad));
   }
   status["accepted"] = "true"; assert(!mobile_controller::IsVideoSubscriptionStatus(status));
-  for (int quality = -1; quality <= 3; ++quality)
-    for (int rate : {0, 24, 30, 60, 120})
+  for (int quality = -1; quality <= 5; ++quality)
+    for (int rate : {0, 15, 24, 30, 60, 120, 144, 145})
       for (int preference = -1; preference <= 3; ++preference) {
         const auto message = android_controller::VideoSettingsMessage(quality, rate, preference, UINT32_MAX);
-        const bool valid = quality >= 0 && quality <= 2 && (rate == 30 || rate == 60 || rate == 120) && preference >= 0 && preference <= 2;
+        const bool valid = quality >= 0 && quality <= 4 && preference >= 0 && preference <= 2 &&
+                           (rate == 15 || rate == 30 || rate == 60 || rate == 120 || rate == 144);
         assert(message.empty() != valid);
         if (!valid) continue;
         // Decode the actual Android outgoing message with the desktop's wire parser.

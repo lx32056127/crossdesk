@@ -9,7 +9,8 @@ import { pasteboard, systemDateTime } from '@kit.BasicServicesKit';
 import { MobileStore, RecentDevice, SessionPreferences } from './MobileStore';
 import { MobilePlatform, MobileLifecycle } from './MobilePlatform';
 import { AnnouncementInbox, AnnouncementItem, AnnouncementRequest, AnnouncementResponse } from './AnnouncementInbox';
-import { VideoSettings, VideoValues, NetworkStatistics, NetworkReport, RecentPresence, PresenceMessage, asciiKey } from './ControllerModels';
+import { VideoSettings, VideoValues, NetworkStatistics, NetworkReport, RecentPresence, PresenceMessage, asciiKey,
+  MouseMode, RemoteCursor, CursorSample } from './ControllerModels';
 
 interface Command {
   contacts?: number[][];
@@ -20,10 +21,11 @@ interface Command {
   op: string; session?: number; connection?: number; server?: string; port?: number; identity?: string;
   logs?: string; certificates?: string; directory?: string; previewDirectory?: string; remote?: string; password?: string; expectedKey?: string; saved?: boolean; version?: string;
   id?: string; x?: number; y?: number; flag?: number; scroll?: number; code?: number; down?: boolean;
-  index?: number; muted?: boolean; visible?: boolean; text?: string; message?: Object; quality?: number; frameRate?: number;
+  index?: number; muted?: boolean; volume?: number; visible?: boolean; text?: string; message?: Object; quality?: number; frameRate?: number;
   preference?: number; blockLocalInput?: boolean; request?: number; path?: string; name?: string; body?: string; local?: boolean;
 }
 interface NativeEvent {
+  cursor?: CursorSample; displayId?: number;
   type: string; session: number; connection?: number; status?: number; controller?: boolean; generation?: number;
   id?: string; identity?: string; message?: Object; report?: NetworkReport; width?: number; height?: number;
   detail?: string; frame?: number; latency?: number; latencyCount?: number; text?: string; reason?: string; name?: string; progress?: number;
@@ -63,11 +65,18 @@ export class MobileState {
   ready: boolean = false;
   relative: boolean = true;
   virtualMouseVisible: boolean = true;
-  gameMode: boolean = false;
+  mouseMode: MouseMode = MouseMode.Smart;
+  remoteFallback: boolean = false;
+  get activeMouseMode(): MouseMode {
+    if ((this.mouseMode === MouseMode.Game && !this.supportsRelativeMouse) ||
+        (this.mouseMode === MouseMode.Remote && this.remoteFallback)) return MouseMode.Local;
+    return this.mouseMode;
+  }
   nativeTouch: boolean = false;
   profileDevice: string = '';
   devicePreferencesEnabled: boolean = false;
   muted: boolean = false;
+  audioVolume: number = 100;
   previews: boolean = false;
   videoPreference: number = 1;
   autoLandscape: boolean = false;
@@ -141,10 +150,13 @@ export class MobileController {
   presence: RecentPresence;
   inbox: AnnouncementInbox;
   releaseInput: () => void = () => {};
+  cursorChanged: () => void = () => {};
+  cursor: RemoteCursor = new RemoteCursor();
+  private fallbackAt: number = Infinity;
   private foreground: boolean = true;
   private context: common.UIAbilityContext;
   private timer: number = -1;
-  private seconds: number = 0;
+  private lastStats: number = 0;
   private session: number = 0;
   private connection: number = 0;
   private started: boolean = false;
@@ -202,10 +214,14 @@ export class MobileController {
       if (selected && !this.inbox.loading) this.state.announcement = this.inbox.items.find((item: AnnouncementItem) =>
         item.id === selected.id && item.revision === selected.revision); };
     MobileLifecycle.foreground = () => this.resume(); MobileLifecycle.background = () => this.background(); MobileLifecycle.destroy = () => this.destroy();
-    this.history(); this.timer = setInterval(() => this.poll(), 50);
+    this.history(); this.schedulePoll();
     if (!this.state.consent) this.state.modal = 'consent'; else this.resume();
   }
   private send(command: Command): void { bridge.mobileCommand(JSON.stringify(command)); }
+  private schedulePoll(): void {
+    if (this.timer >= 0) clearInterval(this.timer);
+    this.timer = setInterval(() => this.poll(), this.state.ready && this.foreground ? 16 : 50);
+  }
   scope(): string { return MobileStore.scope(this.state.server, Number(this.state.port)); }
   now(): number { return systemDateTime.getUptime(systemDateTime.TimeType.STARTUP, false); }
   toast(text: string): void { if (this.foreground) promptAction.showToast({ message: text, duration: 3000 }); else this.state.notice = text; }
@@ -220,12 +236,16 @@ export class MobileController {
     this.state.update = ''; this.state.updateStatus = ''; this.state.page = 'home'; this.state.modal = 'consent';
   }
   resume(): void {
-    this.foreground = true; this.platform.resume(); this.syncPrivacy();
+    const returning = !this.foreground && this.state.ready;
+    this.foreground = true;
+    if (returning) { this.schedulePoll(); this.fallbackAt = this.now() + RemoteCursor.EXPIRY; }
+    this.platform.resume(); this.syncPrivacy();
     if (this.state.consent) { this.ensureSignal(); this.send({op: 'verifySignaling', session: this.session}); this.checkLocal(); this.inbox.connect(this.state.signal === 1); }
     else this.state.modal = 'consent';
   }
   background(): void {
     this.foreground = false; this.uiEpoch++; this.release(); this.platform.background();
+    if (this.state.ready) { this.resetCursor(); this.schedulePoll(); }
     this.localVersionRequest = this.remoteVersionRequest = 0; this.checkingLocal = false; this.inbox.connect(false);
     if (!this.state.ready && !this.platform.choosing) { if (this.state.connecting) this.end(''); this.stopSignal(); }
   }
@@ -355,9 +375,11 @@ export class MobileController {
     this.resolutionScope = this.scope();
     this.state.deliveryStatus = '';
     this.state.connecting = true; this.state.ready = false; this.state.modal = 'connecting'; this.state.notice = '';
+    this.state.audioVolume = 100;
     this.state.muted = false; this.state.platform = ''; this.state.hostName = ''; this.state.receivedPath = this.state.receivedName = this.state.transfer = '';
     this.state.remoteClipboard = ''; this.state.displays = []; this.state.width = 16; this.state.height = 9; this.state.hasFrame = false;
     this.state.selectedDisplay = 0; this.state.viewportReset++; this.remoteVersion = ''; this.receivedHostInfo = false;
+    this.resetCursor();
     this.serviceAvailable = this.checkedRemote = this.sendingFile = false;
     this.previewEligible = this.state.previews; this.historySaved = false; this.previewSaved = this.previewPending = false; this.previewAttempts = 0;
     this.network = new NetworkStatistics();
@@ -384,13 +406,13 @@ export class MobileController {
     this.state.connecting = this.state.ready = false; this.state.page = 'home'; this.state.modal = ''; this.state.password = '';
     this.state.receivedPath = this.state.receivedName = this.state.remoteClipboard = this.state.clipboardText = ''; this.remoteVersionRequest = 0;
     if (this.settingsTimeout >= 0) clearTimeout(this.settingsTimeout); this.settingsTimeout = -1;
-    this.selectProfile('');
+    this.resetCursor(); this.schedulePoll(); this.selectProfile('');
     this.history(); if (reason) { this.state.notice = reason; this.state.modal = 'notice'; }
     if (this.foreground && this.state.consent) this.checkLocal();
   }
   release(): void { this.releaseInput(); this.send({ op: 'release' }); }
   gameInput(control: number, x: number, y: number, binding: number): void {
-    if (!this.state.ready || (control !== 0 && (!this.foreground || this.state.modal || (control === 2 && !this.state.supportsRelativeMouse)))) return;
+    if (!this.state.ready || (control !== 0 && (!this.foreground || this.state.modal || this.state.activeMouseMode !== MouseMode.Game))) return;
     this.send({ op: 'gameInput', flag: control, x: x, y: y, code: binding, connection: this.connection });
   }
   touchFrame(contacts: number[][]): void {
@@ -398,7 +420,30 @@ export class MobileController {
         (!this.state.supportsNativeTouch || !this.foreground || this.state.modal))) return;
     this.send({ op: 'touch', contacts: contacts, displayId: this.state.selectedDisplay, connection: this.connection });
   }
-  pointer(x: number, y: number, flag: number, scroll: number): void { if (this.state.modal === 'privacyUnlock') return; this.send({ op: 'pointer', x: x, y: y, flag: flag, scroll: scroll }); }
+  get viewOnly(): boolean { return !this.state.ready || !this.foreground || this.platform.pipActive; }
+  pointer(x: number, y: number, flag: number, scroll: number): void {
+    if (!this.state.ready || !this.foreground || this.state.modal === 'privacyUnlock' || this.state.activeMouseMode === MouseMode.Game) return;
+    this.cursor.input(x, y, this.now());
+    this.send({ op: 'pointer', connection: this.connection, x: x, y: y, flag: flag, scroll: scroll });
+  }
+  cursorPixels(id: number): ArrayBuffer {
+    return bridge.mobileCursorRgba(this.session, this.connection, id);
+  }
+  private resetCursor(): void {
+    this.cursor = new RemoteCursor(); this.state.remoteFallback = false;
+    this.fallbackAt = this.now() + RemoteCursor.EXPIRY;
+    this.cursorChanged();
+  }
+  private receiveCursor(sample: CursorSample): void {
+    const now = this.now();
+    if (!this.cursor.receive(sample, this.state.selectedDisplay, now)) return;
+    // A fresh position on another display is still feedback, not a reason to fall back to a local cursor.
+    if (sample.position_update && (this.cursor.onOtherDisplay(now) || this.cursor.target(MouseMode.Remote, now, false))) {
+      this.fallbackAt = now - sample.positionAge + RemoteCursor.EXPIRY;
+      if (this.state.remoteFallback) this.state.remoteFallback = false;
+    }
+    this.cursorChanged();
+  }
   physicalKey(code: number, down: boolean): void { if (this.state.modal === 'privacyUnlock') return; this.send({ op: 'key', code: code, down: down }); }
   key(code: number, down: boolean): void { if (this.state.modal === 'privacyUnlock') return; this.send({ op: 'virtualKey', code: code, down: down }); }
   chord(code: number, modifiers: number[] = []): void {
@@ -414,10 +459,22 @@ export class MobileController {
     this.state.virtualMouseVisible = value; this.saveSetting('virtualMouseVisible', value);
   }
   setRelative(value: boolean): void { this.release(); this.state.relative = value; this.saveSetting('relative', value); }
-  mute(): void { this.state.muted = !this.state.muted; this.platform.setMuted(this.state.muted); this.send({ op: 'mute', muted: this.state.muted }); }
+  mute(): void { this.setAudioVolume(this.state.muted ? this.state.audioVolume : 0); }
+  setAudioVolume(percent: number): void {
+    if (!this.state.ready || !Number.isFinite(percent)) return;
+    const volume = Math.min(100, Math.max(0, Math.round(percent)));
+    if (volume === (this.state.muted ? 0 : this.state.audioVolume)) return;
+    if (volume > 0) this.state.audioVolume = volume;
+    if (this.state.muted !== (volume === 0)) {
+      this.state.muted = volume === 0;
+      this.platform.setMuted(this.state.muted);
+    }
+    this.send({ op: 'mute', connection: this.connection, muted: this.state.muted, volume: this.state.audioVolume });
+  }
   selectDisplay(index: number): void {
     if (index < 0 || index >= this.state.displays.length) return;
-    this.release(); this.state.selectedDisplay = index; this.state.viewportReset++; this.state.hasFrame = false; this.network.reset();
+    this.release(); this.state.hasFrame = false; this.state.selectedDisplay = index; this.state.viewportReset++;
+    this.resetCursor(); this.network.reset();
     this.send({ op: 'display', index: index }); this.state.modal = ''; this.syncResolutions();
   }
   selectProfile(id: string): VideoSettings {
@@ -426,7 +483,9 @@ export class MobileController {
     this.state.relative = custom?.relative ?? this.store.flag('relative', true);
     this.state.virtualMouseVisible = custom?.virtualMouseVisible ?? this.store.flag('virtualMouseVisible', true);
     this.state.fixedPicture = custom?.fixedPicture ?? this.store.flag('fixedPicture');
-    this.state.gameMode = custom?.gameMode ?? this.store.flag('gameMode');
+    const legacy = (custom?.gameMode ?? this.store.flag('gameMode')) ? MouseMode.Game : MouseMode.Smart;
+    const mode = custom ? custom.mouseMode ?? legacy : this.store.number('mouseMode', legacy);
+    this.state.mouseMode = Number.isInteger(mode) && mode >= MouseMode.Local && mode <= MouseMode.Game ? mode : MouseMode.Smart;
     this.state.nativeTouch = custom?.nativeTouch ?? this.store.flag('nativeTouch');
     this.state.videoPreference = custom?.videoPreference ?? this.store.number('videoPreference', 1);
     this.state.defaultQuality = custom?.defaultQuality ?? this.store.number('defaultVideoQuality', -1);
@@ -440,7 +499,7 @@ export class MobileController {
   private sessionPreferences(): SessionPreferences {
     const s = this.state;
     return { relative: s.relative, virtualMouseVisible: s.virtualMouseVisible, fixedPicture: s.fixedPicture,
-      gameMode: s.gameMode, nativeTouch: s.nativeTouch, videoPreference: s.videoPreference,
+      mouseMode: s.mouseMode, nativeTouch: s.nativeTouch, videoPreference: s.videoPreference,
       defaultQuality: s.defaultQuality, defaultRate: s.defaultRate };
   }
   setDevicePreferencesEnabled(enabled: boolean): void {
@@ -454,7 +513,31 @@ export class MobileController {
       this.store.setSessionPreferences(this.scope(), this.state.profileDevice, this.sessionPreferences());
     else this.store.put(key, value);
   }
-  setGameMode(value: boolean): void { this.state.gameMode = value; this.saveSetting('gameMode', value); }
+  setMouseMode(mode: MouseMode): void {
+    if (!Number.isInteger(mode) || mode < MouseMode.Local || mode > MouseMode.Game) return;
+    if (this.state.ready && mode === MouseMode.Game && !this.state.supportsRelativeMouse) {
+      this.unlockMouse(); return;
+    }
+    if (this.state.ready) {
+      this.release();
+      if (mode !== MouseMode.Game && this.state.nativeTouch && this.state.supportsNativeTouch) this.setNativeTouch(false);
+    }
+    this.state.remoteFallback = false;
+    const now = this.now();
+    if (!this.cursor.onOtherDisplay(now) && !this.cursor.target(MouseMode.Remote, now, false))
+      this.fallbackAt = now + RemoteCursor.EXPIRY;
+    this.state.mouseMode = mode; this.saveSetting('mouseMode', mode);
+    this.cursorChanged();
+  }
+  unlockMouse(): void {
+    this.setMouseMode(MouseMode.Local);
+    this.toast(tr("已切换到主控鼠标"));
+  }
+  private checkGameSupport(): void {
+    if (!this.state.ready || !this.receivedHostInfo || this.state.mouseMode !== MouseMode.Game || this.state.supportsRelativeMouse) return;
+    this.release(); this.state.mouseMode = MouseMode.Local;
+    this.toast(tr("已切换到主控鼠标"));
+  }
   setNativeTouch(value: boolean): void { this.state.nativeTouch = value; this.saveSetting('nativeTouch', value); }
   setDefaultQuality(value: number): void { this.state.defaultQuality = value; this.saveSetting('defaultVideoQuality', value); }
   setDefaultRate(value: number): void { this.state.defaultRate = value; this.saveSetting('defaultVideoRate', value); }
@@ -625,9 +708,17 @@ export class MobileController {
   private poll(): void {
     try { const events = JSON.parse(bridge.mobilePoll()) as NativeEvent[]; events.forEach((event: NativeEvent) => this.event(event)); }
     catch { this.state.signalText = tr("原生通信库不可用，请重新构建并安装"); }
-    if (++this.seconds % 20 === 0) {
+    const now = this.now();
+    if (this.state.ready && this.foreground) {
+      if (this.cursor.tick(now)) this.cursorChanged();
+      if (this.state.mouseMode === MouseMode.Remote && !this.state.remoteFallback && now >= this.fallbackAt) {
+        this.state.remoteFallback = true; this.toast(tr("已切换到主控鼠标"));
+      }
+    }
+    if (now - this.lastStats >= 1000) {
+      this.lastStats = now;
       if (this.state.ready) this.syncPrivacy();
-      this.state.networkTime = this.now(); this.presence.tick(this.state.networkTime); this.history();
+      this.state.networkTime = now; this.presence.tick(this.state.networkTime); this.history();
     }
   }
   private event(e: NativeEvent): void {
@@ -669,6 +760,8 @@ export class MobileController {
         else this.end(reasons[e.status ?? 0] ?? tr("连接已结束"));
       }
     } else if (e.type === 'ended') this.end(e.reason ?? '');
+    else if (e.type === 'cursor' && e.cursor && this.state.ready && this.foreground &&
+      e.connection === this.connection && e.displayId === this.state.selectedDisplay) this.receiveCursor(e.cursor);
     else if (e.type === 'data' && e.message) this.data(e.message as ControlData);
     else if (e.type === 'frame') {
       this.state.hasFrame = true;
@@ -723,6 +816,7 @@ export class MobileController {
         this.history();
       }
     }).catch(() => this.toast(tr("密码保存失败，本次连接仍可使用")));
+    this.schedulePoll(); this.fallbackAt = this.now() + RemoteCursor.EXPIRY; this.checkGameSupport();
     this.platform.connected(this.state.autoLandscape);
     this.syncResolutions();
     if (this.video.supported && this.video.requestId === 0) this.sendVideo(this.video.selection, 0);
@@ -750,7 +844,7 @@ export class MobileController {
       if (!this.resolutions.pending && this.resolutionTimeout >= 0) clearTimeout(this.resolutionTimeout);
       this.syncResolutions(); return;
     }
-    if (message.host_info) {
+    if (message.type === 3 && message.host_info) {
       const info = message.host_info;
       this.state.supportsNativeTouch = info.supports_native_touch === true;
       this.state.supportsRelativeMouse = info.supports_relative_mouse === true;
@@ -760,7 +854,7 @@ export class MobileController {
       this.store.metadata(this.scope(), this.connectingId, info.host_name, info.platform);
       const supported = this.video.supported; this.video.support(info.supports_video_settings === true, info.supports_high_frame_rate === true); this.syncVideo();
       if (this.state.ready && this.video.supported && !supported) this.sendVideo(this.video.selection, 0);
-      this.receivedHostInfo = true; this.remoteVersion = info.app_version; this.checkRemote(info.app_version);
+      this.receivedHostInfo = true; this.checkGameSupport(); this.remoteVersion = info.app_version; this.checkRemote(info.app_version);
     }
   }
 }

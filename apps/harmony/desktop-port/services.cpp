@@ -146,6 +146,11 @@ bool SDL_BindAudioStream(uint32_t id, SDL_AudioStream* stream) {
   if (id == 1 && stream && stream->player.Start()) return true;
   service_error = "OH_AudioRenderer initialization failed"; return false;
 }
+bool SDL_SetAudioStreamGain(SDL_AudioStream* stream, float gain) {
+  if (!stream || !(gain >= 0.0f && gain <= 1.0f)) return false;
+  stream->player.SetVolume(static_cast<int>(gain * 100.0f + 0.5f));
+  return true;
+}
 bool SDL_PutAudioStreamData(SDL_AudioStream* stream, const void* data, int size) {
   if (!stream || !data || size <= 0) return false;
   stream->player.Push(static_cast<const char*>(data), size); return true;

@@ -7,6 +7,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CGRemoteOperation.h>
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -181,12 +182,32 @@ std::vector<KnownCursor> BuildKnownCursors() {
   return cursors;
 }
 
-RemoteCursorShape ShapeFromMacCursor(NSCursor* cursor) {
-  CursorFingerprint fingerprint;
-  if (!FingerprintCursor(cursor, &fingerprint)) {
-    return RemoteCursorShape::default_cursor;
-  }
+CursorBitmap ReadMacCursorBitmap(NSCursor* cursor) {
+  // Quartz positions, the display bounds and NSCursor.hotSpot use points.
+  // Rasterize at the same scale, including when the image has a Retina rep.
+  const NSSize size = cursor.image.size;
+  const NSPoint hotspot = cursor.hotSpot;
+  if (!(size.width >= 1 && size.width <= CursorBitmap::kMaxSide &&
+        size.height >= 1 && size.height <= CursorBitmap::kMaxSide &&
+        hotspot.x >= 0 && hotspot.x < size.width && hotspot.y >= 0 && hotspot.y < size.height)) return {};
+  const int width = int(std::ceil(size.width)), height = int(std::ceil(size.height));
+  NSRect rect = {NSZeroPoint, size};
+  CGImageRef image = [cursor.image CGImageForProposedRect:&rect context:nil hints:nil];
+  if (!image) return {};
+  std::vector<uint32_t> pixels(size_t(width) * height);
+  CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+  if (!rgb) return {};
+  CGContextRef context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, rgb,
+      uint32_t(kCGBitmapByteOrder32Host) | uint32_t(kCGImageAlphaPremultipliedFirst));
+  CGColorSpaceRelease(rgb);
+  if (!context) return {};
+  CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+  CGContextRelease(context);
+  for (auto& pixel : pixels) pixel = CursorBitmap::StraightArgb(pixel);
+  return CursorBitmap::Encode(width, height, int(hotspot.x), int(hotspot.y), pixels);
+}
 
+RemoteCursorShape ShapeFromMacCursor(const CursorFingerprint& fingerprint) {
   // Sampling begins from the UI tick, after AppKit has initialized its cursor
   // catalog. Cache those fingerprints because only the current cursor needs
   // to be decoded on subsequent frames.
@@ -199,7 +220,11 @@ RemoteCursorShape ShapeFromMacCursor(NSCursor* cursor) {
 
 }  // namespace
 
-struct CursorStateProvider::Impl {};
+struct CursorStateProvider::Impl {
+  CursorFingerprint fingerprint;
+  NSSize size = NSZeroSize;
+  RemoteCursorShape shape = RemoteCursorShape::default_cursor;
+};
 
 CursorStateProvider::CursorStateProvider() : impl_(std::make_unique<Impl>()) {}
 CursorStateProvider::~CursorStateProvider() = default;
@@ -218,15 +243,33 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
 
   state->seq = 0;
   state->visible = visible && cursor != nil;
-  state->shape = state->visible ? ShapeFromMacCursor(cursor)
-                                : RemoteCursorShape::none;
+  state->bitmap_id = 0;
+  state->shape = state->visible ? RemoteCursorShape::default_cursor : RemoteCursorShape::none;
+  CursorFingerprint sample;
+  if (state->visible && FingerprintCursor(cursor, &sample)) {
+    if (!SameCursor(sample, impl_->fingerprint) || !NSEqualSizes(cursor.image.size, impl_->size)) {
+      impl_->fingerprint = sample;
+      impl_->size = cursor.image.size;
+      impl_->shape = ShapeFromMacCursor(sample);
+      bitmap_ = ReadMacCursorBitmap(cursor);
+    }
+    state->shape = impl_->shape;
+  } else {
+    impl_->size = NSZeroSize;
+    bitmap_ = {};
+  }
   ResetCursorPosition(state);
   CGEventRef event = CGEventCreate(nullptr);
   if (event) {
     const CGPoint location = CGEventGetLocation(event);
     NormalizeCursorPosition(location.x, location.y, displays,
                             preferred_display, state);
-    if (state->position_valid && state->visible &&
+    if (state->position_valid && !bitmap_.argb_runs.empty()) {
+      bitmap_.source_width = displays[state->display_id].width;
+      bitmap_.source_height = displays[state->display_id].height;
+      if (bitmap_.Valid()) state->bitmap_id = bitmap_.Id();
+    }
+    if (state->position_valid && state->visible && !state->bitmap_id &&
         state->shape == RemoteCursorShape::default_cursor &&
         state->display_id >= 0 &&
         state->display_id < static_cast<int>(displays.size())) {

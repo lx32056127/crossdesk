@@ -34,6 +34,33 @@ struct CursorBitmap {
     }
     return total==size_t(width)*height;
   }
+  // XFixes and Quartz supply premultiplied pixels. Convert before encoding
+  // so a receiver does not multiply antialiased edges by alpha a second time.
+  static uint32_t StraightArgb(uint32_t value) {
+    const uint32_t alpha = value >> 24;
+    if (!alpha) return 0;
+    if (alpha == 255) return value;
+    const auto channel = [=](unsigned shift) {
+      return std::min(255u, (((value >> shift) & 255u) * 255u + alpha / 2) / alpha);
+    };
+    return (alpha << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
+  }
+  // UI backends consume straight RGBA bytes, independent of host byte order.
+  std::vector<uint8_t> DecodeRgba() const {
+    if (!Valid()) return {};
+    std::vector<uint8_t> rgba;
+    rgba.reserve(size_t(width) * height * 4);
+    const auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+    const auto byte = [&](size_t i) {
+      return uint8_t(digit(argb_runs[i]) * 16 + digit(argb_runs[i + 1]));
+    };
+    for (size_t i = 0; i < argb_runs.size(); i += 10) {
+      const uint8_t pixel[] = {byte(i + 4), byte(i + 6), byte(i + 8), byte(i + 2)};
+      for (int count = byte(i); count; --count)
+        rgba.insert(rgba.end(), pixel, pixel + 4);
+    }
+    return rgba;
+  }
   uint32_t Id() const {
     if(argb_runs.empty())return 0;
     uint32_t hash=2166136261u;

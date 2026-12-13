@@ -22,6 +22,7 @@
 #endif
 #ifdef _WIN32
 #include <nlohmann/json.hpp>
+#include "platform/windows/input/keyboard/keyboard_capturer.h"
 #include "platform/windows/screen_capturer/screen_capturer_win.h"
 #include "platform/windows/screen_capturer/screen_capturer_dxgi.h"
 #include "service_host.h"
@@ -676,6 +677,13 @@ int SessionDeviceManager::StartKeyboardCapturer() {
     return 0;
   }
 
+#ifdef _WIN32
+  // Transfer already forwarded presses before the capture thread starts. A
+  // long press must not leave Alt+Tab or Win+D on the controlling desktop.
+  const auto inherited = owner_.keyboard_.WindowKeysForCapture();
+  static_cast<PlatformKeyboardCapturer*>(keyboard_capturer_)->InheritWindowKeys(inherited);
+  captured_keyboard_inputs_.Clear(inherited);
+#endif
   keyboard_capturer_->SetLocalFullscreenCallback([](void* context) {
     static_cast<SessionDeviceManager*>(context)->RequestFullscreenToggle();
   });
@@ -698,8 +706,7 @@ int SessionDeviceManager::StartKeyboardCapturer() {
     LOG_WARN(
         "Start keyboard capturer failed, falling back to Slint keyboard events");
   } else {
-    // The native backend now owns the physical modifier edges. Its queued
-    // presses must follow the release of any Shift inferred from window input.
+    // Native capture now owns the physical modifier edges.
     owner_.keyboard_.ReleaseInferredWindowShift();
     LOG_INFO("Start keyboard capturer with native input");
   }
@@ -775,8 +782,18 @@ void SessionDeviceManager::ClearAudio(const std::string& remote_id) {
   if (output_streams_.empty()) DestroyAudioOutput();
 }
 
+void SessionDeviceManager::SetAudioVolume(const std::string& remote_id, int percent) {
+  const auto found = output_streams_.find(remote_id);
+  if (found == output_streams_.end()) return;
+  if (!SDL_SetAudioStreamGain(found->second, percent / 100.0f)) {
+    LOG_ERROR("Failed to set playback gain: {}", SDL_GetError());
+    ClearAudio(remote_id);
+  }
+}
+
 void SessionDeviceManager::PushAudio(const std::string& remote_id,
-                                     const char *data, size_t size) {
+                                     const char *data, size_t size,
+                                     int volume_percent) {
   if (!data || size == 0 || owner_.unattended_host_) return;
   if (InitializeAudioOutput() != 0) return;
   auto found = output_streams_.find(remote_id);
@@ -791,8 +808,9 @@ void SessionDeviceManager::PushAudio(const std::string& remote_id,
       if (output_streams_.empty()) DestroyAudioOutput();
       return;
     }
-    if (!SDL_BindAudioStream(output_device_, stream)) {
-      LOG_ERROR("Failed to bind output stream: {}", SDL_GetError());
+    if (!SDL_BindAudioStream(output_device_, stream) ||
+        !SDL_SetAudioStreamGain(stream, volume_percent / 100.0f)) {
+      LOG_ERROR("Failed to initialize output stream: {}", SDL_GetError());
       SDL_DestroyAudioStream(stream);
       if (output_streams_.empty()) DestroyAudioOutput();
       return;
@@ -949,7 +967,7 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
 
   if (owner_.start_keyboard_capturer_ && owner_.focus_on_stream_window_ &&
       !owner_.privacy_.Snapshot().input_blocked) {
-    // Keep repeats and releases with the window handler that saw the press.
+    // The local fullscreen shortcut keeps its own F release.
     const bool can_start_hook = !window_shortcut_in_progress;
 #if defined(_WIN32) || defined(__OHOS__)
     if (can_start_hook && owner_.keyboard_capturer_is_started_ &&
@@ -959,7 +977,9 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
       // A transient installation failure or stalled hook must not leave
       // system shortcuts in the window-event fallback until focus changes.
       StopKeyboardCapturer();
+#ifndef _WIN32
       owner_.keyboard_.ForceReleasePressedKeys();
+#endif
     }
 #endif
     if (can_start_hook && !owner_.keyboard_capturer_is_started_ &&
@@ -981,12 +1001,15 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
       }
       DrainCapturedKeyboardInput();
     }
-    // Window input remains active while a held shortcut delays the first hook.
-    if (owner_.keyboard_capturer_is_started_ || window_shortcut_in_progress)
+#ifdef _WIN32
+    if (owner_.keyboard_capturer_uses_window_events_ || !owner_.keyboard_capturer_is_started_)
+      owner_.keyboard_.CheckWindowKeyReleases();
+#endif
+    if (owner_.keyboard_capturer_is_started_ || !can_start_hook)
       owner_.keyboard_.SendHeartbeat(false);
   } else if (owner_.keyboard_capturer_is_started_) {
-    owner_.keyboard_.ForceReleasePressedKeys();
     StopKeyboardCapturer();
+    owner_.keyboard_.ForceReleasePressedKeys();
   }
 
   owner_.keyboard_.CheckRemoteTimeouts();

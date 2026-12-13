@@ -108,6 +108,7 @@ bool CursorHasVisiblePixel(const XFixesCursorImage& image) {
 
 struct CursorStateProvider::Impl {
   unsigned long cursor_serial=0;
+  std::shared_ptr<const CursorBitmap> portal_bitmap;
   const bool wayland = IsWaylandSession();
   Display* display = XOpenDisplay(nullptr);
   LinuxPointerPresence pointer_presence;
@@ -134,6 +135,18 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
     state->shape = shared.shape;
     state->render_mode = shared.render_mode;
     state->hidden_reason = shared.hidden_reason;
+    if (shared.position.Valid()) {
+      state->position_valid = true;
+      state->display_id = 0;  // The portal exposes a single capture stream.
+      state->x = float(shared.position.x) / shared.position.width;
+      state->y = float(shared.position.y) / shared.position.height;
+    }
+    if (shared.bitmap != impl_->portal_bitmap || !shared.bitmap) {
+      impl_->portal_bitmap = shared.bitmap;
+      bitmap_ = shared.bitmap ? *shared.bitmap : CursorBitmap{};
+      impl_->cursor_serial = 0;
+    }
+    state->bitmap_id = bitmap_.Id();
     if (state->render_mode == CursorRenderMode::hidden &&
         impl_->pointer_presence.NoPointingDevice(nullptr, true)) {
       state->hidden_reason = CursorHiddenReason::no_pointing_device;
@@ -144,6 +157,10 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
   // Linux may use X11 capture even in a Wayland session. Only an active
   // portal publishes shared state; preserve X11 sampling for that backend.
   if (!impl_->display) return false;
+  if (impl_->portal_bitmap) {
+    impl_->portal_bitmap.reset();
+    bitmap_ = {};
+  }
 
   XFixesCursorImage* image = XFixesGetCursorImage(impl_->display);
   if (!image) return false;
@@ -166,9 +183,7 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
     if(impl_->cursor_serial!=image->cursor_serial || bitmap_.argb_runs.empty()) {
       std::vector<uint32_t> pixels(size_t(image->width)*image->height);
       for(size_t i=0;i<pixels.size();++i) {
-        uint32_t value=uint32_t(image->pixels[i]); unsigned a=value>>24;
-        auto channel=[&](int shift){return a?std::min(255u,((value>>shift)&255)*255/a):0;};
-        pixels[i]=(a<<24)|(channel(16)<<16)|(channel(8)<<8)|channel(0);
+        pixels[i] = CursorBitmap::StraightArgb(uint32_t(image->pixels[i]));
       }
       bitmap_=CursorBitmap::Encode(image->width,image->height,image->xhot,image->yhot,pixels);
       impl_->cursor_serial=image->cursor_serial;

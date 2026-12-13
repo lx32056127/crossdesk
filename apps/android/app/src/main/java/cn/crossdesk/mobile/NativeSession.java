@@ -620,10 +620,12 @@ final class NativeSession implements AutoCloseable {
                     if(info!=null){
                         supportsTextInput=info.optBoolean("supports_text_input",false);
                         supportsNativeTouch = info.optBoolean("supports_native_touch", false);
-                        supportsRelativeMouse = info.optBoolean("supports_relative_mouse", false);
+                        boolean relative = info.optBoolean("supports_relative_mouse", false);
+                        // Release on the RTC queue before the capability gate starts rejecting relative events.
+                        if (supportsRelativeMouse && !relative && connected && !viewOnlyOnRtc) nReleaseRelativeMouse(handle);
+                        supportsRelativeMouse = relative;
                     }
                     ui(() -> {
-                        if(info!=null)remoteCursor.platform=info.optString("platform","");
                         if(event.optInt("type",-1)==8){
                             if(remoteCursor.receive(event,android.os.SystemClock.elapsedRealtime()))listener.cursorChanged();
                             return;
@@ -771,9 +773,14 @@ final class NativeSession implements AutoCloseable {
     }
     boolean supportsRelativeMouse() { return supportsRelativeMouse; }
     void gameInput(int control, float x, float y, int binding) {
+        // Snapshot on the UI thread. A legacy mapped button may be the first
+        // input after an independent host move or an idle smart correction.
+        boolean useHost = control >= 3 && x != 0 && binding < 0 && !supportsRelativeMouse &&
+                remoteCursor.useHostPosition(android.os.SystemClock.elapsedRealtime(), false);
+        float pointerX = useHost ? remoteCursor.x : -1, pointerY = useHost ? remoteCursor.y : -1;
         execute(() -> {
             if (connected && !viewOnlyOnRtc && (control != 2 || supportsRelativeMouse))
-                nGameInput(handle, control, x, y, binding, supportsRelativeMouse);
+                nGameInput(handle, control, x, y, binding, supportsRelativeMouse, pointerX, pointerY);
         });
     }
     void key(int code, boolean down) { execute(() -> { if (connected && !viewOnlyOnRtc) nKey(handle, code, down); }); }
@@ -807,7 +814,16 @@ final class NativeSession implements AutoCloseable {
         });
         return true;
     }
+    int audioVolume() {
+        AudioPlayer player = audio;
+        return player == null ? 100 : player.volume();
+    }
+    void setAudioVolume(int percent) {
+        AudioPlayer player = audio;
+        if (player != null) player.setVolume(percent);
+    }
     void control(int type, int value) {
+        if (type == 4) remoteCursor.selectDisplay(value);
         AudioPlayer player = audio;
         if (type == 2 && player != null) player.setEnabled(value != 0);
         execute(() -> {
@@ -864,6 +880,8 @@ final class NativeSession implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true; microphoneForeground = false;
+        if (Looper.myLooper() == Looper.getMainLooper()) remoteCursor.invalidate();
+        else main.post(remoteCursor::invalidate);
         filesVisible(false);
         main.removeCallbacks(timeout);main.removeCallbacks(statisticsTick);main.removeCallbacks(fileTick);main.removeCallbacks(microphoneTick);main.removeCallbacks(powerTick);main.removeCallbacks(tcpForwardTick);main.removeCallbacks(gamepadTick);
         gamepadForeground = false; gamepadInput.foreground(false);
@@ -890,8 +908,10 @@ final class NativeSession implements AutoCloseable {
     private static native void nReady(long handle,byte[] displayResolutions);
     private static native void nTouch(long handle, int display, float[] points);
     private static native void nPointer(long handle, float x, float y, int flag, int wheel);
-    private static native void nGameInput(long handle, int control, float x, float y, int binding, boolean relative);
+    private static native void nGameInput(long handle, int control, float x, float y, int binding,
+                                          boolean relative, float pointerX, float pointerY);
     private static native void nPointerRelative(long handle,int flag,float dx,float dy,int wheel);
+    private static native void nReleaseRelativeMouse(long handle);
     private static native void nKey(long handle, int code, boolean down);
     private static native void nText(long handle,byte[] text);
     private static native void nControl(long handle, int type, int value);

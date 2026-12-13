@@ -18,7 +18,7 @@
 #include "device_controller.h"
 #include "keyboard_state.h"
 #include "windows_fullscreen_shortcut.h"
-#include "windows_raw_keyboard_guard.h"
+#include "../windows_raw_keyboard_guard.h"
 
 namespace crossdesk {
 
@@ -27,6 +27,8 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   PlatformKeyboardCapturer() = default;
   ~PlatformKeyboardCapturer() override;
 
+  // Called on the UI thread before Hook starts its capture thread.
+  void InheritWindowKeys(const PressedKeys& keys);
   int Hook(OnKeyAction on_key_action, void* user_ptr) override;
   int Unhook() override;
   bool IsHookActive() const override;
@@ -61,7 +63,7 @@ class PlatformKeyboardCapturer final : public KeyboardCapturer {
   WindowsFullscreenShortcut fullscreen_shortcut_;
   HHOOK retired_hook_ = nullptr;
   std::array<bool, 256> local_keys_down_{};
-  std::array<KeyboardKey, 256> captured_keys_{};
+  PressedKeys captured_keys_;
   std::thread capture_thread_;
   DWORD capture_thread_id_ = 0;
   bool capture_start_complete_ = false;

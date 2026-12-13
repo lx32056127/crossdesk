@@ -44,6 +44,10 @@ bool PlatformKeyboardCapturer::IsHookActive() const {
   return GetTickCount64() - last_pump_tick < kHookStallTimeoutMs;
 }
 
+void PlatformKeyboardCapturer::InheritWindowKeys(const PressedKeys& keys) {
+  if (!capture_thread_.joinable()) captured_keys_ = keys;
+}
+
 int PlatformKeyboardCapturer::Hook(OnKeyAction on_key_action, void* user_ptr) {
   if (capture_thread_.joinable()) {
     return IsHookActive() ? 0 : -1;
@@ -113,7 +117,7 @@ int PlatformKeyboardCapturer::Unhook() {
   user_ptr_ = nullptr;
   capture_window_ = nullptr;
   local_keys_down_.fill(false);
-  captured_keys_.fill({});
+  captured_keys_.clear();
   fullscreen_shortcut_.Reset();
   return 0;
 }
@@ -126,13 +130,29 @@ void PlatformKeyboardCapturer::SnapshotLocalKeys() {
   for (int code = VK_BACK; code < 0xFF; ++code)
     local_keys_down_[code] = (GetAsyncKeyState(code) & 0x8000) != 0;
   fullscreen_shortcut_.Reset(local_keys_down_[VK_LCONTROL] && local_keys_down_[VK_RMENU]);
-  if (GetForegroundWindow() == capture_window_) ForwardLocalModifiers();
+  // A release already posted to the old window will no longer be forwarded
+  // by Slint. Check after installation, before the hook starts pumping input.
+  if (GetForegroundWindow() != capture_window_) {
+    ReleaseCapturedKeys();
+    return;
+  }
+  for (const bool modifiers : {false, true}) {
+    for (auto it = captured_keys_.begin(); it != captured_keys_.end();) {
+      const auto key = (it++)->second;
+      if (!local_keys_down_[key.key_code] && IsKeyboardModifier(key.key_code) == modifiers)
+        ForwardKey(key.key_code, false, key.scan_code, key.extended);
+    }
+  }
+  ForwardLocalModifiers();
 }
 
 void PlatformKeyboardCapturer::ForwardKey(int code, bool down,
                                          uint32_t scan_code, bool extended) {
-  captured_keys_[code] = down ? KeyboardKey{code, scan_code, extended}
-                              : KeyboardKey{};
+  const int slot = KeyboardKeySlot(code, scan_code, extended);
+  if (down)
+    captured_keys_[slot] = {code, scan_code, extended};
+  else
+    captured_keys_.erase(slot);
   on_key_action_(code, down, scan_code, extended, user_ptr_);
 }
 
@@ -145,14 +165,14 @@ void PlatformKeyboardCapturer::ForwardLocalModifiers() {
     if (!local_keys_down_[code]) continue;
     // A release in another desktop can be invisible to this hook. Confirm
     // the inherited modifier before using it for a new remote shortcut.
-    const auto captured = captured_keys_[code];
+    const auto captured = captured_keys_.find(code);
     if ((GetAsyncKeyState(code) & 0x8000) == 0) {
       local_keys_down_[code] = false;
-      if (captured.key_code)
-        ForwardKey(code, false, captured.scan_code, captured.extended);
+      if (captured != captured_keys_.end())
+        ForwardKey(code, false, captured->second.scan_code, captured->second.extended);
       continue;
     }
-    if (captured.key_code) continue;
+    if (captured != captured_keys_.end()) continue;
     const UINT scan = MapVirtualKeyW(code, MAPVK_VK_TO_VSC_EX);
     ForwardKey(code, true, scan & 0xFF, (scan & 0xFF00) != 0);
   }
@@ -160,8 +180,9 @@ void PlatformKeyboardCapturer::ForwardLocalModifiers() {
 
 void PlatformKeyboardCapturer::ReleaseCapturedKeys() {
   for (const bool modifiers : {false, true}) {
-    for (const auto key : captured_keys_) {
-      if (key.key_code != 0 && IsKeyboardModifier(key.key_code) == modifiers)
+    for (auto it = captured_keys_.begin(); it != captured_keys_.end();) {
+      const auto key = (it++)->second;
+      if (IsKeyboardModifier(key.key_code) == modifiers)
         ForwardKey(key.key_code, false, key.scan_code, key.extended);
     }
   }
@@ -211,6 +232,22 @@ bool PlatformKeyboardCapturer::RenewKeyboardHook() {
     ReleaseCapturedKeys();
     SnapshotLocalKeys();
     LOG_WARN("Reset captured keys after keyboard capture recovery");
+  } else if (previous) {
+    // A focus switch can hide the release even if no key was typed in the
+    // other window. Only inherited presses can be checked via async state.
+    if (GetForegroundWindow() != capture_window_) {
+      ReleaseCapturedKeys();
+    } else {
+      for (auto it = captured_keys_.begin(); it != captured_keys_.end();) {
+        const auto key = (it++)->second;
+        if (!IsKeyboardModifier(key.key_code) && local_keys_down_[key.key_code] &&
+            !(GetAsyncKeyState(key.key_code) & 0x8000)) {
+          local_keys_down_[key.key_code] = false;
+          ForwardKey(key.key_code, false, key.scan_code, key.extended);
+        }
+      }
+      ForwardLocalModifiers();
+    }
   }
   last_hook_pump_tick_.store(GetTickCount64());
   hook_active_.store(true);
@@ -264,7 +301,7 @@ void PlatformKeyboardCapturer::CaptureThreadMain() {
   }
 
   LOG_INFO("Keyboard hook capture started, thread_id={}", thread_id);
-  while (true) {
+  while (!stop_requested_.load()) {
     const BOOL get_message_result = GetMessageW(&message, nullptr, 0, 0);
     if (get_message_result <= 0) {
       if (get_message_result < 0) {
@@ -331,7 +368,7 @@ bool PlatformKeyboardCapturer::HandleKeyboardInput(
   if (key_code == VK_SHIFT || key_code == VK_CONTROL || key_code == VK_MENU) {
     const UINT normalized =
         MapVirtualKeyW(mapped_scan_code, MAPVK_VSC_TO_VK_EX);
-    if (normalized != 0) {
+    if (normalized >= VK_BACK && normalized < 0xFF) {
       key_code = static_cast<int>(normalized);
     }
   }
@@ -346,7 +383,21 @@ bool PlatformKeyboardCapturer::HandleKeyboardInput(
     return false;
   }
   if (is_down) ForwardLocalModifiers();
-  const auto held = [this](int vk) { return captured_keys_[vk].key_code != 0; };
+  if (!IsValidKeyboardKey(key_code, keyboard.scanCode)) return false;
+  const auto held = [&](int vk) {
+    return captured_keys_.count(KeyboardKeySlot(vk, keyboard.scanCode, extended)) != 0;
+  };
+  // A layout or Num Lock change can relabel repeats as well as the release.
+  // Keep all of them attached to the original physical press.
+  if (!held(key_code) && keyboard.scanCode && key_code != VK_PACKET) {
+    for (const auto& [_, key] : captured_keys_) {
+      if (key.key_code != VK_PACKET &&
+          key.scan_code == keyboard.scanCode && key.extended == extended) {
+        key_code = key.key_code;
+        break;
+      }
+    }
+  }
   const bool repeat = is_down && (held(key_code) || local_keys_down_[key_code]);
   if (fullscreen_shortcut_.Handle(key_code, is_down, repeat, keyboard.time, held,
                                   [this] { return RequestLocalFullscreen(user_ptr_); }))
@@ -355,9 +406,20 @@ bool PlatformKeyboardCapturer::HandleKeyboardInput(
   // this event. A modifier press that bypassed capture therefore still
   // needs this release locally, even if the hook owns a remote press too.
   const bool release_local = !is_down &&
-      (local_keys_down_[key_code] || captured_keys_[key_code].key_code == 0 ||
+      (local_keys_down_[key_code] || !held(key_code) ||
        (IsKeyboardModifier(key_code) &&
         (GetAsyncKeyState(key_code) & 0x8000) != 0));
+  if (local_keys_down_[key_code] && !held(key_code) && key_code != VK_PACKET) {
+    // Slint cannot distinguish keypad Enter/navigation from the other cluster.
+    // Use the inherited mapping for both repeats and the eventual release.
+    for (const auto& [_, key] : captured_keys_) {
+      if (key.key_code == key_code) {
+        if (!is_down) local_keys_down_[key_code] = false;
+        ForwardKey(key_code, is_down, key.scan_code, key.extended);
+        return !release_local;
+      }
+    }
+  }
   if (!is_down) local_keys_down_[key_code] = false;
   ForwardKey(key_code, is_down, keyboard.scanCode, extended);
   return !release_local;
@@ -382,7 +444,15 @@ int PlatformKeyboardCapturer::SendKeyboardCommand(int key_code, bool is_down,
           ? static_cast<UINT>(scan_code & 0xFF) | (extended ? 0xE000u : 0u)
           : MapVirtualKeyW(static_cast<UINT>(key_code), MAPVK_VK_TO_VSC_EX);
 
-  if (scan_code != 0 && !prefer_vk) {
+  if (key_code == VK_PACKET) {
+    // Unicode keyboard packets carry a UTF-16 unit, not a hardware scan code.
+    if (!scan_code || scan_code > 0xFFFF) {
+      SetLastError(ERROR_INVALID_PARAMETER);
+      return -1;
+    }
+    input.ki.wScan = static_cast<WORD>(scan_code);
+    input.ki.dwFlags = KEYEVENTF_UNICODE;
+  } else if (scan_code != 0 && !prefer_vk) {
     input.ki.wVk = 0;
     input.ki.wScan = static_cast<WORD>(scan_code & 0xFF);
     input.ki.dwFlags |= KEYEVENTF_SCANCODE;

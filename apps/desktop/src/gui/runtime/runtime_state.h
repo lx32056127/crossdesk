@@ -221,12 +221,12 @@ struct ConnectionState {
   std::map<std::pair<std::shared_ptr<Thumbnail>, std::string>, IncomingHistory>
       pending_controller_history_;
   std::unordered_set<std::string> codec_status_controllers_;
-  // Cursor position is sampled asynchronously after remote mouse input has
-  // been injected. Remember the input source so the sampled position is not
-  // immediately echoed back to that same controller as stale feedback.
+  struct PointerInput {
+    std::chrono::steady_clock::time_point applied{};
+    bool feedback = false;
+  };
   std::mutex remote_pointer_input_mutex_;
-  std::unordered_map<std::string, std::chrono::steady_clock::time_point>
-      last_remote_pointer_input_time_;
+  std::unordered_map<std::string, PointerInput> last_remote_pointer_input_time_;
   std::string selected_server_remote_id_;
   std::mutex pending_presence_probe_mutex_;
   bool pending_presence_probe_ = false;

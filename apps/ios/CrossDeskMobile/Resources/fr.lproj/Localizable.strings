@@ -202,6 +202,13 @@
 "画面采集帧率" = "Fréquence d'images de capture vidéo";
 "相对位置" = "Pavé tactile";
 "相对鼠标" = "Souris relative";
+"鼠标模式" = "Mode souris";
+"主控鼠标" = "Souris locale";
+"被控鼠标" = "Souris distante";
+"智能鼠标" = "Souris intelligente";
+"游戏鼠标" = "Souris de jeu";
+"解锁鼠标" = "Déverrouiller la souris";
+"已切换到主控鼠标" = "La souris locale est maintenant active";
 "知道了" = "Compris";
 "确定" = "D'accord";
 "确认" = "Confirmer";
@@ -281,6 +288,7 @@
 "隐私政策暂时无法读取，请拒绝联网并重新安装应用。" = "La politique de confidentialité ne peut pas être lue temporairement. Veuillez refuser de vous connecter à Internet et réinstaller l'application.";
 "隐藏密码" = "Masquer le mot de passe";
 "静音" = "Muet";
+"音量" = "Volume";
 "音频" = "Audio";
 "项目主页" = "Site Web du projet";
 "预览可能包含远程电脑上的个人或工作信息。开启后，每次连接会自动将一张画面保存在本机并显示在最近连接中。你可以随时关闭并清除。" = "Les aperçus peuvent contenir des informations personnelles ou professionnelles provenant de l'ordinateur distant. Après l'avoir allumé, chaque connexion enregistrera automatiquement une image sur la machine et l'affichera dans les connexions récentes. Vous pouvez fermer et effacer à tout moment.";

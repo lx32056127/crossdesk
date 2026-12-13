@@ -652,6 +652,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void sessionScreen(int orientationMode){
         installRoot("session",true);remoteOrientation.begin(orientationMode,fullScreenRemoteOrientation());video=new RemoteVideoView(this,session);video.setRelative(sessionDefaults.getBoolean("relativeMouse",true));
         video.setFixedPicture(sessionDefaults.getBoolean(FIXED_PICTURE, false));
+        video.cursorChanged(selectedDisplay);
+        video.refreshCursorVisibility();
         // Video, cursor and touch input must share the area inside system bars
         // and display cutouts; fitting to the outer canvas hides image edges.
         safeArea.addView(video,0,new FrameLayout.LayoutParams(-1,-1));
@@ -678,6 +680,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 if (session == null) return;
                 releaseKeys();
                 session.setViewOnly(enabled);
+                if (video != null) video.refreshCursorVisibility();
                 session.setGamepadForeground(activityResumed && !isInPictureInPictureMode());
             }
             public void sendFile(){chooseFile();}public void saveFile(){saveReceivedFile();}public void secureAttention(){MainActivity.this.secureAttention();}
@@ -696,11 +699,22 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void key(int code){sendKeyChord(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){sendKeyChord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
-            public void mute(){muted=!muted;if(session!=null)session.control(2,muted?0:1);controls.setMuted(muted);if(videoSettings.bitrateSupported)updateVideoSettings(videoSettings.selection);}
+            public void mute(){if(session!=null)volume(muted ? session.audioVolume() : 0);}
+            public void volume(int percent){
+                if (session == null) return;
+                if (percent > 0) session.setAudioVolume(percent);
+                boolean silence = percent <= 0;
+                if (muted != silence) {
+                    muted = silence;
+                    session.control(2, muted ? 0 : 1);
+                    if (videoSettings.bitrateSupported) updateVideoSettings(videoSettings.selection);
+                }
+                controls.setAudioVolume(muted ? 0 : session.audioVolume());
+            }
             public void mouse(){boolean relative=!sessionDefaults.getBoolean("relativeMouse",true);sessionDefaults.edit().putBoolean("relativeMouse",relative).apply();video.setRelative(relative);controls.setRelative(relative);}
             public void displayResolution(RemoteDisplayResolutions.Mode mode){updateDisplayResolution(mode);}
             public void videoSettings(int field,int value){RemoteVideoSettings.Values old=MainActivity.this.videoSettings.selection;updateVideoSettings(field==2?loadVideoProfile(value):new RemoteVideoSettings.Values(field==0?value:old.quality,field==1?value:old.frameRate,old.preference,field==3?value:old.bitrateMbps));}
-        });controls.setHostPlatform(hostPlatform);controls.setRelative(sessionDefaults.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });controls.setHostPlatform(hostPlatform);controls.setRelative(sessionDefaults.getBoolean("relativeMouse",true));controls.setAudioVolume(muted ? 0 : session.audioVolume());controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.attachGamePad(session,video);
         controls.setVirtualMouseVisible(new VirtualMousePreference(sessionDefaults).visible());
         controls.setViewOnly(session.viewOnly());
@@ -2006,6 +2020,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         // A disabled or unselected controller must not become remote arrow keys.
         if (GamepadInput.supported(event.getDevice())) return super.dispatchKeyEvent(event);
         int keyCode = event.getKeyCode(), deviceId = event.getDeviceId();
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && event.getAction() == KeyEvent.ACTION_DOWN &&
+                video != null && video.unlockMouse()) return true;
         if (event.getAction() == KeyEvent.ACTION_UP) {
             // Release the original route even if the modifier state or focused view changed.
             return physicalKeyboard.up(deviceId, keyCode) || super.dispatchKeyEvent(event);
@@ -2041,7 +2057,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void releaseKeys() { physicalKeyboard.releaseAll(); }
     private void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
-    private void back(){if(controls!=null&&(controls.closeMenu()||controls.closeKeyboard()))return;pageHost.finish();if(session!=null){if(ready)confirmDisconnect();else end("");}else if(backAction!=null)navigateBack();else if(page.equals("home")&&homeTab!=0)resetHomeTab();else finish();}
+    private void back(){if(video!=null&&video.unlockMouse())return;if(controls!=null&&(controls.closeMenu()||controls.closeKeyboard()))return;pageHost.finish();if(session!=null){if(ready)confirmDisconnect();else end("");}else if(backAction!=null)navigateBack();else if(page.equals("home")&&homeTab!=0)resetHomeTab();else finish();}
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (session != null) session.setGamepadFocused(focus);
@@ -2132,7 +2148,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             remoteOrientation.restore(retained.lockedOrientation, fullScreenRemoteOrientation());
         }
         if(retained.width>0&&retained.height>0)videoSize(retained.width,retained.height);
-        if(controls!=null){controls.setHostPlatform(hostPlatform);controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);controls.fileStatus(retained.fileStatus,receivedFile!=null);}
+        if(controls!=null){controls.setHostPlatform(hostPlatform);controls.setAudioVolume(muted ? 0 : session.audioVolume());controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);controls.fileStatus(retained.fileStatus,receivedFile!=null);}
         retained.setBackground(false);signaling(signalState,localIdentity);
         return true;
     }

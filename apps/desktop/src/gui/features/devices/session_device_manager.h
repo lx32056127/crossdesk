@@ -110,7 +110,9 @@ public:
   // stream so SDL mixes simultaneous playback and muting clears only that peer.
   // Open the output on the first frame and close it after the last stream ends.
   void ClearAudio(const std::string& remote_id);
-  void PushAudio(const std::string& remote_id, const char *data, size_t size);
+  void SetAudioVolume(const std::string& remote_id, int percent);
+  void PushAudio(const std::string& remote_id, const char *data, size_t size,
+                 int volume_percent);
 
   bool SupportsTextInput() const;
   bool SendTextCommand(const std::string& text);

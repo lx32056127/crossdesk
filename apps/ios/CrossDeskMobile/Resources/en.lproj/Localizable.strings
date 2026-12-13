@@ -202,6 +202,13 @@
 "画面采集帧率" = "Video Capture Frame Rate";
 "相对位置" = "Trackpad";
 "相对鼠标" = "Relative mouse";
+"鼠标模式" = "Mouse mode";
+"主控鼠标" = "Local mouse";
+"被控鼠标" = "Remote mouse";
+"智能鼠标" = "Smart mouse";
+"游戏鼠标" = "Game mouse";
+"解锁鼠标" = "Unlock mouse";
+"已切换到主控鼠标" = "Switched to local mouse";
 "知道了" = "Got it";
 "确定" = "OK";
 "确认" = "Confirm";
@@ -281,6 +288,7 @@
 "隐私政策暂时无法读取，请拒绝联网并重新安装应用。" = "The privacy policy cannot be read temporarily. Please refuse to connect to the Internet and reinstall the application.";
 "隐藏密码" = "Hide password";
 "静音" = "Mute";
+"音量" = "Volume";
 "音频" = "Audio";
 "项目主页" = "Project website";
 "预览可能包含远程电脑上的个人或工作信息。开启后，每次连接会自动将一张画面保存在本机并显示在最近连接中。你可以随时关闭并清除。" = "Previews may contain personal or work information from the remote computer. After turning it on, each connection will automatically save a picture on the machine and display it in recent connections. You can close and clear at any time.";

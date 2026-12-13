@@ -13,6 +13,13 @@ namespace localization {
 namespace detail {
 struct TranslationRow { const char* key; const char* text[12]; };
 inline constexpr TranslationRow kTranslationRows[] = {
+  {"鼠标模式", {"鼠标模式", "Mouse mode", "Режим мыши", "滑鼠模式", "マウスモード", "마우스 모드", "Mausmodus", "Mode souris", "Modo de ratón", "Modo do mouse", "Fare modu", "מצב עכבר"}},
+  {"主控鼠标", {"主控鼠标", "Local mouse", "Локальная мышь", "主控滑鼠", "ローカルマウス", "로컬 마우스", "Lokale Maus", "Souris locale", "Ratón local", "Mouse local", "Yerel fare", "עכבר מקומי"}},
+  {"被控鼠标", {"被控鼠标", "Remote mouse", "Удалённая мышь", "被控滑鼠", "リモートマウス", "원격 마우스", "Remote-Maus", "Souris distante", "Ratón remoto", "Mouse remoto", "Uzak fare", "עכבר מרוחק"}},
+  {"智能鼠标", {"智能鼠标", "Smart mouse", "Умная мышь", "智慧滑鼠", "スマートマウス", "스마트 마우스", "Intelligente Maus", "Souris intelligente", "Ratón inteligente", "Mouse inteligente", "Akıllı fare", "עכבר חכם"}},
+  {"游戏鼠标", {"游戏鼠标", "Game mouse", "Игровая мышь", "遊戲滑鼠", "ゲーム用マウス", "게임용 마우스", "Gaming-Maus", "Souris de jeu", "Ratón para juegos", "Mouse para jogos", "Oyun faresi", "עכבר למשחקים"}},
+  {"解锁鼠标", {"解锁鼠标", "Unlock mouse", "Разблокировать мышь", "解鎖滑鼠", "マウスのロックを解除", "마우스 잠금 해제", "Maus entsperren", "Déverrouiller la souris", "Desbloquear el ratón", "Desbloquear o mouse", "Fare kilidini aç", "ביטול נעילת העכבר"}},
+  {"已切换到主控鼠标", {"已切换到主控鼠标", "Switched to local mouse", "Теперь используется локальная мышь", "已切換至主控滑鼠", "ローカルマウスに切り替えました", "로컬 마우스로 전환했습니다", "Zur lokalen Maus gewechselt", "La souris locale est maintenant active", "Se ha cambiado al ratón local", "O mouse local agora está ativo", "Yerel fareye geçildi", "בוצע מעבר לעכבר המקומי"}},
   {"鼠标灵敏度", {"鼠标灵敏度", "Pointer sensitivity", "Чувствительность указателя", "滑鼠靈敏度", "ポインターの感度", "포인터 민감도", "Zeigerempfindlichkeit", "Sensibilité du pointeur", "Sensibilidad del puntero", "Sensibilidade do ponteiro", "İşaretçi hassasiyeti", "רגישות הסמן"}},
   {"滚轮灵敏度", {"滚轮灵敏度", "Scroll sensitivity", "Чувствительность прокрутки", "滾輪靈敏度", "スクロールの感度", "스크롤 민감도", "Scroll-Empfindlichkeit", "Sensibilité du défilement", "Sensibilidad de desplazamiento", "Sensibilidade da rolagem", "Kaydırma hassasiyeti", "רגישות הגלילה"}},
   {"", {"", " ", " ", "", "", "", "", "", "", "", "", " "}},
@@ -489,6 +496,7 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"隐藏网络状态", {"隐藏网络状态", "Hide network status", "Скрыть состояние сети", "隱藏網路狀態", "ネットワークステータスを非表示にする", "네트워크 상태 숨기기", "Netzwerkstatus ausblenden", "Masquer l'état du réseau", "Ocultar estado de la red", "Ocultar status da rede", "Ağ durumunu gizle", "הסתרת מצב הרשת"}},
   {"需要密码", {"需要密码", "Password required", "Нужен пароль", "需要密碼", "パスワードが必要です", "비밀번호가 필요합니다", "Passwort erforderlich", "Mot de passe requis", "Se requiere contraseña", "Senha necessária", "Parola gerekli", "נדרשת סיסמה"}},
   {"静音", {"静音", "Mute", "Без звука", "靜音", "ミュート", "음소거", "Stumm", "Muet", "Silencio", "Mudo", "Sesi kapat", "השתקה"}},
+  {"音量", {"音量", "Volume", "Громкость", "音量", "音量", "볼륨", "Lautstärke", "Volume", "Volumen", "Volume", "Ses düzeyi", "עוצמת קול"}},
   {"音频", {"音频", "Audio", "Аудио", "音訊", "オーディオ", "오디오", "Audio", "Audio", "Audio", "Áudio", "Ses", "שמע"}},
   {"项目主页", {"项目主页", "Project website", "Сайт проекта", "專案主頁", "プロジェクトWebサイト", "프로젝트 홈페이지", "Projektwebsite", "Site Web du projet", "Sitio web del proyecto", "Site do projeto", "Projenin ana sayfası", "אתר הפרויקט"}},
   {"验证密码中...", {"验证密码中...", "Validating password...", "Проверка пароля...", "驗證密碼中...", "パスワードを検証中...", "비밀번호 확인 중...", "Passwort wird validiert...", "Validation du mot de passe...", "Validando contraseña...", "Validando senha...", "Parola doğrulanıyor…", "מאמת סיסמה..."}},
@@ -673,6 +681,13 @@ inline constexpr TranslationRow kTranslationRows[] = {
 
 struct NamedTranslation { const char* name; const char* literal; };
 inline constexpr NamedTranslation kNamedTranslations[] = {
+  {"cursor_mode", "鼠标模式"},
+  {"cursor_local", "主控鼠标"},
+  {"cursor_remote", "被控鼠标"},
+  {"cursor_smart", "智能鼠标"},
+  {"cursor_game", "游戏鼠标"},
+  {"cursor_unlock", "解锁鼠标"},
+  {"cursor_fallback", "已切换到主控鼠标"},
   {"mouse_sensitivity", "鼠标灵敏度"},
   {"wheel_sensitivity", "滚轮灵敏度"},
   {"window_minimize", "最小化"},
@@ -1274,6 +1289,13 @@ inline constexpr const char* kSlintLiterals[] = {
 }  // namespace detail
 
 #define CROSSDESK_LOCALIZATION_ALL(X) \
+  X(cursor_mode) \
+  X(cursor_local) \
+  X(cursor_remote) \
+  X(cursor_smart) \
+  X(cursor_game) \
+  X(cursor_unlock) \
+  X(cursor_fallback) \
   X(mouse_sensitivity) \
   X(wheel_sensitivity) \
   X(window_minimize) \

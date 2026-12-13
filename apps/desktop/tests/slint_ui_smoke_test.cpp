@@ -1218,6 +1218,13 @@ int main() {
     return 9;
   }
 
+  // This click targets the single-line layout. The default title and message
+  // can wrap to several lines depending on the system font and locale.
+  auto &stream_strings = stream->global<crossdesk::ui::StreamStrings>();
+  const auto title = stream_strings.get_remote_update_title();
+  const auto message = stream_strings.get_remote_update();
+  stream_strings.set_remote_update_title("Update");
+  stream_strings.set_remote_update("Update the remote device.");
   stream->set_remote_update_visible(true);
   const auto notice_button = slint::LogicalPosition(slint::Point<float>{
       764.0f, stream->get_video_area_top() + notice_y - 24.0f + 124.0f});
@@ -1271,7 +1278,8 @@ int main() {
   stream->invoke_switch_display(1);
   assert(display_switched);
 
-  auto &stream_strings = stream->global<crossdesk::ui::StreamStrings>();
+  stream_strings.set_remote_update_title(title);
+  stream_strings.set_remote_update(message);
   stream_strings.set_select_display("Select Display");
   stream_strings.set_expand_control("Expand Control Bar");
   assert(std::string(stream_strings.get_select_display()) == "Select Display");

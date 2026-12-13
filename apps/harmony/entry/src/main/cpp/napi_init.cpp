@@ -1,5 +1,6 @@
 #include <napi/native_api.h>
 #include "mobile_session.h"
+#include <cstring>
 #include <string>
 
 namespace {
@@ -81,6 +82,25 @@ napi_value Poll(napi_env env, napi_callback_info) {
   napi_value result;
   napi_create_string_utf8(env, data.data(), data.size(), &result); return result;
 }
+napi_value CursorRgba(napi_env env, napi_callback_info info) {
+  size_t count = 3;
+  napi_value args[3], result;
+  int64_t session, connection;
+  uint32_t bitmap_id;
+  if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+      napi_get_value_int64(env, args[0], &session) != napi_ok || session < 0 ||
+      napi_get_value_int64(env, args[1], &connection) != napi_ok || connection < 0 ||
+      napi_get_value_uint32(env, args[2], &bitmap_id) != napi_ok) {
+    napi_throw_type_error(env, nullptr, "Invalid cursor request"); return nullptr;
+  }
+  const auto pixels = crossdesk::harmony::MobileCursorRgba(session, connection, bitmap_id);
+  void* buffer = nullptr;
+  if (napi_create_arraybuffer(env, pixels.size(), &buffer, &result) != napi_ok) {
+    napi_throw_error(env, nullptr, "Cursor buffer unavailable"); return nullptr;
+  }
+  if (!pixels.empty()) std::memcpy(buffer, pixels.data(), pixels.size());
+  return result;
+}
 napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor properties[] = {
     {"mobileDirectEndpoint", nullptr, DirectEndpoint, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -88,6 +108,7 @@ napi_value Init(napi_env env, napi_value exports) {
     {"mobileTrustInfo", nullptr, TrustInfo, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"mobileGameLayout", nullptr, GameLayout, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"mobileCommand", nullptr, Command, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"mobileCursorRgba", nullptr, CursorRgba, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"mobilePoll", nullptr, Poll, nullptr, nullptr, nullptr, napi_default, nullptr}};
   napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties);
   napi_add_env_cleanup_hook(env, [](void*) {

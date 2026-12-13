@@ -210,6 +210,13 @@
     <string name="text_a560058e4729153f" formatted="false">"Dans les deux modes, faites glisser deux doigts pour déplacer la vue."</string>
     <string name="text_66062971234f422d" formatted="false">"Pavé tactile"</string>
     <string name="text_c421dc051bea3f11" formatted="false">"Souris relative"</string>
+    <string name="text_3eaf0a92d52c64b9" formatted="false">"Mode souris"</string>
+    <string name="text_a541a8d749803a7b" formatted="false">"Souris locale"</string>
+    <string name="text_94d5b2a844138de8" formatted="false">"Souris distante"</string>
+    <string name="text_7d8a21ce843f35c3" formatted="false">"Souris intelligente"</string>
+    <string name="text_c3bb8d28a71fac26" formatted="false">"Souris de jeu"</string>
+    <string name="text_10a07873e14ba522" formatted="false">"Déverrouiller la souris"</string>
+    <string name="text_7e5578679f2c819c" formatted="false">"La souris locale est maintenant active"</string>
     <string name="text_de32e20193ad1042" formatted="false">"Compris"</string>
     <string name="text_fac2a67ad87807c4" formatted="false">"D\'accord"</string>
     <string name="text_36f33adaf0942634" formatted="false">"Confirmer"</string>
@@ -306,6 +313,7 @@
     <string name="text_e464b41fd5c45ba5" formatted="false">"Politique de confidentialité"</string>
     <string name="text_554e957e8e3c00af" formatted="false">"La politique de confidentialité ne peut pas être lue temporairement. Veuillez refuser de vous connecter à Internet et réinstaller l\'application."</string>
     <string name="text_7db2e189ecb01065" formatted="false">"Muet"</string>
+    <string name="text_8bf8b9780d342816" formatted="false">"Volume"</string>
     <string name="text_296c632ec857a0ba" formatted="false">"Audio"</string>
     <string name="text_0cadb49096a382e0" formatted="false">"Site Web du projet"</string>
     <string name="text_3beca60bd0c654f7" formatted="false">"Les aperçus peuvent contenir des informations personnelles ou professionnelles provenant de l\'ordinateur distant. Après l\'avoir allumé, chaque connexion enregistrera automatiquement une image sur la machine et l\'affichera dans les connexions récentes. Vous pouvez fermer et effacer à tout moment."</string>

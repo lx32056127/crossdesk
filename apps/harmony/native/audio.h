@@ -19,11 +19,13 @@ class AudioPlayer {
   ~AudioPlayer() { Stop(); }
   bool Start();
   void Stop();
+  void SetVolume(int percent);
   void Push(const char* data, size_t size);
  private:
   OH_AudioRenderer* renderer_ = nullptr;
   std::mutex mutex_;
   std::deque<uint8_t> queue_;
+  int volume_percent_ = 100;
   uint64_t rendered_bytes_ = 0;
 };
 

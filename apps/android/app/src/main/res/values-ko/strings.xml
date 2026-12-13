@@ -210,6 +210,13 @@
     <string name="text_a560058e4729153f" formatted="false">"두 모드 모두 두 손가락으로 화면을 끌어 이동할 수 있습니다."</string>
     <string name="text_66062971234f422d" formatted="false">"트랙패드"</string>
     <string name="text_c421dc051bea3f11" formatted="false">"상대 마우스"</string>
+    <string name="text_3eaf0a92d52c64b9" formatted="false">"마우스 모드"</string>
+    <string name="text_a541a8d749803a7b" formatted="false">"로컬 마우스"</string>
+    <string name="text_94d5b2a844138de8" formatted="false">"원격 마우스"</string>
+    <string name="text_7d8a21ce843f35c3" formatted="false">"스마트 마우스"</string>
+    <string name="text_c3bb8d28a71fac26" formatted="false">"게임용 마우스"</string>
+    <string name="text_10a07873e14ba522" formatted="false">"마우스 잠금 해제"</string>
+    <string name="text_7e5578679f2c819c" formatted="false">"로컬 마우스로 전환했습니다"</string>
     <string name="text_de32e20193ad1042" formatted="false">"알겠습니다"</string>
     <string name="text_fac2a67ad87807c4" formatted="false">"알았어"</string>
     <string name="text_36f33adaf0942634" formatted="false">"확인"</string>
@@ -306,6 +313,7 @@
     <string name="text_e464b41fd5c45ba5" formatted="false">"개인정보 보호정책"</string>
     <string name="text_554e957e8e3c00af" formatted="false">"개인정보취급방침은 일시적으로 열람할 수 없습니다. 인터넷 연결을 거부하고 애플리케이션을 다시 설치하십시오."</string>
     <string name="text_7db2e189ecb01065" formatted="false">"음소거"</string>
+    <string name="text_8bf8b9780d342816" formatted="false">"볼륨"</string>
     <string name="text_296c632ec857a0ba" formatted="false">"오디오"</string>
     <string name="text_0cadb49096a382e0" formatted="false">"프로젝트 홈페이지"</string>
     <string name="text_3beca60bd0c654f7" formatted="false">"미리보기에는 원격 컴퓨터의 개인 정보나 업무 정보가 포함될 수 있습니다. 전원을 켜면 각 연결이 자동으로 기기에 사진을 저장하고 최근 연결에 표시됩니다. 언제든지 닫고 지울 수 있습니다."</string>

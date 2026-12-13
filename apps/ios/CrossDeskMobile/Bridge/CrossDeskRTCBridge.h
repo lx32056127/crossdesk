@@ -81,6 +81,25 @@ typedef struct {
   CrossDeskTraversalMode traversalMode;
 } CrossDeskNetworkStats;
 
+/// Bitmap pixels travel separately in an owned RGBA buffer, only on image updates.
+typedef struct {
+  NSTimeInterval receivedUptime;
+  uint32_t sequence;
+  BOOL visible;
+  NSInteger shape;
+  NSInteger renderMode;
+  NSInteger hiddenReason;
+  BOOL positionUpdate;
+  BOOL positionValid;
+  float x, y;
+  float visualOffsetX, visualOffsetY;
+  NSInteger displayIndex;
+  uint32_t bitmapID;
+  NSInteger width, height;
+  NSInteger hotspotX, hotspotY;
+  NSInteger sourceWidth, sourceHeight;
+} CrossDeskCursorState;
+
 @protocol CrossDeskRTCBridgeDelegate <NSObject>
 @optional
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
@@ -139,16 +158,9 @@ typedef struct {
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didFailAnnouncementRequest:(NSString *)requestID;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
-    didReceiveCursorVisible:(BOOL)visible
-                      shape:(NSInteger)shape
-             positionUpdate:(BOOL)positionUpdate
-              positionValid:(BOOL)positionValid
-                          x:(float)x
-                          y:(float)y
-              visualOffsetX:(float)visualOffsetX
-              visualOffsetY:(float)visualOffsetY
-               displayIndex:(NSInteger)displayIndex
-                   sequence:(uint32_t)sequence;
+    didReceiveCursor:(CrossDeskCursorState)cursor
+                rgba:(nullable NSData *)rgba
+    NS_SWIFT_NAME(rtcBridge(_:didReceiveCursor:rgba:));
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveAudioPCM:(NSData *)pcmData;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge

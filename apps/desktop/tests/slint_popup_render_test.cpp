@@ -100,6 +100,77 @@ bool VerifyStreamPopups(RenderTestPlatform& platform) {
     if (!Check(!stream->get_video_menu_open() && video_changes == repeat + 1,
                "Video selection and outside dismissal must respond immediately")) return false;
   }
+  int level = 100, remembered = 100, toggles = 0, audio_changes = 0;
+  const auto publish_volume = [&](int percent) {
+    level = percent;
+    if (level > 0) remembered = level;
+    stream->set_audio_enabled(level > 0);
+    stream->set_audio_volume(level);
+  };
+  stream->on_change_audio_volume([&](int percent) { ++audio_changes; publish_volume(percent); });
+  stream->on_toggle_audio([&] { ++toggles; publish_volume(level ? 0 : remembered); });
+  int remote_keys = 0;
+  stream->on_key_input([&](auto, bool, bool, bool, bool, bool) { ++remote_keys; });
+  constexpr int audio_x = 171, popup_x = audio_x + 15 - 156;
+  const int center_y = top + 65;
+  screen.Click(audio_x + 15, top + 19);
+  if (!Check(stream->get_local_input_active() && stream->invoke_is_local_control_area(popup_x + 10, 65)
+             && screen.Light(popup_x + 4, center_y) && !toggles && !audio_changes,
+             "Opening the volume panel must leave playback unchanged")) return false;
+  const slint::LogicalPosition middle({popup_x + 150.f, float(center_y)});
+  const slint::LogicalPosition left({popup_x + 41.f, float(center_y)});
+  const slint::LogicalPosition right({popup_x + 259.f, float(center_y)});
+  screen.Click(popup_x + 150, center_y);
+  if (!Check(level >= 49 && level <= 51 && audio_changes > 0,
+             "A track click must set the session volume to the chosen level")) return false;
+  const int half = level;
+  screen.Click(popup_x + 20, center_y);
+  if (!Check(!level && !stream->get_audio_enabled(), "Mute must show zero")) return false;
+  screen.Click(popup_x + 20, center_y);
+  if (!Check(level == half && toggles == 2, "Unmuting must restore the last audible volume")) return false;
+  stream->window().dispatch_pointer_press_event(middle, slint::PointerEventButton::Left);
+  stream->window().dispatch_pointer_move_event(left);
+  screen.Settle(2);
+  if (!Check(!level && !stream->get_audio_enabled(), "Dragging down to zero must mute immediately")) return false;
+  stream->window().dispatch_pointer_move_event(right);
+  screen.Settle(2);
+  if (!Check(level == 100 && stream->get_audio_enabled(), "Dragging up must restore playback before release")) return false;
+  stream->window().dispatch_pointer_release_event(right, slint::PointerEventButton::Left);
+  stream->window().dispatch_pointer_scroll_event(middle, 0, -60);
+  screen.Key(slint::platform::key_codes::Escape);
+  if (!Check(!stream->get_local_input_active() && screen.Black(popup_x + 4, center_y) && !remote_keys,
+             "Escape must dismiss the volume panel locally")) return false;
+  screen.Click(audio_x + 15, top + 19);
+  screen.Click(900, top + 300);
+  if (!Check(!stream->get_local_input_active() && !remote_presses && !remote_releases && !remote_scrolls,
+             "Volume drags, scrolling and dismissal must stay local")) return false;
+  // The mode chooser must release the local menu before capture can start.
+  int mode = -1, selections = 0, synthetic_moves = 0;
+  stream->on_pointer_input([&](auto, auto kind, float, float) {
+    if (kind == slint::PointerEventKind::Down) ++remote_presses;
+    if (kind == slint::PointerEventKind::Up) ++remote_releases;
+    if (kind == slint::PointerEventKind::Move) ++synthetic_moves;
+  });
+  stream->on_choose_cursor_mode([&](int selected) {
+    ++selections;
+    if (!stream->get_local_input_active()) mode = selected;
+  });
+  screen.Click(video_x + 14, top + 19);
+  screen.Click(video_x + 224, top + 294);
+  if (!Check(mode == -1 && stream->get_video_menu_open(),
+             "Game mouse must stay disabled without relative input support")) return false;
+  stream->set_game_mouse_supported(true);
+  for (int expected : {3, 0, 1, 2}) {
+    if (!stream->get_video_menu_open()) screen.Click(video_x + 14, top + 19);
+    const auto before = selections;
+    synthetic_moves = 0;
+    screen.Click(video_x + (expected % 2 ? 224 : 75), top + (expected >= 2 ? 294 : 263));
+    if (!Check(mode == expected && selections == before + 1 && !synthetic_moves && !stream->get_video_menu_open(),
+               "Each mouse mode must close the settings panel and activate exactly once")) {
+      std::cerr << "Expected mode " << expected << ", got " << mode << '\n';
+      return false;
+    }
+  }
   int multi_opened = 0;
   stream->on_open_display_windows([&] { ++multi_opened; });
   stream->set_multiple_displays_supported(true);
@@ -243,9 +314,11 @@ bool VerifyAutostartSettings(RenderTestPlatform& platform) {
   const float top = (height - 446) / 2;
   main->window().dispatch_pointer_scroll_event(slint::LogicalPosition({width / 2, top + 260}), 0, -1200);
   screen.Settle();
-  const float toggle_x = width / 2 + 208, toggle_y = top + 322;
+  const float toggle_x = width / 2 + 218, toggle_y = top + 322;
   const auto toggle_pixels = [&] {
-    return screen.Region(int(toggle_x - 18), int(toggle_y - 10), 36, 20);
+    // Compare both thumb positions and the track. The antialiased outer
+    // corners can differ between a partial repaint and a full dialog redraw.
+    return screen.Region(int(toggle_x - 14), int(toggle_y - 6), 28, 12);
   };
   const auto save_snapshot = [&](const std::string& suffix) {
     if (const char* snapshot = std::getenv("CROSSDESK_AUTOSTART_UI_SNAPSHOT")) {
@@ -256,10 +329,12 @@ bool VerifyAutostartSettings(RenderTestPlatform& platform) {
   };
   const auto disabled = toggle_pixels();
   save_snapshot(".settings.ppm");
+  if (!Check(screen.Light(toggle_x - 8, toggle_y) && !screen.Light(toggle_x + 8, toggle_y),
+             "The disabled system switch must show its thumb on the left")) return false;
   main->set_autostart_status(Status::Enabled); screen.Settle();
   const auto enabled = toggle_pixels();
   save_snapshot(".enabled.ppm");
-  if (!Check(enabled != disabled,
+  if (!Check(enabled != disabled && !screen.Light(toggle_x - 8, toggle_y) && screen.Light(toggle_x + 8, toggle_y),
              "The autostart switch must reflect system changes while settings stay open")) return false;
   main->set_autostart_status(Status::Disabled); screen.Settle();
   screen.Click(toggle_x, toggle_y);
@@ -318,6 +393,7 @@ bool VerifyGalleryPopups(RenderTestPlatform& platform) {
   wall->set_gallery_connected(8);
   wall->set_gallery_groups(std::make_shared<slint::VectorModel<slint::SharedString>>(
       std::vector<slint::SharedString>{"All", "Lab"}));
+  bool direct = false;
   auto network = std::make_shared<slint::VectorModel<crossdesk::ui::GalleryNetworkDevice>>();
   wall->set_gallery_network_devices(network);
   wall->show();
@@ -326,6 +402,10 @@ bool VerifyGalleryPopups(RenderTestPlatform& platform) {
   sync.start(slint::TimerMode::Repeated, 16ms, [&] {
     crossdesk::ui::GalleryNetworkDevice row{};
     row.id = "123456789"; row.name = "Test device";
+    if (direct) {
+      row.local_endpoint = "192.0.2.20:12345";
+      row.remote_endpoint = "[2001:db8::21]:23456";
+    }
     row.inbound = slint::SharedString(std::to_string(++ticks) + " kbps");
     crossdesk::ui::UpdateModelRows(*network, std::vector(8, row));
   });
@@ -335,6 +415,12 @@ bool VerifyGalleryPopups(RenderTestPlatform& platform) {
     screen.Click(160, 578);
     if (!Check(wall->get_gallery_network_open() && screen.Region(75, 100, 740, 400) != baseline,
                "DeskHub network dialog must paint immediately during live refresh")) return false;
+    const auto local = screen.Region(94, 176, 340, 20);
+    const auto remote = screen.Region(455, 176, 340, 20);
+    direct = !direct;
+    screen.Settle(3);
+    if (!Check(screen.Region(94, 176, 340, 20) != local && screen.Region(455, 176, 340, 20) != remote,
+               "Both gallery endpoints must refresh without hovering over the device")) return false;
     // Eight rows fill the available height, placing the dialog 16 px from the top.
     if (repeat == 0) screen.Click(780, 46, 4);
     else screen.Key(slint::platform::key_codes::Escape);
@@ -846,6 +932,7 @@ int main() {
   auto* backend = platform.get();
   slint::platform::set_platform(std::move(platform));
   if (const char* only = std::getenv("CROSSDESK_POPUP_TEST")) {
+    if (std::string_view(only) == "stream") return VerifyStreamPopups(*backend) ? 0 : 1;
     if (std::string_view(only) == "autostart") return VerifyAutostartSettings(*backend) ? 0 : 5;
     if (std::string_view(only) == "power") return VerifyPowerPopup(*backend) ? 0 : 7;
     if (std::string_view(only) == "wake") return VerifyWakePopup(*backend) ? 0 : 13;

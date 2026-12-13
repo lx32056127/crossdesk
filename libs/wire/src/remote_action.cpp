@@ -263,6 +263,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           object["mouse"]["dy"] = action.m.dy;
         }
       }
+      if (action.cursor_feedback) object["mouse"]["cursor_feedback"] = true;
       if (action.pointer_sequence) object["mouse"]["seq"] = action.pointer_sequence;
       if (action.pointer_display >= 0) object["mouse"]["display"] = action.pointer_display;
       break;
@@ -476,6 +477,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
       }
       case ControlType::mouse: {
         const auto& mouse = object.at("mouse");
+        output.cursor_feedback = mouse.value("cursor_feedback", false);
         output.pointer_sequence = mouse.value("seq", uint64_t{0});
         output.pointer_display = -1;
         if (mouse.contains("display")) {
@@ -527,13 +529,15 @@ bool RemoteAction::FromJson(const std::string& json_string,
       }
       case ControlType::cursor_state: {
         const auto& cursor_state_object = object.at("cursor_state");
-        const int shape = cursor_state_object.at("shape").get<int>();
-        if (shape < static_cast<int>(RemoteCursorShape::default_cursor) ||
-            shape > static_cast<int>(RemoteCursorShape::nwse_resize)) {
-          return false;
-        }
-        output.cs.seq = cursor_state_object.at("seq").get<uint32_t>();
-        output.cs.bitmap_id = cursor_state_object.value("bitmap_id", uint32_t(0));
+        int64_t shape, seq, bitmap_id = 0, display = -1;
+        if (!ReadInteger(cursor_state_object, "shape", 0, int(RemoteCursorShape::nwse_resize), shape) ||
+            !ReadInteger(cursor_state_object, "seq", 0, UINT32_MAX, seq) ||
+            (cursor_state_object.contains("bitmap_id") &&
+             !ReadInteger(cursor_state_object, "bitmap_id", 0, UINT32_MAX, bitmap_id)) ||
+            (cursor_state_object.contains("display_id") &&
+             !ReadInteger(cursor_state_object, "display_id", -1, 31, display))) return false;
+        output.cs.seq = uint32_t(seq);
+        output.cs.bitmap_id = uint32_t(bitmap_id);
         output.cursor_bitmap = {};
         if (cursor_state_object.contains("bitmap")) {
           const auto& b=cursor_state_object.at("bitmap");
@@ -544,7 +548,11 @@ bool RemoteAction::FromJson(const std::string& json_string,
              !ReadInteger(b,"hotspot_x",0,width-1,x) ||
              !ReadInteger(b,"hotspot_y",0,height-1,y)) return false;
           image.width=int(width);image.height=int(height);image.hotspot_x=int(x);image.hotspot_y=int(y);
-          image.source_width=b.value("source_width",0);image.source_height=b.value("source_height",0);
+          int64_t sw = 0, sh = 0;
+          if ((b.contains("source_width") && !ReadInteger(b, "source_width", 0, 32768, sw)) ||
+              (b.contains("source_height") && !ReadInteger(b, "source_height", 0, 32768, sh))) return false;
+          image.source_width = int(sw);
+          image.source_height = int(sh);
           image.argb_runs=b.at("argb_runs").get<std::string>();
           if(!image.Valid() || image.Id()!=output.cs.bitmap_id)return false;
           output.cursor_bitmap=std::move(image);
@@ -572,7 +580,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
             cursor_state_object.value("visual_offset_x", 0.0f);
         output.cs.visual_offset_y =
             cursor_state_object.value("visual_offset_y", 0.0f);
-        output.cs.display_id = cursor_state_object.value("display_id", -1);
+        output.cs.display_id = int(display);
         // Cursor state messages predating position-only echo suppression
         // always carried an authoritative position update.
         output.cs.position_update =

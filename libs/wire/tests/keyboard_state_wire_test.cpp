@@ -67,5 +67,18 @@ int main() {
   ok &= ExpectEqual("parsed scan 1", parsed.ks.pressed_keys[1].scan_code, 29);
   ok &= ExpectTrue("parsed extended 1", parsed.ks.pressed_keys[1].extended);
 
+  action.ks.pressed_count = 4;
+  action.ks.pressed_keys[0] = {0x0D, 0x1C, false};
+  action.ks.pressed_keys[1] = {0x0D, 0x1C, true};
+  action.ks.pressed_keys[2] = {0x25, 0x4B, true};
+  action.ks.pressed_keys[3] = {0x25, 0x4B, false};
+  ok &= ExpectTrue("parse overlapping keyboard_state", parsed.from_json(action.to_json()));
+  ok &= ExpectEqual("overlapping physical keys", parsed.ks.pressed_count, 4);
+  for (size_t i = 0; i < 4; ++i) {
+    const auto& before = action.ks.pressed_keys[i];
+    const auto& after = parsed.ks.pressed_keys[i];
+    ok &= ExpectTrue("physical key metadata", before.key_value == after.key_value &&
+                     before.scan_code == after.scan_code && before.extended == after.extended);
+  }
   return ok ? 0 : 1;
 }

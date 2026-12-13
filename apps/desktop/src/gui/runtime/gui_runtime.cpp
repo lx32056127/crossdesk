@@ -64,6 +64,13 @@ GuiRuntime::GuiRuntime()
 #endif
             return devices_.ReleaseRemoteMouseButtons(id, mask)
                        ? InputOutcome::applied : InputOutcome::failed;
+          },
+          [this](const std::string& id) {
+#ifdef _WIN32
+            ScopedUserDesktopInputThread input_thread;
+#endif
+            return keyboard_.RetryRemoteKeyReleases(id)
+                       ? InputOutcome::applied : InputOutcome::failed;
           }) {}
 
 GuiRuntime::~GuiRuntime() {
@@ -113,6 +120,7 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
     return;
   const bool wheel = mouse && (action.m.flag == MouseFlag::wheel_vertical ||
                                action.m.flag == MouseFlag::wheel_horizontal);
+  if (mouse) action.cursor_feedback = true;
   if (mouse && !wheel) action.pointer_sequence = ++pointer_sequence_;
   auto message = wheel ? std::string{} : action.to_json();
   const bool swap_macos_ctrl_cmd =
@@ -132,6 +140,7 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
       scaled.type = ControlType::mouse;
       scaled.m = action.m;
       scaled.pointer_display = action.pointer_display;
+      scaled.cursor_feedback = true;
       scaled.m.s = steps;
 #ifdef _WIN32
       if (action.m.flag == MouseFlag::wheel_horizontal) {
@@ -163,8 +172,9 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
       props->cursor_presentation_.NoteInput(SDL_GetTicks());
     }
     // Keep Shift transitions, clicks and wheel gestures in the same reliable
-    // order. The receiver dispatches input by action type. Hover stays lossy.
-    const int result = mouse_move
+    // order. Only absolute hover can be replaced by a later sample. Losing
+    // or reordering even a single relative displacement changes the endpoint.
+    const int result = mouse_move && !action.m.relative
         ? MiniRtcSendDataFrame(props->peer_, payload.data(), payload.size(),
                         props->data_label_.c_str())
         : MiniRtcSendReliableDataFrame(

@@ -195,6 +195,9 @@ struct RemoteSession {
   bool enable_mouse_control_ = true;
   bool mouse_controller_is_started_ = false;
   bool audio_capture_button_pressed_ = true;
+  // Keep the last audible level across mute, subscription and stream restarts.
+  // UI writes and audio callbacks share audio_delivery_mutex_.
+  int audio_volume_percent_ = 100;
   enum class MicrophoneUi { off, waiting, sending, busy, remote_error, local_error, connection_error };
   MicrophoneUi microphone_ui_ = MicrophoneUi::off;  // UI thread.
   std::atomic<bool> microphone_supported_{false};
@@ -280,6 +283,7 @@ struct RemoteSession {
   std::mutex remote_cursor_state_mutex_;
   CursorState remote_cursor_state_{};
   bool remote_cursor_state_received_ = false;
+  std::atomic<bool> relative_mouse_supported_{false};
   CursorPresentation cursor_presentation_;
   // Shared by minirtc callbacks, Slint rendering and SDL audio callbacks.
   std::atomic<MiniRtcConnectionStatus> connection_status_ = MiniRtcConnectionStatus::MiniRtcConnectionClosed;

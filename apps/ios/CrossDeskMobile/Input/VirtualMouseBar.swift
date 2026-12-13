@@ -1,11 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// The arrow tip and the video pixel underneath it share one normalized target.
+/// The keys follow the input target. The video layer owns the visible cursor.
 struct VirtualMouseLayout {
     let target: CGPoint
     let center: CGPoint
-    let arrowOffset: CGSize
     let pan: CGSize
 
     init(video: CGRect, controls: CGSize, keyboard: CGRect?, target preferred: CGPoint?, fixedPicture: Bool = false) {
@@ -18,8 +17,7 @@ struct VirtualMouseLayout {
         let projected = CGPoint(x: video.minX + target.x * video.width, y: video.minY + target.y * video.height)
         let x = min(max(projected.x, 0), maxX)
         let lift = VirtualMouseBar.pointerLift
-        // In follow mode the arrow and keys move together. A fixed viewport
-        // keeps the arrow on its target and only needs room for the keys.
+        // In follow mode pan the video to keep the target above the keys.
         let topPadding: CGFloat = fixedPicture ? 0 : lift
         let maxBarY = max(topPadding, controls.height - size.height - 8)
         let above = projected.y - height
@@ -30,9 +28,7 @@ struct VirtualMouseLayout {
                 : min(maxBarY, keyboard.maxY + 6 + topPadding)
         }
         center = CGPoint(x: x + size.width / 2, y: barY + size.height / 2)
-        let displacement = CGSize(width: x - projected.x, height: barY - lift - projected.y)
-        pan = fixedPicture ? .zero : displacement
-        arrowOffset = fixedPicture ? CGSize(width: -displacement.width, height: -displacement.height) : .zero
+        pan = fixedPicture ? .zero : CGSize(width: x - projected.x, height: barY - lift - projected.y)
     }
 }
 
@@ -41,8 +37,7 @@ struct VirtualMouseBar: View {
     static let pointerLift: CGFloat = 24
     let input: RemoteMouseInput
     let center: CGPoint
-    let arrowOffset: CGSize
-    @GestureState private var lastTranslation = CGSize.zero
+    @GestureState private var lastTranslation: CGSize? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,10 +49,17 @@ struct VirtualMouseBar: View {
                 .accessibilityLabel(NSLocalizedString("拖动虚拟鼠标", comment: ""))
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .updating($lastTranslation) { value, previous, _ in
-                        input.moveVirtualPointer(by: CGSize(width: value.translation.width - previous.width,
-                                                            height: value.translation.height - previous.height))
+                        if previous == nil { input.aimAtHost() }
+                        input.barDragging = true
+                        let last = previous ?? .zero
+                        input.moveVirtualPointer(by: CGSize(width: value.translation.width - last.width,
+                                                            height: value.translation.height - last.height))
                         previous = value.translation
-                    })
+                    }
+                    .onEnded { _ in input.barDragging = false })
+                .onValueChange(of: lastTranslation != nil) { active in
+                    if !active { input.barDragging = false }
+                }
             VirtualMouseKeys(input: input)
         }
         .frame(width: Self.size.width, height: Self.size.height)
@@ -66,15 +68,6 @@ struct VirtualMouseBar: View {
         .overlay(RoundedRectangle(cornerRadius: 18)
             .strokeBorder(Color(red: 212 / 255, green: 218 / 255, blue: 226 / 255), lineWidth: 0.5)
             .allowsHitTesting(false))
-        .overlay(alignment: .topLeading) {
-            let arrow = RemoteCursorArrowShape()
-            arrow.fill(.white)
-                .overlay(arrow.stroke(.black, lineWidth: 1))
-                .frame(width: 18, height: 20)
-                .offset(x: arrowOffset.width - 18 * 0.08, y: arrowOffset.height - Self.pointerLift - 20 * 0.04)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
         .position(center)
         .environment(\.layoutDirection, .leftToRight)
     }

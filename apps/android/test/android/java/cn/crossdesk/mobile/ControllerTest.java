@@ -63,8 +63,14 @@ public class ControllerTest {
             // Exercise the Java native-callback path without starting a network peer.
             event.invoke(session,2,connected);Object audio=worker.submit(()->audioField.get(session)).get(5,TimeUnit.SECONDS);
             instrumentation.waitForIdleSync();assertEquals(1,notifications.get());assertNotNull(audio);
+            assertEquals(100,session.audioVolume());
+            session.setAudioVolume(120);assertEquals(100,session.audioVolume());
+            session.setAudioVolume(37);
+            session.control(2,0);session.control(2,1);
+            assertEquals(37,session.audioVolume());
             event.invoke(session,2,connected);event.invoke(session,2,connected);
             assertSame("Duplicate readiness must not replace the audio player",audio,worker.submit(()->audioField.get(session)).get(5,TimeUnit.SECONDS));
+            assertEquals(37,session.audioVolume());
             instrumentation.waitForIdleSync();assertEquals("One desktop connection must notify the UI only once",1,notifications.get());
         }finally{session.close();worker.submit(()->{}).get(5,TimeUnit.SECONDS);}
     }

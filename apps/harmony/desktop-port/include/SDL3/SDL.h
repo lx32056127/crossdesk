@@ -55,6 +55,7 @@ void SDL_CloseAudioDevice(uint32_t);
 SDL_AudioStream* SDL_CreateAudioStream(const SDL_AudioSpec*, const SDL_AudioSpec*);
 void SDL_DestroyAudioStream(SDL_AudioStream*);
 bool SDL_BindAudioStream(uint32_t, SDL_AudioStream*);
+bool SDL_SetAudioStreamGain(SDL_AudioStream*, float);
 bool SDL_PutAudioStreamData(SDL_AudioStream*, const void*, int);
 
 #endif

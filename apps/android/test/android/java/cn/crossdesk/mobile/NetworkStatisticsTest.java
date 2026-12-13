@@ -16,6 +16,23 @@ public class NetworkStatisticsTest {
         assertEquals(40,state.snapshot(13.99).rtt,.0001);assertTrue(Double.isNaN(state.snapshot(14).rtt));assertNotNull(state.snapshot(14).report);assertNull(state.snapshot(15).report);
         state.receive(new RemoteNetworkStatistics.Report(report(0,true,0)),16);assertEquals(0,state.snapshot(16).rtt,0);
     }
+    @Test public void directEndpointsAreIndependentAndExpireWithTheReport() throws Exception {
+        RemoteNetworkStatistics state = new RemoteNetworkStatistics();
+        String local = "192.0.2.21:49010", remote = "[fd00:cd:7::20]:47038";
+        JSONObject json = report(0,true,20).put("localEndpoint",local);
+        state.receive(new RemoteNetworkStatistics.Report(json),1);
+        assertEquals(local,state.snapshot(1).localEndpoint());
+        assertEquals("—",state.snapshot(1).remoteEndpoint());
+        state.receive(new RemoteNetworkStatistics.Report(json.put("remoteEndpoint",remote)),2);
+        assertEquals(remote,state.snapshot(4.99).remoteEndpoint());
+        assertEquals("—",state.snapshot(5).localEndpoint());
+        assertEquals("—",state.snapshot(5).remoteEndpoint());
+        for (int mode : new int[]{1,2}) {
+            state.receive(new RemoteNetworkStatistics.Report(json.put("mode",mode)),6);
+            assertEquals("—",state.snapshot(6).localEndpoint());
+            assertEquals("—",state.snapshot(6).remoteEndpoint());
+        }
+    }
     @Test public void submittedFramesAreCountedOnceAndIdleVideoExpires(){
         RemoteNetworkStatistics state=new RemoteNetworkStatistics();state.frame(1,100,1920,1080,10);state.frame(1,100,1920,1080,10.1);state.frame(2,200,1920,1080,10.2);
         assertEquals(2,state.snapshot(10.3).fps);assertEquals(150,state.snapshot(10.3).latency,.0001);assertEquals("1920 × 1080",state.snapshot(10.3).resolution());assertEquals(1,state.snapshot(11).fps);assertEquals(0,state.snapshot(11.3).fps);assertTrue(Double.isNaN(state.snapshot(11.3).latency));

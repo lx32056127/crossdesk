@@ -33,6 +33,13 @@ export global StreamStrings {
     in-out property <string> settings: "Settings";
     in-out property <string> clipboard-send: "Clipboard: local to remote";
     in-out property <string> clipboard-receive: "Clipboard: remote to local";
+    in-out property <string> cursor-mode: "Mouse mode";
+    in-out property <string> cursor-local: "Local mouse";
+    in-out property <string> cursor-remote: "Remote mouse";
+    in-out property <string> cursor-smart: "Smart mouse";
+    in-out property <string> cursor-game: "Game mouse";
+    in-out property <string> cursor-unlock: "Unlock mouse";
+    in-out property <string> cursor-fallback: "Switched to local mouse";
     in-out property <string> mouse-sensitivity: "Pointer sensitivity";
     in-out property <string> wheel-sensitivity: "Scroll sensitivity";
     in-out property <string> swap-macos-ctrl-cmd: "Swap Ctrl and Command";
@@ -72,6 +79,7 @@ export global StreamStrings {
     in-out property <string> control-mouse: "Control Mouse";
     in-out property <string> release-mouse: "Release Mouse";
     in-out property <string> audio: "Play audio";
+    in-out property <string> volume: "Volume";
     in-out property <string> mute: "Mute";
     in-out property <string> select-file: "Select File to Send";
     in-out property <string> show-stats: "Show network status";
@@ -442,9 +450,18 @@ export component StreamWindow inherits Window {
     // Privacy feedback stays on its toolbar button and hover tooltip.
     in property <string> privacy-status-text: "Privacy screen";
     // Numeric values mirror crossdesk::RemoteCursorShape and Slint's MouseCursor.
+    in property <int> cursor-mode: 2;
+    in property <bool> cursor-locked;
+    in property <bool> cursor-fallback;
+    in property <bool> game-mouse-supported;
+    callback choose-cursor-mode(int);
     in property <bool> remote-cursor-active: false;
+    private property <bool> hide-native: root.cursor-locked || (!RemoteCursor.outside-video
+        && (RemoteCursor.adjusted || RemoteCursor.follow || RemoteCursor.has-bitmap));
     in property <int> remote-cursor-shape: 0;
     in property <bool> audio-enabled: true;
+    in-out property <float> audio-volume: 100;
+    callback change-audio-volume(int);
     in property <bool> microphone-visible;
     in property <bool> microphone-active;
     in property <bool> microphone-pending;
@@ -547,9 +564,13 @@ export component StreamWindow inherits Window {
     in property <string> stats-connection-mode: "";
     in property <string> stats-local-endpoint;
     in property <string> stats-remote-endpoint;
+    in property <string> stats-remote-target;
     in property <string> stats-encoder: "—";
     in property <string> stats-decoder: "—";
+    in property <bool> stats-encryption-known: false;
     in property <bool> stats-encryption-enabled: false;
+    private property <string> stats-encryption-text: !root.stats-encryption-known ? "—"
+        : root.stats-encryption-enabled ? StreamStrings.stats-encryption-enabled : StreamStrings.stats-encryption-disabled;
     in property <bool> file-transfer-visible: false;
     in property <[FileTransferEntry]> file-transfers;
 
@@ -619,7 +640,8 @@ export component StreamWindow inherits Window {
     private property <length> stats-row-height: 18px;
     private property <length> stats-header-height: 18px;
     private property <length> stats-content-height:
-        root.stats-header-height + root.stats-rows.length * root.stats-row-height + 134px;
+        root.stats-header-height + root.stats-rows.length * root.stats-row-height + 90px + root.stats-details-height;
+    private property <length> stats-details-height: 4 * 21px + 2px;
     private property <length> stats-panel-height:
         min(root.stats-content-height + 16px, max(0px, video.height - root.control-toolbar-height - root.control-panel-gap));
     private property <length> stats-panel-y: root.control-panel-y(root.stats-panel-height);
@@ -642,7 +664,7 @@ export component StreamWindow inherits Window {
     private property <length> video-menu-width: min(320px, video.width - 8px);
     private property <length> settings-content-height:
         (root.video-settings-enabled && root.video-settings-feedback == "" ? 182px : 220px)
-        + 2 * (18px + 4px + 27px + 8px) + (root.sensitivity-error == "" ? 0px : 28px)
+        + 88px + 2 * (18px + 4px + 27px + 8px) + (root.sensitivity-error == "" ? 0px : 28px)
         + 64px + (root.clipboard-settings-error == "" ? 0px : 28px)
         + (root.video-chroma-supported ? 102px : 0px)
         + (root.video-hdr-supported ? 102px : 0px)
@@ -653,6 +675,18 @@ export component StreamWindow inherits Window {
         max(control.y, video.height - control.y - root.control-toolbar-height) - root.control-panel-gap);
     private property <length> video-menu-x: min(max(4px, control.x + video-button.x), video.width - root.video-menu-width - 4px);
     private property <length> video-menu-y: root.control-panel-y(root.video-menu-height);
+    private property <bool> audio-menu-open: false;
+    private property <length> audio-menu-width: min(312px, video.width - 8px);
+    private property <length> audio-menu-height: 38px;
+    private property <length> audio-menu-x: clamp(control.x + audio-button.x + audio-button.width / 2
+        - root.audio-menu-width / 2, 4px, video.width - root.audio-menu-width - 4px);
+    private property <length> audio-menu-y: root.control-panel-y(root.audio-menu-height);
+    changed audio-menu-open => {
+        if !root.audio-menu-open && root.window-active && !root.modal-visible && !root.control-menu-open {
+            input-focus-timer.running = true;
+            input-focus-timer.restart();
+        }
+    }
     private property <bool> disconnect-menu-open: false;
     private property <length> disconnect-menu-width: min(220px, video.width - 8px);
     private property <length> disconnect-menu-height:
@@ -662,7 +696,8 @@ export component StreamWindow inherits Window {
         video.width - root.disconnect-menu-width - 4px);
     private property <length> disconnect-menu-y: root.control-panel-y(root.disconnect-menu-height);
     private property <bool> control-menu-open:
-        root.display-menu-open || root.shortcut-menu-open || root.video-menu-open || root.disconnect-menu-open;
+        root.display-menu-open || root.shortcut-menu-open || root.video-menu-open
+            || root.audio-menu-open || root.disconnect-menu-open;
     out property <bool> local-input-active: root.modal-visible || root.control-menu-open;
     changed control-menu-open => {
         root.keyboard-focus-changed(!root.control-menu-open && !root.modal-visible && input-focus.has-focus);
@@ -814,6 +849,8 @@ export component StreamWindow inherits Window {
     pure callback is-local-control-area(length, length) -> bool;
     callback place-control-pointer(length, length) -> bool;
     private property <bool> awaiting-control-hover;
+    private property <length> mode-click-x: -1px;
+    private property <length> mode-click-y: -1px;
     private property <length> native-target-x;
     private property <length> native-target-y;
     private property <length> native-approach-distance: -1px;
@@ -831,6 +868,7 @@ export component StreamWindow inherits Window {
         root.display-menu-open = false;
         root.shortcut-menu-open = false;
         root.video-menu-open = false;
+        root.audio-menu-open = false;
         root.disconnect-menu-open = false;
     }
 
@@ -913,6 +951,13 @@ export component StreamWindow inherits Window {
 
     function route-remote-pointer(button: PointerEventButton, kind: PointerEventKind,
         x: length, y: length, shift: bool) {
+        // Removing the settings panel synthesizes a hover at the button. It
+        // must not move the host pointer or become the first game delta.
+        if root.mode-click-x >= 0px {
+            if kind == PointerEventKind.move && abs(x - root.mode-click-x) < 0.5px
+                && abs(y - root.mode-click-y) < 0.5px { return; }
+            root.mode-click-x = -1px;
+        }
         // Releases and cancellation must not be gated on hit testing. A local
         // popup removing itself on click cannot manufacture a remote release.
         if kind == PointerEventKind.cancel {
@@ -1030,6 +1075,7 @@ export component StreamWindow inherits Window {
 
     is-local-control-area(pointer-x, pointer-y) => {
         if root.modal-visible { return true; }
+        if root.cursor-locked { return false; }
         let over-control = pointer-x >= root.control-surface-x
             && pointer-x <= root.control-surface-x + root.control-surface-width
             && pointer-y >= control.y
@@ -1052,6 +1098,9 @@ export component StreamWindow inherits Window {
         let over-video-menu = root.video-menu-open
             && pointer-x >= root.video-menu-x && pointer-x <= root.video-menu-x + root.video-menu-width
             && pointer-y >= root.video-menu-y && pointer-y <= root.video-menu-y + root.video-menu-height;
+        let over-audio-menu = root.audio-menu-open
+            && pointer-x >= root.audio-menu-x && pointer-x <= root.audio-menu-x + root.audio-menu-width
+            && pointer-y >= root.audio-menu-y && pointer-y <= root.audio-menu-y + root.audio-menu-height;
         let over-disconnect-menu = root.disconnect-menu-open
             && pointer-x >= root.disconnect-menu-x && pointer-x <= root.disconnect-menu-x + root.disconnect-menu-width
             && pointer-y >= root.disconnect-menu-y && pointer-y <= root.disconnect-menu-y + root.disconnect-menu-height;
@@ -1059,7 +1108,7 @@ export component StreamWindow inherits Window {
             && pointer-x >= root.file-panel-x && pointer-x <= root.file-panel-x + root.file-panel-width
             && pointer-y >= root.file-panel-y && pointer-y <= root.file-panel-y + root.file-panel-height;
         return over-control || over-stats || over-display-menu || over-shortcut-menu
-            || over-video-menu || over-disconnect-menu || over-file-panel;
+            || over-video-menu || over-audio-menu || over-disconnect-menu || over-file-panel;
     }
 
     begin-control-drag(press-x, press-y) => {
@@ -1309,6 +1358,8 @@ export component StreamWindow inherits Window {
                         if event.text == Key.Escape || event.text == Key.Return {
                             if root.privacy-unlock-visible { root.dismiss-privacy-unlock(); } else { root.dismiss-remote-update(); }
                         }
+                    } else if root.audio-menu-open && event.text == Key.Escape {
+                        root.close-control-menus();
                     } else if !root.control-menu-open {
                         root.key-input(event.text, false, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
                     }
@@ -1319,7 +1370,7 @@ export component StreamWindow inherits Window {
                     private property <bool> remote-hover-or-grab: root.window-active && root.mouse-control-enabled
                         && (root.remote-pointer-active || (self.has-hover && !self.over-local-control));
                     mouse-cursor: !self.remote-hover-or-grab ? MouseCursor.default
-                        : RemoteCursor.adjusted ? MouseCursor.none : root.remote-cursor-active
+                        : root.hide-native ? MouseCursor.none : root.remote-cursor-active
                         ? RemoteCursor.shape(root.remote-cursor-shape) : MouseCursor.default;
                     changed remote-hover-or-grab => {
                         if !self.remote-hover-or-grab {
@@ -1339,11 +1390,11 @@ export component StreamWindow inherits Window {
 
             // Keep the active gesture above local controls until all buttons are up.
             // The logo also retains a stable owner if another button is used.
-            if root.remote-pointer-active || root.control-drag-pending: TouchArea {
+            if root.cursor-locked || root.remote-pointer-active || root.control-drag-pending: TouchArea {
                 z: 15;
                 mouse-cursor: root.control-drag-pending
                     ? (root.control-hand-cursor-supported ? MouseCursor.pointer : MouseCursor.default)
-                    : RemoteCursor.adjusted ? MouseCursor.none
+                    : root.hide-native ? MouseCursor.none
                     : root.remote-cursor-active ? RemoteCursor.shape(root.remote-cursor-shape)
                     : MouseCursor.default;
                 pointer-event(event) => {
@@ -1361,10 +1412,22 @@ export component StreamWindow inherits Window {
                 }
             }
 
-            if pointer.remote-hover-or-grab && !root.modal-visible && !root.control-menu-open: AdjustedPointer {
-                // Paint above the toolbar during a remote drag or when just
-                // the tip is outside a local control. This item takes no input.
-                z: 16; shape: root.remote-cursor-active ? root.remote-cursor-shape : 0;
+            if root.has-frame && root.display-available && !root.fullscreen-transitioning: AdjustedPointer {
+                z: 1;
+                area-width: video.width; area-height: video.height;
+                local-active: pointer.remote-hover-or-grab && !root.local-input-active && !root.cursor-locked;
+                local-x: pointer.mouse-x; local-y: pointer.mouse-y;
+                shape: root.remote-cursor-active ? root.remote-cursor-shape : 0;
+            }
+            if root.cursor-locked || root.cursor-fallback: Rectangle {
+                z: 12; width: min(parent.width - 16px, hint.preferred-width + 24px);
+                x: (parent.width - self.width) / 2; y: parent.height - 42px;
+                height: 30px; border-radius: 6px; background: #202124d9;
+                hint := Text {
+                    text: root.cursor-fallback ? StreamStrings.cursor-fallback
+                        : (root.cursor-mode == 3 ? StreamStrings.cursor-game : StreamStrings.cursor-remote) + "   ·   F8  " + StreamStrings.cursor-unlock;
+                    color: white; font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
+                }
             }
 
             // Keep the toolbar anchor and hit area stable while the visual
@@ -1422,6 +1485,7 @@ export component StreamWindow inherits Window {
                         root.display-menu-open = !root.display-menu-open;
                         root.shortcut-menu-open = false;
                         root.video-menu-open = false;
+                        root.audio-menu-open = false;
                         root.disconnect-menu-open = false;
                         if root.display-menu-open {
                             display-menu-open-timer.running = true;
@@ -1442,6 +1506,7 @@ export component StreamWindow inherits Window {
                         root.shortcut-menu-open = !root.shortcut-menu-open;
                         root.display-menu-open = false;
                         root.video-menu-open = false;
+                        root.audio-menu-open = false;
                         root.disconnect-menu-open = false;
                     }
                 }
@@ -1462,8 +1527,16 @@ export component StreamWindow inherits Window {
                     x: root.control-buttons-x + 2 * root.control-button-step + root.control-shortcut-width + root.control-privacy-width;
                     y: (parent.height - self.height) / 2;
                     icon: FontAwesomeIcons.volume-high; slashed: !root.audio-enabled;
-                    tooltip: root.audio-enabled ? StreamStrings.mute : StreamStrings.audio;
-                    clicked => { root.close-control-menus(); root.toggle-audio(); }
+                    selected: root.audio-menu-open;
+                    tooltip: StreamStrings.volume + "  " + round(root.audio-volume) + "%";
+                    accessible-role: button;
+                    accessible-label: self.tooltip;
+                    accessible-action-default => { if self.action-enabled { self.clicked(); } }
+                    clicked => {
+                        let open = !root.audio-menu-open;
+                        root.close-control-menus();
+                        root.audio-menu-open = open;
+                    }
                 }
                 microphone-button := ControlBarButton {
                     reveal-progress: root.control-content-progress;
@@ -1504,6 +1577,7 @@ export component StreamWindow inherits Window {
                         root.video-menu-open = !root.video-menu-open;
                         root.display-menu-open = false;
                         root.shortcut-menu-open = false;
+                        root.audio-menu-open = false;
                         root.disconnect-menu-open = false;
                     }
                 }
@@ -1659,8 +1733,7 @@ export component StreamWindow inherits Window {
                     }
                     encryption-width-probe := Text {
                         visible: false;
-                        text: root.stats-encryption-enabled
-                            ? StreamStrings.stats-encryption-enabled : StreamStrings.stats-encryption-disabled;
+                        text: root.stats-encryption-text;
                         font-size: ImGuiFontStyle.small;
                         font-weight: 600;
                     }
@@ -1760,23 +1833,26 @@ export component StreamWindow inherits Window {
                         }
                     }
 
-                    codec-label-width-probe := Text {
+                    detail-label-width-probe := Text {
                         visible: false;
-                        text: StreamStrings.stats-encoder + "\n" + StreamStrings.stats-decoder;
+                        text: StreamStrings.stats-local-endpoint + "\n" + StreamStrings.stats-remote-endpoint
+                            + "\n" + StreamStrings.stats-encoder + "\n" + StreamStrings.stats-decoder;
                         font-size: ImGuiFontStyle.small;
                     }
                     FlatSurface {
                         x: 0px;
                         y: root.stats-header-height + root.stats-rows.length * stats-table.row-height
                             + 90px;
-                        width: parent.width; height: 44px;
+                        width: parent.width; height: root.stats-details-height;
                         background: #f7f9fc; border-radius: UiRadius.control;
                         outline-color: UiSurface.edge;
-                        SurfaceSeparator {
-                            x: 8px; y: 22px; width: parent.width - 16px; height: 1px;
+                        for separator in 3: SurfaceSeparator {
+                            x: 8px; y: 22px + separator * 21px; width: parent.width - 16px; height: 1px;
                             outline-color: UiSurface.separator;
                         }
-                        for codec[index] in [
+                        for detail[index] in [
+                            { label: StreamStrings.stats-local-endpoint, value: root.stats-local-endpoint == "" ? "—" : root.stats-local-endpoint },
+                            { label: StreamStrings.stats-remote-endpoint, value: root.stats-remote-endpoint == "" ? "—" : root.stats-remote-endpoint },
                             { label: StreamStrings.stats-encoder, value: root.stats-encoder },
                             { label: StreamStrings.stats-decoder, value: root.stats-decoder },
                         ]: Rectangle {
@@ -1784,15 +1860,15 @@ export component StreamWindow inherits Window {
                             width: parent.width - 16px; height: 19px;
                             Text {
                                 x: 0px; y: 0px;
-                                width: codec-label-width-probe.preferred-width;
-                                height: parent.height; text: codec.label;
+                                width: detail-label-width-probe.preferred-width;
+                                height: parent.height; text: detail.label;
                                 color: #667085; font-size: ImGuiFontStyle.small;
                                 vertical-alignment: center;
                             }
                             ScrollingText {
-                                x: codec-label-width-probe.preferred-width + 8px; y: 0px;
+                                x: detail-label-width-probe.preferred-width + 8px; y: 0px;
                                 width: parent.width - self.x; height: parent.height;
-                                text: codec.value; text-color: #344054;
+                                text: detail.value; text-color: #344054;
                                 font-size: ImGuiFontStyle.body; font-weight: 500;
                                 align-right: true;
                             }
@@ -1803,8 +1879,7 @@ export component StreamWindow inherits Window {
                     private property <[string]> metric-values: [
                         root.stats-fps, root.stats-resolution, root.stats-video-latency,
                         root.stats-connection-latency, root.stats-connection-mode,
-                        root.stats-encryption-enabled ? StreamStrings.stats-encryption-enabled
-                            : StreamStrings.stats-encryption-disabled,
+                        root.stats-encryption-text,
                         root.stats-target-fps, root.stats-decode-fps,
                     ];
                     for label[index] in [
@@ -1847,13 +1922,13 @@ export component StreamWindow inherits Window {
                             x: parent.width - self.width; y: 2px; height: 16px;
                             border-radius: 4px;
                             background: index == 4 ? #edf3fc : index == 5
-                                ? (root.stats-encryption-enabled ? #eaf6ee : #fff3e3) : transparent;
+                                ? (!root.stats-encryption-known ? #f0f2f5 : root.stats-encryption-enabled ? #eaf6ee : #fff3e3) : transparent;
                             Text {
                                 x: parent.badge-padding; y: 0px; height: parent.height;
                                 width: max(0px, parent.width - parent.badge-padding * 2 - parent.icon-width);
                                 text: reading;
                                 color: index == 4 ? #275188 : index == 5
-                                    ? (root.stats-encryption-enabled ? #18794e : #946015) : #253247;
+                                    ? (!root.stats-encryption-known ? #667085 : root.stats-encryption-enabled ? #18794e : #946015) : #253247;
                                 font-size: (index == 4 || index == 5) ? ImGuiFontStyle.small : ImGuiFontStyle.body;
                                 font-weight: 600; horizontal-alignment: right;
                                 vertical-alignment: center; overflow: elide;
@@ -1879,7 +1954,8 @@ export component StreamWindow inherits Window {
                             local-label: StreamStrings.stats-local-endpoint;
                             local-address: root.stats-local-endpoint;
                             remote-label: StreamStrings.stats-remote-endpoint;
-                            remote-address: root.stats-remote-endpoint;
+                            remote-address: root.stats-remote-target == "" ? root.stats-remote-endpoint
+                                : root.stats-remote-target + " → " + root.stats-remote-endpoint;
                         }
                     }
                 }
@@ -1895,6 +1971,41 @@ export component StreamWindow inherits Window {
                         if event.kind == PointerEventKind.up { root.close-control-menus(); }
                     }
                     scroll-event(event) => { accept }
+                }
+            }
+            if root.audio-menu-open: StreamControlSurface {
+                x: root.audio-menu-x; y: root.audio-menu-y;
+                width: root.audio-menu-width; height: root.audio-menu-height;
+                z: 11;
+                TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
+                ControlBarButton {
+                    x: 5px; y: 4px;
+                    icon: FontAwesomeIcons.volume-high; slashed: !root.audio-enabled;
+                    accessible-role: button;
+                    accessible-label: root.audio-enabled ? StreamStrings.mute : StreamStrings.audio;
+                    accessible-action-default => { self.clicked(); }
+                    clicked => { root.toggle-audio(); }
+                }
+                FocusScope {
+                    x: 40px; y: 4px; width: parent.width - 92px; height: 30px;
+                    init => { volume-slider.focus(); }
+                    capture-key-released(event) => {
+                        if event.text == Key.Escape { root.close-control-menus(); return accept; }
+                        reject
+                    }
+                    volume-slider := Slider {
+                        width: parent.width; height: parent.height;
+                        orientation: horizontal; minimum: 0; maximum: 100; step: 1;
+                        accessible-label: StreamStrings.volume;
+                        value <=> root.audio-volume;
+                        changed(value) => { root.change-audio-volume(round(value)); }
+                    }
+                }
+                Text {
+                    x: parent.width - 50px; width: 40px; height: parent.height;
+                    text: round(root.audio-volume) + "%";
+                    color: #344054; font-size: ImGuiFontStyle.body; font-weight: 600;
+                    horizontal-alignment: right; vertical-alignment: center;
                 }
             }
             disconnect-panel := StreamControlSurface {
@@ -2047,6 +2158,35 @@ export component StreamWindow inherits Window {
                         }
                         if root.video-bitrate-supported && root.video-bitrate-feedback != "": Text {
                             text: root.video-bitrate-feedback; color: #b42318; font-size: 11px; wrap: word-wrap; height: 24px;
+                        }
+                        VerticalLayout {
+                            height: 80px; spacing: 4px;
+                            Text { text: StreamStrings.cursor-mode; color: #5c626c; font-size: 11px; height: 18px; }
+                            for row in [0, 1]: HorizontalLayout {
+                                spacing: 4px; height: 27px;
+                                for label[index] in row == 0 ? [StreamStrings.cursor-local, StreamStrings.cursor-remote]
+                                    : [StreamStrings.cursor-smart, StreamStrings.cursor-game]: FlatSurface {
+                                    private property <int> mode: row * 2 + index;
+                                    private property <bool> selected: root.cursor-mode == self.mode;
+                                    private property <bool> available: self.mode != 3 || root.game-mouse-supported;
+                                    background: !self.available ? ControlStyle.disabled : self.selected ? ButtonStyle.selected
+                                        : choice.pressed ? ButtonStyle.pressed : choice.has-hover ? ButtonStyle.hover : ButtonStyle.surface;
+                                    outline-color: self.selected ? ButtonStyle.selected-pressed : ButtonStyle.border;
+                                    border-radius: UiRadius.control;
+                                    Text { text: label; color: !parent.available ? #8b8f95 : parent.selected ? white : #30343b;
+                                        font-size: 11px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                                    choice := TouchArea {
+                                        enabled: parent.available; mouse-cursor: MouseCursor.pointer;
+                                        clicked => {
+                                            root.mode-click-x = self.absolute-position.x + self.mouse-x - video.absolute-position.x;
+                                            root.mode-click-y = self.absolute-position.y + self.mouse-y - video.absolute-position.y;
+                                            root.close-control-menus();
+                                            input-focus.focus();
+                                            root.choose-cursor-mode(parent.mode);
+                                        }
+                                    }
+                                }
+                            }
                         }
                         SensitivityRow {
                             label: StreamStrings.mouse-sensitivity;

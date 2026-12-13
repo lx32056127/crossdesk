@@ -82,8 +82,6 @@ struct RemoteTouchInputView: UIViewRepresentable {
     let fixedPicture: Bool
     let virtualMousePan: CGSize?
     let controlMode: MouseControlMode
-    let remoteCursorPosition: CGPoint?
-    let remoteCursorPositionRevision: UInt64
     let viewportScale: CGFloat
     let viewportOffset: CGSize
     let viewportChanged: (CGFloat, CGSize) -> Void
@@ -115,8 +113,6 @@ struct RemoteTouchInputView: UIViewRepresentable {
         view.onLeftUp = leftUp
         view.onRightClick = rightClick
         view.onScroll = scroll
-        view.synchronizeRemoteCursor(remoteCursorPosition,
-                                     revision: remoteCursorPositionRevision)
     }
 }
 
@@ -173,7 +169,7 @@ private final class FingerPinchGestureRecognizer: UIGestureRecognizer {
     }
 }
 
-final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
+final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate, UIPointerInteractionDelegate {
     weak var keyboardGeometry: RemoteKeyboardGeometry?
     var mouseInput: RemoteMouseInput? {
         didSet {
@@ -181,6 +177,9 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
             oldValue?.cancelSurfaceInput = nil
             mouseInput?.cancelSurfaceInput = { [weak self] in
                 self?.cancelContacts()
+                self?.relativePanActive = false
+                self?.heldDragPoint = nil
+                self?.heldDragLastLocation = nil
                 self?.resetHardwareInput()
             }
         }
@@ -225,10 +224,26 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     private var hardwareEnabled = false
     private var keyboardEnabled = false
     private var hardwareDragActive = false
+    private lazy var pointerInteraction = UIPointerInteraction(delegate: self)
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, regionFor request: UIPointerRegionRequest,
+                            defaultRegion: UIPointerRegion) -> UIPointerRegion? {
+        guard hardwareEnabled, let rect = renderRect()?.intersection(bounds),
+              rect.contains(request.location) else { return nil }
+        return UIPointerRegion(rect: rect, identifier: nil)
+    }
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        // UIKit keeps the system pointer outside the remote video and over local controls.
+        hardwareEnabled ? .hidden() : nil
+    }
 
     func configureHardwareInput(enabled: Bool, captureKeyboard: Bool) {
         if hardwareEnabled && !enabled { resetHardwareInput() }
-        hardwareEnabled = enabled
+        if hardwareEnabled != enabled {
+            hardwareEnabled = enabled
+            pointerInteraction.invalidate()
+        }
         let needsKeyboard = enabled && captureKeyboard
         if keyboardEnabled != needsKeyboard {
             keyboardEnabled = needsKeyboard
@@ -259,8 +274,13 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
 
     @objc private func releaseKeyboard() { keyboard.releaseAll() }
 
-    @objc private func releasePointer() {
-        mouseInput?.setHardwareButtons(0)
+    @objc private func mouseDisconnected() {
+        releasePointer()
+        mouseInput?.showsHardwareCursor = false
+    }
+
+    private func releasePointer() {
+        mouseInput?.resetHardwarePointer()
         hardwareDragActive = false
         hoverLastLocation = nil
     }
@@ -325,7 +345,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
             if keyboardEnabled && !isFirstResponder { becomeFirstResponder() }
         }
         guard hardwareDragActive else { return }
-        if phase != 3 { moveHardwarePointer(to: location) }
+        if phase < 2 { moveHardwarePointer(to: location, stationary: phase == 0) }
         if phase >= 2 {
             mouseInput?.setHardwareButtons(0)
             hardwareDragActive = false
@@ -334,12 +354,11 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    private func moveHardwarePointer(to location: CGPoint) {
+    private func moveHardwarePointer(to location: CGPoint, stationary: Bool = false) {
+        guard normalized(location) != nil,
+              mouseInput?.shouldMoveHardware(to: location, stationary: stationary) == true else { return }
         panForAbsolutePointer(at: location)
-        if let point = normalized(location) {
-            if mouseInput?.showsHardwareCursor == false { mouseInput?.showsHardwareCursor = true }
-            onMove?(point.0, point.1)
-        }
+        if let point = normalized(location) { onMove?(point.0, point.1) }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { handleTouches(touches, event: event, phase: 0) }
@@ -349,14 +368,15 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
 
     private var gestureRevisions: [ObjectIdentifier: UInt64] = [:]
     var videoSize = CGSize.zero {
-        didSet { setNeedsLayout() }
+        didSet { if videoSize != oldValue { pointerInteraction.invalidate(); setNeedsLayout() } }
     }
     var fixedPicture = false
-    var virtualMousePan: CGSize?
+    var virtualMousePan: CGSize? {
+        didSet { if virtualMousePan != oldValue { pointerInteraction.invalidate() } }
+    }
     var controlMode: MouseControlMode = .absolute {
         didSet {
             guard oldValue != controlMode else { return }
-            relativeCursorPoint = lastRemoteCursorPoint ?? (0.5, 0.5)
             relativePanActive = false
             heldDragPoint = nil
             heldDragLastLocation = nil
@@ -378,8 +398,6 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
             mouseInput?.position(x: newValue.0, y: newValue.1)
         }
     }
-    private var lastRemoteCursorPoint: (Float, Float)?
-    private var lastRemoteCursorRevision: UInt64?
     private var relativePanActive = false
     private var heldDragPoint: (Float, Float)?
     private var heldDragLastLocation: CGPoint?
@@ -398,7 +416,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         super.init(frame: frame)
         NotificationCenter.default.addObserver(self, selector: #selector(releaseKeyboard),
                                                name: .GCKeyboardDidDisconnect, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(releasePointer),
+        NotificationCenter.default.addObserver(self, selector: #selector(mouseDisconnected),
                                                name: .GCMouseDidDisconnect, object: nil)
         backgroundColor = .clear
         isMultipleTouchEnabled = true
@@ -457,6 +475,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
             addGestureRecognizer(wheel)
         }
 
+        addInteraction(pointerInteraction)
         let pointerHover = UIHoverGestureRecognizer(target: self, action: #selector(handleHardwareHover(_:)))
         pointerHover.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         addGestureRecognizer(pointerHover)
@@ -483,6 +502,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
 
     func setViewport(scale: CGFloat, offset: CGSize) {
         let nextScale = min(max(scale, 1), maximumViewportScale)
+        if viewportScale != nextScale || viewportOffset != offset { pointerInteraction.invalidate() }
         viewportScale = nextScale
         if nextScale == 1 && offset == .zero { edgePanned = false }
         viewportOffset = offset
@@ -499,29 +519,6 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
             abs(viewportOffset.width) > baseRect.width * (viewportScale - 1) / 2 {
             edgePanned = true
         }
-    }
-
-    func synchronizeRemoteCursor(_ position: CGPoint?, revision: UInt64) {
-        // SwiftUI refreshes this view for video frames and shape-only feedback
-        // too. Consume each position update once, even when it arrives during
-        // local movement, so a later refresh cannot restore an old coordinate.
-        guard revision != lastRemoteCursorRevision else { return }
-        lastRemoteCursorRevision = revision
-        guard let position else {
-            lastRemoteCursorPoint = nil
-            return
-        }
-        let point = (
-            Float(min(max(position.x, 0), 1)),
-            Float(min(max(position.y, 0), 1))
-        )
-        lastRemoteCursorPoint = point
-        guard controlMode == .relative,
-              mouseInput?.hasVirtualButton != true,
-              !relativePanActive,
-              heldDragPoint == nil, !hardwareDragActive,
-              hoverLastLocation == nil else { return }
-        relativeCursorPoint = point
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool {
@@ -599,6 +596,11 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleDrag(_ recognizer: UIPanGestureRecognizer) {
+        if recognizer.state == .began && controlMode == .relative { mouseInput?.aimAtHost() }
+        mouseInput?.surfaceDragging = recognizer.state == .began || recognizer.state == .changed
+        if recognizer.state == .began, mouseInput?.showsHardwareCursor == true {
+            mouseInput?.showsHardwareCursor = false
+        }
         if controlMode == .relative || (virtualMousePan != nil && mouseInput?.hasVirtualButton == true) {
             handleRelativeDrag(recognizer)
             return
@@ -761,7 +763,10 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     @objc private func handlePhysicalWheel(_ recognizer: UIPanGestureRecognizer) {
         guard hardwareEnabled, window?.isKeyWindow == true,
               recognizer.state == .began || recognizer.state == .changed || recognizer.state == .ended,
-              let point = normalized(recognizer.location(in: self)) else { return }
+              var point = normalized(recognizer.location(in: self)) else { return }
+        if mouseInput?.shouldMoveHardware(to: recognizer.location(in: self), stationary: true) == false {
+            point = relativeCursorPoint
+        }
         let translation = recognizer.translation(in: self)
         let discrete = recognizer.allowedScrollTypesMask == .discrete
         func ticks(_ distance: CGFloat) -> Int {
@@ -790,6 +795,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
             case .began:
                 guard canStartRelativePointerGesture(at: location) else { return }
                 hoverLastLocation = location
+                mouseInput?.aimAtHost()
                 onMove?(relativeCursorPoint.0, relativeCursorPoint.1)
             case .changed:
                 let previous = hoverLastLocation ?? location
@@ -840,6 +846,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         case .began:
             guard canStartRelativePointerGesture(at: location) else { return }
             heldDragLastLocation = location
+            mouseInput?.aimAtHost()
             if virtualMousePan != nil { mouseInput?.aimVirtualPointer() }
             heldDragPoint = relativeCursorPoint
             onMove?(relativeCursorPoint.0, relativeCursorPoint.1)
@@ -866,14 +873,15 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     private func pointerPoint(for location: CGPoint) -> (Float, Float)? {
-        if mouseInput?.showsHardwareCursor == true { mouseInput?.showsHardwareCursor = false }
         if controlMode == .relative {
             guard canStartRelativePointerGesture(at: location) else { return nil }
+            mouseInput?.aimAtHost()
             if virtualMousePan != nil, let point = mouseInput?.virtualPointer {
                 return (Float(point.x), Float(point.y))
             }
             return relativeCursorPoint
         }
+        if mouseInput?.showsHardwareCursor == true { mouseInput?.showsHardwareCursor = false }
         guard let point = normalized(location) else { return nil }
         if virtualMousePan != nil {
             mouseInput?.virtualPointer = CGPoint(x: CGFloat(point.0), y: CGFloat(point.1))
@@ -991,10 +999,12 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     private func publishViewport(keepingTip tip: CGPoint? = nil) {
+        pointerInteraction.invalidate()
         if let tip, let rect = RemoteVideoGeometry.transformedRect(containerSize: bounds.size, videoSize: videoSize,
                                                                   scale: viewportScale, offset: viewportOffset) {
             mouseInput?.virtualPointer = CGPoint(x: min(max((tip.x - rect.minX) / rect.width, 0), 1),
                                                  y: min(max((tip.y - rect.minY) / rect.height, 0), 1))
+            if mouseInput?.showsHardwareCursor == false { mouseInput?.aimVirtualPointer() }
         }
         onViewportChanged?(viewportScale, viewportOffset)
     }

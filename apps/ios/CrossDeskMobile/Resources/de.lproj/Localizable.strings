@@ -202,6 +202,13 @@
 "画面采集帧率" = "Bildrate der Videoaufnahme";
 "相对位置" = "Touchpad";
 "相对鼠标" = "Relative Maus";
+"鼠标模式" = "Mausmodus";
+"主控鼠标" = "Lokale Maus";
+"被控鼠标" = "Remote-Maus";
+"智能鼠标" = "Intelligente Maus";
+"游戏鼠标" = "Gaming-Maus";
+"解锁鼠标" = "Maus entsperren";
+"已切换到主控鼠标" = "Zur lokalen Maus gewechselt";
 "知道了" = "Verstanden";
 "确定" = "Okay";
 "确认" = "Bestätigen";
@@ -281,6 +288,7 @@
 "隐私政策暂时无法读取，请拒绝联网并重新安装应用。" = "Die Datenschutzerklärung kann vorübergehend nicht gelesen werden. Bitte verweigern Sie die Verbindung zum Internet und installieren Sie die Anwendung neu.";
 "隐藏密码" = "Passwort verbergen";
 "静音" = "Stumm";
+"音量" = "Lautstärke";
 "音频" = "Audio";
 "项目主页" = "Projektwebsite";
 "预览可能包含远程电脑上的个人或工作信息。开启后，每次连接会自动将一张画面保存在本机并显示在最近连接中。你可以随时关闭并清除。" = "Vorschauen können persönliche oder geschäftliche Informationen vom Remote-Computer enthalten. Nach dem Einschalten speichert jede Verbindung automatisch ein Bild auf dem Gerät und zeigt es in den letzten Verbindungen an. Sie können jederzeit schließen und löschen.";

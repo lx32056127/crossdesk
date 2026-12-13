@@ -869,7 +869,13 @@ InputInjectionResult InjectKeyboardInput(
           ? static_cast<UINT>(scan_code & 0xFF) | (extended ? 0xE000u : 0u)
           : MapVirtualKeyW(static_cast<UINT>(key_code), MAPVK_VK_TO_VSC_EX);
 
-  if (scan_code != 0 && !prefer_vk) {
+  if (key_code == VK_PACKET) {
+    if (!scan_code || scan_code > 0xFFFF)
+      return BuildInputFailure("invalid_text_input", ERROR_INVALID_PARAMETER,
+                               desktop_switch);
+    input.ki.wScan = static_cast<WORD>(scan_code);
+    input.ki.dwFlags = KEYEVENTF_UNICODE;
+  } else if (scan_code != 0 && !prefer_vk) {
     input.ki.wVk = 0;
     input.ki.wScan = static_cast<WORD>(scan_code & 0xFF);
     input.ki.dwFlags |= KEYEVENTF_SCANCODE;

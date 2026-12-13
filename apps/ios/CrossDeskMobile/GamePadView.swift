@@ -263,6 +263,19 @@ final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
         profiles.frame = CGRect(x: 60, y: 12, width: min(150, max(70, bounds.width - 126)), height: 44)
         add.frame = CGRect(x: profiles.frame.maxX + 4, y: 12, width: 44, height: 44)
     }
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if let window {
+            NotificationCenter.default.removeObserver(self, name: UIWindow.didResignKeyNotification, object: window)
+            releaseInput()
+        }
+        super.willMove(toWindow: newWindow)
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let window else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(releaseInput),
+                                               name: UIWindow.didResignKeyNotification, object: window)
+    }
     @objc func releaseInput() {
         owners.removeAll()
         last.removeAll()
@@ -320,6 +333,7 @@ final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
         send?(Self.stickID, stick.x, stick.y, binding)
     }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard window?.isKeyWindow == true else { return }
         if editing { beginEdit(touches); setNeedsDisplay(); return }
         for touch in touches {
             let p = touch.location(in: self)
@@ -342,6 +356,7 @@ final class GamePadSurface: UIView, UIEditMenuInteractionDelegate {
         return nil
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard window?.isKeyWindow == true else { releaseInput(); return }
         if editing {
             if pinchSpan != nil { updatePinch() }
             else if let editTouch = editFingers.first, let c = dragged, touches.contains(editTouch) {

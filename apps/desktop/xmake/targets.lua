@@ -206,7 +206,8 @@ function setup_targets()
         add_deps("crossdesk_wire")
         add_includedirs("apps/desktop/src/common",
             "apps/desktop/src/gui/runtime")
-        add_files("apps/desktop/tests/cursor_position_test.cpp")
+        add_files("apps/desktop/tests/cursor_position_test.cpp",
+            "apps/desktop/src/common/shared_cursor_state.cpp")
 
     target("single_instance")
         set_kind("object")
@@ -434,8 +435,9 @@ function setup_targets()
         set_kind("binary")
         set_default(false)
         set_languages("c++20")
-        add_includedirs("apps/desktop/src/gui", "apps/desktop/src/platform/common/input")
-        add_files("apps/desktop/tests/keyboard_wakeup_test.cpp")
+        add_includedirs("apps/desktop/src/gui", "apps/desktop/src/platform/common/input", "libs/wire/include")
+        add_files("apps/desktop/tests/keyboard_wakeup_test.cpp",
+            "apps/desktop/src/gui/features/input/remote_input_dispatcher.cpp")
         if is_os("linux") then add_syslinks("pthread") end
 
     target("multi_display_test")

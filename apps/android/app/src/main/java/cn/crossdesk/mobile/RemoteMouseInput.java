@@ -5,7 +5,24 @@ final class RemoteMouseInput {
     static final int LEFT = 0, RIGHT = 1, MIDDLE = 2;
     interface Sender { void send(float x, float y, int flag, int wheel); }
     interface RelativeMotion { void move(float dx, float dy); }
+    // Desktop injectors round each packet to whole pixels. Retain the fraction
+    // on each axis so slow motion survives and a stationary axis stays quiet.
+    static final class CapturedMotion implements RelativeMotion {
+        private final RelativeMotion sender;
+        private double x, y;
+        CapturedMotion(RelativeMotion sender) { this.sender = sender; }
+        void reset() { x = y = 0; }
+        @Override public void move(float dx, float dy) {
+            if (!Float.isFinite(dx) || !Float.isFinite(dy)) return;
+            x = Math.max(-10000, Math.min(10000, x + dx));
+            y = Math.max(-10000, Math.min(10000, y + dy));
+            int wholeX = (int)x, wholeY = (int)y;
+            x -= wholeX; y -= wholeY;
+            if (wholeX != 0 || wholeY != 0) sender.move(wholeX, wholeY);
+        }
+    }
     RelativeMotion relativeMotion;
+    Runnable beforeStationaryInput;
     private final Sender sender;
     private float x = .5f, y = .5f;
     private boolean gestureLeft;
@@ -59,6 +76,7 @@ final class RemoteMouseInput {
         int bit = 1 << button;
         if (((virtualButtons & bit) != 0) == down) return;
         if (down) {
+            if (!hasButton() && beforeStationaryInput != null) beforeStationaryInput.run();
             gestureLeft(false);
             revision++;
         }
@@ -67,7 +85,9 @@ final class RemoteMouseInput {
         sendChanges(previous);
     }
     void scroll(int direction) {
-        if (direction != 0) send(7, direction > 0 ? 1 : -1);
+        if (direction == 0) return;
+        if (!hasButton() && beforeStationaryInput != null) beforeStationaryInput.run();
+        send(7, direction > 0 ? 1 : -1);
     }
     void hardwareScroll(int dx, int dy) {
         if (dx != 0) send(8, dx);

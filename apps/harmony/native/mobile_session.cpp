@@ -10,6 +10,7 @@
 #include <mobile_file_transfer_session.h>
 #include <mobile_video_timing.h>
 #include <display_stream_id.h>
+#include <stream_names.h>
 #include <display_resolution_preferences.h>
 #include <libyuv.h>
 #include <algorithm>
@@ -17,6 +18,7 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <set>
 
 namespace crossdesk::harmony {
@@ -69,7 +71,34 @@ class MobileSession {
   void Command(std::string text) { Queue([this, text = std::move(text)] { Execute(json::parse(text)); }); }
   std::string Poll() {
     std::lock_guard lock(events_mutex_);
+    const auto emit_cursor = [&](const CursorState& c, Clock::time_point appearance) {
+      const auto now = Clock::now();
+      const auto age = [now](Clock::time_point time) {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(now - time).count();
+      };
+      json cursor = {{"seq", c.seq}, {"visible", c.visible}, {"shape", c.shape},
+          {"render_mode", c.render_mode}, {"display_id", c.display_id}, {"bitmap_id", c.bitmap_id},
+          {"position_update", c.position_update}, {"position_valid", c.position_valid}, {"x", c.x}, {"y", c.y},
+          {"visual_offset_x", c.visual_offset_x}, {"visual_offset_y", c.visual_offset_y},
+          {"age", age(appearance)}, {"positionAge", c.position_update ? age(position_time_) : 0}};
+      if (c.bitmap_id && c.bitmap_id == bitmap_id_) cursor["bitmap"] = bitmap_metadata_;
+      events_.push_back({{"type", "cursor"}, {"session", session_.load()}, {"connection", connection_.load()},
+                         {"displayId", display_.load()}, {"cursor", std::move(cursor)}});
+    };
+    if (pending_departure_) {
+      emit_cursor(*pending_departure_, position_time_);
+      pending_departure_.reset();
+    }
+    if (pending_cursor_) {
+      emit_cursor(*pending_cursor_, cursor_time_);
+      pending_cursor_.reset();
+    }
     auto value = events_.dump(-1, ' ', false, json::error_handler_t::replace); events_ = json::array(); return value;
+  }
+  std::vector<uint8_t> CursorRgba(uint64_t session, uint64_t connection, uint32_t id) {
+    std::lock_guard lock(events_mutex_);
+    if (!connected_ || suspended_ || session != session_ || connection != connection_ || !id || id != bitmap_id_) return {};
+    return bitmap_pixels_;
   }
  private:
   struct Context { MobileSession* owner; bool controller; uint64_t generation; };
@@ -193,9 +222,70 @@ class MobileSession {
       });
     }
   }
-  static void Data(const char* data, size_t size, const char*, size_t, const char* stream, size_t length, void* user) {
+  void ClearCursor() {
+    std::lock_guard lock(events_mutex_);
+    pending_departure_.reset(); pending_cursor_.reset();
+    bitmap_id_ = 0; bitmap_metadata_ = nullptr; bitmap_pixels_.clear();
+  }
+  void ReceiveCursor(const std::string& bytes, Clock::time_point received) {
+    RemoteAction action{};
+    if (!action.from_json(bytes)) return;
+    if (action.type != cursor_state) { FreeRemoteAction(action); return; }
+    auto c = action.cs;
+    if (cursor_sequence_ && int32_t(c.seq - *cursor_sequence_) <= 0) return;
+    const bool elsewhere = c.display_id >= 0 && c.display_id != display_;
+    if (elsewhere && (!c.position_update || !c.position_valid)) return;
+    cursor_sequence_ = c.seq;
+    if (c.render_mode == CursorRenderMode::unknown) return;
+    if (elsewhere) {
+      // Keep only the fact that the pointer left this display. A later local
+      // shape-only packet must not swallow the departure or inherit its display ID.
+      CursorState departure{};
+      departure.seq = c.seq; departure.display_id = c.display_id;
+      departure.position_update = departure.position_valid = true;
+      std::lock_guard lock(events_mutex_);
+      pending_cursor_.reset();
+      pending_departure_ = departure; position_time_ = received;
+      return;
+    }
+
+    // Keep one image outside JSON. Motion packets refer to it by ID. The wire
+    // decoder has already checked the run bounds, hotspot and content hash.
+    const auto& b = action.cursor_bitmap;
+    const bool changed = c.bitmap_id && c.bitmap_id != bitmap_id_ && !b.argb_runs.empty();
+    auto pixels = changed ? b.DecodeRgba() : std::vector<uint8_t>{};
+    std::lock_guard lock(events_mutex_);
+    if (!pixels.empty()) {
+      bitmap_pixels_ = std::move(pixels); bitmap_id_ = c.bitmap_id;
+      bitmap_metadata_ = {{"width", b.width}, {"height", b.height}, {"hotspot_x", b.hotspot_x},
+                          {"hotspot_y", b.hotspot_y}, {"source_width", b.source_width}, {"source_height", b.source_height}};
+    }
+    // Coalesce without letting a later shape-only sample discard or refresh
+    // a position still waiting for the UI thread.
+    if (c.position_update) {
+      pending_departure_.reset(); position_time_ = received;
+    } else if (pending_cursor_ && pending_cursor_->position_update) {
+      c.position_update = true; c.position_valid = pending_cursor_->position_valid;
+      c.x = pending_cursor_->x; c.y = pending_cursor_->y; c.display_id = pending_cursor_->display_id;
+    }
+    pending_cursor_ = c; cursor_time_ = received;
+  }
+  static void Data(const char* data, size_t size, const char* peer, size_t peer_size, const char* stream, size_t length, void* user) {
     if (!data || !stream || size > 1024*1024) return;
-    const std::string bytes(data,size), name(stream,length);
+    const std::string name(stream,length);
+    if (name == kMouseStream) {
+      const auto* context = static_cast<Context*>(user);
+      if (!context->controller || !context->owner->connected_ || context->owner->suspended_ ||
+          !peer || !peer_size || peer_size > 256 || !size || size > 64 * 1024) return;
+      Dispatch(user, [id = std::string(peer, peer_size), bytes = std::string(data, size),
+                      generation = context->owner->video_generation_.load(), received = Clock::now()](MobileSession* s, bool controller) {
+        if (!controller || !s->connected_ || s->suspended_ || generation != s->video_generation_) return;
+        const auto expected = s->remote_.find(':') == std::string::npos ? s->remote_ : s->direct_.RemotePeerId();
+        if (id == expected) s->ReceiveCursor(bytes, received);
+      });
+      return;
+    }
+    const std::string bytes(data,size);
     Dispatch(user, [bytes,name](MobileSession* s, bool controller) {
       // The data channel can deliver host information/file chunks before the
       // local ICE Connected notification. Keep those authenticated packets.
@@ -214,7 +304,10 @@ class MobileSession {
         }
         RemoteAction action{};
         if (action.from_json(bytes)) {
+          if (action.type == cursor_state) return;
           if (action.type == host_infomation) {
+            if (s->game_pointer_.relative && !action.i.supports_relative_mouse)
+              s->GameEvent(mobile_controller::GameControl::reset);
             s->game_pointer_.relative = action.i.supports_relative_mouse;
           }
           const auto value = json::parse(action.to_json()); FreeRemoteAction(action);
@@ -228,9 +321,10 @@ class MobileSession {
     if (c->controller && c->generation == s->connection_ && s->connected_ && !s->suspended_ && frame && stream &&
         std::string(stream,size) == MakeDisplayStreamId(s->display_)) s->renderer_.Video(*frame, s->video_generation_);
   }
-  static void Audio(const char* data, size_t size, const char*, size_t, const char*, size_t, void* user) {
+  static void Audio(const char* data, size_t size, const char*, size_t, const char* stream, size_t stream_size, void* user) {
     auto* c = static_cast<Context*>(user); auto* s = c->owner;
-    if (c->controller && c->generation == s->connection_ && s->connected_ && !s->muted_ && !s->suspended_) s->audio_.Push(data,size);
+    if (c->controller && c->generation == s->connection_ && s->connected_ && !s->muted_ && !s->suspended_ &&
+        mobile_controller::IsPlaybackStream(stream, stream_size)) s->audio_.Push(data,size);
   }
   MiniRtcParams Parameters(bool controller) {
     MiniRtcParams p{};
@@ -246,12 +340,13 @@ class MobileSession {
     p.on_net_status_report = Network; p.on_receive_data_buffer = Data; p.on_receive_video_frame = Video; p.on_receive_audio_buffer = Audio;
     return p;
   }
-  void Send(const RemoteAction& action, const char* stream = kControlStream) {
+  void Send(RemoteAction& action, const char* stream = kControlStream) {
     if (!controller_) return;
+    if (action.type == mouse && !action.m.relative) action.cursor_feedback = true;
     const auto bytes = action.to_json(); MiniRtcSendReliableDataFrame(controller_,bytes.data(),bytes.size(),stream);
   }
   void GameEvent(mobile_controller::GameControl control, float x = 0, float y = 0, int binding = 0) {
-    game_.Update(control, x, y, binding, game_pointer_, [this](const RemoteAction& action) {
+    game_.Update(control, x, y, binding, game_pointer_, [this](RemoteAction& action) {
       Send(action, action.type == mouse ? kMouseStream : kKeyboardStream);
     });
   }
@@ -275,6 +370,7 @@ class MobileSession {
   void Disconnect(const std::string& reason) {
     const bool active = controller_ != nullptr;
     Release(); game_pointer_ = {}; connected_=false; connecting_=false; ++video_generation_;
+    ClearCursor(); cursor_sequence_.reset();
     CancelPreview();
     if (controller_) {
       if (remote_.find(':') != std::string::npos) direct_.Stop();
@@ -329,6 +425,7 @@ class MobileSession {
       if ((!direct && (remote_.size()!=9 || !std::all_of(remote_.begin(),remote_.end(),::isdigit))) ||
           password.size()>128 || password.find('@')!=std::string::npos)
         throw std::runtime_error("Invalid remote credentials");
+      audio_.SetVolume(100);
       muted_=false; suspended_=false; controller_login_="C-"+login_.substr(0,login_.find('@'));
       control_context_=std::make_unique<Context>(Context{this,true,connection_});
       auto p=Parameters(true); controller_=MiniRtcCreatePeer(&p); connecting_=true; connection_started_=Clock::now();
@@ -375,7 +472,7 @@ class MobileSession {
       if (op=="gameInput") {
         if (v.at("connection").get<uint64_t>() != connection_) return;
         const auto control = static_cast<mobile_controller::GameControl>(v.at("flag").get<int>());
-        if (control == mobile_controller::GameControl::reset || !suspended_)
+        if (control == mobile_controller::GameControl::reset || (!suspended_ && game_pointer_.relative))
           GameEvent(control, v.at("x").get<float>(), v.at("y").get<float>(), v.at("code").get<int>());
       } else if (op == "touch") {
         if (v.at("connection").get<uint64_t>() != connection_) return;
@@ -383,6 +480,7 @@ class MobileSession {
         const nlohmann::json message = {{"type", touch_frame}, {"display", v.at("displayId")}, {"contacts", v.at("contacts")}};
         if (frame.from_json(message.dump()) && (!suspended_ || frame.contacts.empty())) Send(frame, kMouseStream);
       } else if (op=="pointer") {
+        if (suspended_ || v.at("connection").get<uint64_t>() != connection_) return;
         const int flag=v.at("flag").get<int>(); const float x=v.at("x").get<float>(),y=v.at("y").get<float>();
         if (flag<0||flag>8||!std::isfinite(x)||!std::isfinite(y)) return;
         game_pointer_.x=std::clamp(x,0.f,1.f); game_pointer_.y=std::clamp(y,0.f,1.f);
@@ -410,13 +508,20 @@ class MobileSession {
         for (auto it=ordered.rbegin();it!=ordered.rend();++it) stroke(*it,false);
       } else if (op=="display") {
         const int index=v.at("index").get<int>(); if(index<0||index>=32)return;
-        Release(); display_=index; ++video_generation_; renderer_.Clear();
+        Release(); ClearCursor(); display_=index; ++video_generation_; renderer_.Clear();
         RemoteAction a{}; a.type=display_id; a.d=index; Send(a);
       } else if (op=="visible") {
         suspended_=!v.at("visible").get<bool>();
-        if (suspended_) { renderer_.Clear(); audio_.Stop(); } else if (!muted_) audio_.Start();
+        if (suspended_) { ClearCursor(); renderer_.Clear(); audio_.Stop(); } else if (!muted_) audio_.Start();
       } else if (op=="mute") {
-        muted_=v.at("muted").get<bool>(); if (muted_||suspended_) audio_.Stop(); else audio_.Start();
+        if (v.at("connection").get<uint64_t>() != connection_) return;
+        const bool muted = v.at("muted").get<bool>();
+        const int percent = v.at("volume").get<int>();
+        if (percent < 1 || percent > 100) return;
+        audio_.SetVolume(percent);
+        if (muted == muted_) return;
+        muted_ = muted;
+        if (muted_ || suspended_) audio_.Stop(); else audio_.Start();
         RemoteAction a{}; a.type=audio_capture; a.a=!muted_; Send(a);
       } else if (op=="videoSettings") {
         const int q=v.at("quality"),fps=v.at("frameRate"),pref=v.at("preference");
@@ -491,6 +596,12 @@ class MobileSession {
   std::condition_variable ready_;
   std::deque<std::function<void()>> pending_;
   json events_=json::array();
+  std::optional<uint32_t> cursor_sequence_;
+  std::optional<CursorState> pending_departure_, pending_cursor_;
+  Clock::time_point cursor_time_, position_time_;
+  uint32_t bitmap_id_ = 0;
+  json bitmap_metadata_;
+  std::vector<uint8_t> bitmap_pixels_;
   bool stopping_=false,online_=false,connecting_=false;
   std::atomic<bool> connected_{false},muted_{false},suspended_{false};
   std::atomic<uint64_t> session_{0},connection_{0},video_generation_{1},frame_id_{0};
@@ -526,6 +637,10 @@ void MobileCommand(const std::string& text) {
   mobile->Command(text);
 }
 std::string MobilePoll() { std::lock_guard lock(mobile_mutex); return mobile?mobile->Poll():"[]"; }
+std::vector<uint8_t> MobileCursorRgba(uint64_t session, uint64_t connection, uint32_t bitmap_id) {
+  std::lock_guard lock(mobile_mutex);
+  return mobile ? mobile->CursorRgba(session, connection, bitmap_id) : std::vector<uint8_t>{};
+}
 void MobileShutdown() { std::lock_guard lock(mobile_mutex); mobile.reset(); }
 std::string MobileGameLayout(const std::string& request) { return mobile_controller::UpdateGameLayout(request); }
 std::string MobileGenerateTrustKey() { return mobile_controller::DeviceTrustIdentity::GeneratePrivateKey(); }
