@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <utility>
 
 #include "device_controller_factory.h"
@@ -759,7 +760,7 @@ int SessionDeviceManager::InitializeAudioOutput() {
   next_audio_output_retry_ = now + std::chrono::seconds(1);
 
   SDL_AudioSpec desired_out{};
-  desired_out.freq = 48000;
+  desired_out.freq = AudioOutput::kRate;
   desired_out.format = SDL_AUDIO_S16;
   desired_out.channels = 1;
 
@@ -782,8 +783,8 @@ int SessionDeviceManager::InitializeAudioOutput() {
 }
 
 int SessionDeviceManager::DestroyAudioOutput() {
-  for (const auto& [_, stream] : output_streams_)
-    SDL_DestroyAudioStream(stream);
+  for (const auto& [_, output] : output_streams_)
+    SDL_DestroyAudioStream(output.stream);
   output_streams_.clear();
   if (output_device_) {
     SDL_CloseAudioDevice(output_device_);
@@ -795,7 +796,7 @@ int SessionDeviceManager::DestroyAudioOutput() {
 void SessionDeviceManager::ClearAudio(const std::string& remote_id) {
   const auto found = output_streams_.find(remote_id);
   if (found == output_streams_.end()) return;
-  SDL_DestroyAudioStream(found->second);
+  SDL_DestroyAudioStream(found->second.stream);
   output_streams_.erase(found);
   // An open SDL playback device can keep the Windows audio driver active even
   // without queued samples. Release it when no peer needs playback anymore.
@@ -805,21 +806,66 @@ void SessionDeviceManager::ClearAudio(const std::string& remote_id) {
 void SessionDeviceManager::SetAudioVolume(const std::string& remote_id, int percent) {
   const auto found = output_streams_.find(remote_id);
   if (found == output_streams_.end()) return;
-  if (!SDL_SetAudioStreamGain(found->second, percent / 100.0f)) {
+  if (!SDL_SetAudioStreamGain(found->second.stream, percent / 100.0f)) {
     LOG_ERROR("Failed to set playback gain: {}", SDL_GetError());
     ClearAudio(remote_id);
   }
 }
 
+bool SessionDeviceManager::AudioOutput::Queue(const char* data, int bytes) {
+#ifdef __OHOS__
+  // Harmony owns buffering in its native renderer, outside the SDL shim.
+  return SDL_PutAudioStreamData(stream, data, bytes);
+#else
+  // SDL can clear a stream but cannot trim its input in place. Keep a copy of
+  // just the newest PCM so a burst never forces us to restart from an empty queue.
+  const int keep = std::min(bytes, kTargetBytes);
+  std::memmove(recent.data(), recent.data() + keep, kTargetBytes - keep);
+  std::memcpy(recent.data() + kTargetBytes - keep, data + bytes - keep, keep);
+
+  // Hold off the device reader across the measurement and replacement. Only
+  // restore the tail when we know it consists entirely of unplayed samples.
+  if (!SDL_LockAudioStream(stream)) return false;
+  const int queued = SDL_GetAudioStreamQueued(stream);
+  bool ok = queued >= 0;
+  peak_bytes = std::max(peak_bytes, queued + bytes);
+  queued_bytes = queued + bytes;
+  const bool trim = queued > 0 && queued_bytes > 100 * kBytesPerMs;
+  if (trim) {
+    ok = SDL_ClearAudioStream(stream);
+    // A single long Opus frame is fresh audio. Never shorten it to fit the target.
+    if (bytes < kTargetBytes) {
+      data = recent.data();
+      bytes = kTargetBytes;
+    }
+    ++trims;
+    dropped_bytes += queued_bytes - bytes;
+    queued_bytes = bytes;
+  }
+  // Measure existing backlog before the incoming packet. For normal 10 ms
+  // frames this starts catch-up above 60 ms and ends it at 40 ms after enqueue.
+  const bool accelerate = !trim && queued > (catching_up ? 30 : 50) * kBytesPerMs;
+  if (ok && accelerate != catching_up) {
+    ok = SDL_SetAudioStreamFrequencyRatio(stream, accelerate ? 1.01f : 1.0f);
+    catching_up = accelerate;
+  }
+  if (ok) ok = SDL_PutAudioStreamData(stream, data, bytes);
+  SDL_UnlockAudioStream(stream);
+  return ok;
+#endif
+}
+
 void SessionDeviceManager::PushAudio(const std::string& remote_id,
                                      const char *data, size_t size,
                                      int volume_percent) {
-  if (!data || size == 0 || owner_.unattended_host_) return;
+  // MiniRTC decodes at most 120 ms of mono S16 per Opus packet.
+  if (!data || !size || size % sizeof(int16_t) || size > 120 * AudioOutput::kBytesPerMs ||
+      owner_.unattended_host_) return;
   if (InitializeAudioOutput() != 0) return;
   auto found = output_streams_.find(remote_id);
   if (found == output_streams_.end()) {
     SDL_AudioSpec spec{};
-    spec.freq = 48000;
+    spec.freq = AudioOutput::kRate;
     spec.format = SDL_AUDIO_S16;
     spec.channels = 1;
     auto* stream = SDL_CreateAudioStream(&spec, &spec);
@@ -835,12 +881,27 @@ void SessionDeviceManager::PushAudio(const std::string& remote_id,
       if (output_streams_.empty()) DestroyAudioOutput();
       return;
     }
-    found = output_streams_.emplace(remote_id, stream).first;
+    found = output_streams_.try_emplace(remote_id).first;
+    found->second.stream = stream;
   }
-  if (!SDL_PutAudioStreamData(found->second, data, static_cast<int>(size))) {
-    LOG_ERROR("Failed to push audio data: {}", SDL_GetError());
+  auto& output = found->second;
+  if (!output.Queue(data, static_cast<int>(size))) {
+    LOG_ERROR("Failed to queue audio for {}: {}", remote_id, SDL_GetError());
     ClearAudio(remote_id);
+    return;
   }
+#ifndef __OHOS__
+  const auto now = std::chrono::steady_clock::now();
+  if (now >= output.next_report) {
+    LOG_INFO("Audio playback: remote={} queued_ms={} peak_ms={} trims={} "
+             "dropped_ms={} catching_up={}", remote_id,
+             output.queued_bytes / AudioOutput::kBytesPerMs,
+             output.peak_bytes / AudioOutput::kBytesPerMs, output.trims,
+             output.dropped_bytes / AudioOutput::kBytesPerMs, output.catching_up);
+    output.peak_bytes = output.trims = output.dropped_bytes = 0;
+    output.next_report = now + std::chrono::seconds(5);
+  }
+#endif
 }
 
 void SessionDeviceManager::RefreshIdleDisplays() {

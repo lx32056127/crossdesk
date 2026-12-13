@@ -8,6 +8,7 @@
 #define _SESSION_DEVICE_MANAGER_H_
 #include "video_color_requests.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -148,7 +149,21 @@ private:
 
   GuiRuntime &owner_;
   uint32_t output_device_ = 0;
-  std::unordered_map<std::string, SDL_AudioStream*> output_streams_;
+  struct AudioOutput {
+    // SDL reports queued input bytes, even when the device resamples the PCM.
+    static constexpr int kRate = 48000;
+    static constexpr int kBytesPerMs = kRate / 1000 * sizeof(int16_t);
+    SDL_AudioStream* stream = nullptr;
+    bool Queue(const char* data, int bytes);
+#ifndef __OHOS__
+    static constexpr int kTargetBytes = 50 * kBytesPerMs;
+    std::array<char, kTargetBytes> recent{};
+    bool catching_up = false;
+    int queued_bytes = 0, peak_bytes = 0, trims = 0, dropped_bytes = 0;
+    std::chrono::steady_clock::time_point next_report{};
+#endif
+  };
+  std::unordered_map<std::string, AudioOutput> output_streams_;
   std::chrono::steady_clock::time_point next_audio_output_retry_{};
   ScreenCapturerFactory *screen_capturer_factory_ = nullptr;
   ScreenCapturer *screen_capturer_ = nullptr;
