@@ -2017,9 +2017,9 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         guard hasNetworkConsent, isConnected else { return }
         mouseInput.updateFeedback { feedback in
             feedback.receive(sequence: cursor.sequence, display: cursor.displayIndex, selectedDisplay: selectedDisplay,
-                positionUpdate: cursor.positionUpdate,
-                position: cursor.positionValid ? CGPoint(x: CGFloat(cursor.x), y: CGFloat(cursor.y)) : nil,
-                visible: cursor.visible, shape: cursor.shape, renderMode: cursor.renderMode, hiddenReason: cursor.hiddenReason,
+                positionUpdate: cursor.positionUpdate.boolValue,
+                position: cursor.positionValid.boolValue ? CGPoint(x: CGFloat(cursor.x), y: CGFloat(cursor.y)) : nil,
+                visible: cursor.visible.boolValue, shape: cursor.shape, renderMode: cursor.renderMode, hiddenReason: cursor.hiddenReason,
                 visualOffset: CGPoint(x: CGFloat(cursor.visualOffsetX), y: CGFloat(cursor.visualOffsetY)),
                 bitmapID: cursor.bitmapID,
                 bitmap: RemoteCursorBitmap(id: cursor.bitmapID, width: cursor.width, height: cursor.height,
