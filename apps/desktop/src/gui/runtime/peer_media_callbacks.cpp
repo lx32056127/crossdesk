@@ -6,6 +6,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -304,18 +305,26 @@ void PeerEventHandler::OnReceiveAudioBuffer(
     if (runtime->unattended_host_) {
       if (!runtime->local_gui_ready_ || runtime->LabSessionKey(remote).empty()) return;
       uint64_t epoch = 0;
+      int64_t connected_at = 0;
       {
         std::lock_guard lock(runtime->local_host_state_mutex_);
         const auto found = runtime->local_controller_info_.find(remote);
         if (found == runtime->local_controller_info_.end() || !found->second.contains("epoch")) return;
         epoch = found->second.at("epoch").get<uint64_t>();
+        connected_at = found->second.value("connected_at", int64_t{0});
       }
       runtime->SendLocalHostCommand({{"op", "microphone_pcm"}, {"id", remote}, {"epoch", epoch},
+          {"connected_at", connected_at},
           {"bytes", nlohmann::json::binary(std::vector<uint8_t>(data, data + size))}});
       return;
     }
 #endif
     if (auto link = runtime->TcpLink(remote, true)) runtime->microphone_.ReceivePcm(*link, data, size);
+    return;
+  }
+  if (src_id && std::string_view(src_id, src_id_size) == kMicrophoneStream) {
+    runtime->ReceiveMicrophoneAudio(handler->ConnectionKey(user_id, user_id_size),
+                                    handler, data, size);
     return;
   }
   if (runtime->unattended_host_) {
@@ -326,7 +335,6 @@ void PeerEventHandler::OnReceiveAudioBuffer(
   const auto session =
       runtime->FindRemoteSession(handler->ConnectionKey(user_id, user_id_size));
   if (!session || session->closing_ || !session->audio_allowed_.load()) return;
-  runtime->audio_buffer_fresh_ = true;
 
   runtime->devices_.PushAudio(session->remote_id_, data, size);
 }

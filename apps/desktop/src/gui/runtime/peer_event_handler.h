@@ -8,6 +8,7 @@
 #define _PEER_EVENT_HANDLER_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -20,6 +21,7 @@
 namespace crossdesk {
 
 class GuiRuntime;
+class Thumbnail;
 namespace lan {
 struct Session;
 }
@@ -30,7 +32,7 @@ struct RemoteSession;
 // Adapts MiniRTC C callbacks to the GUI runtime.
 class PeerEventHandler {
 public:
-  explicit PeerEventHandler(GuiRuntime &owner);
+  explicit PeerEventHandler(GuiRuntime &owner, std::shared_ptr<Thumbnail> incoming_history = {});
 
   void BindDirect(const std::shared_ptr<lan::Session>& session) {
     direct_ = session;
@@ -47,8 +49,9 @@ public:
   void SetDirectPeer(MiniRtcPeerPtr* peer) { direct_peer_ = peer; }
   MiniRtcPeerPtr* DirectPeer() const { return direct_peer_; }
   void FlushEarlyData();
-  void ApplyConnectionStatus(MiniRtcConnectionStatus status, const std::string& id) {
-    DispatchConnectionStatus(status, id.data(), id.size(), this);
+  void ApplyConnectionStatus(MiniRtcConnectionStatus status, const std::string& id,
+                             int64_t connected_at = 0) {
+    DispatchConnectionStatus(status, id.data(), id.size(), this, connected_at);
   }
   bool StopAcceptingIfIdle() { return callbacks_.StopAcceptingIfIdle(); }
   void StopAccepting() { callbacks_.StopAccepting(); }
@@ -87,8 +90,9 @@ public:
 
 private:
   static void DispatchConnectionStatus(MiniRtcConnectionStatus status, const char* id,
-                                       size_t size, void* context);
-
+                                       size_t size, void* context, int64_t connected_at = 0);
+  std::string HistoryControllerId(const std::string& remote_id) const;
+  void RecordIncomingConnection(const std::string& remote_id, int64_t connected_at);
   bool QueueEarlyData(const char* data, size_t size, const char* label,
                       size_t label_size);
   std::weak_ptr<lan::Session> direct_;
@@ -100,6 +104,7 @@ private:
   size_t early_data_bytes_ = 0;
 
   GuiRuntime& owner_;
+  const std::shared_ptr<Thumbnail> incoming_history_;
   DeviceLogin device_login_;
   gui_detail::SessionCallbackGate callbacks_;
 };

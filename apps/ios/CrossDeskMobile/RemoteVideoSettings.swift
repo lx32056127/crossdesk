@@ -7,6 +7,14 @@ struct RemoteVideoSettings: Equatable, Codable {
     var preference = 1
     var bitrateMbps = 0
 
+    static func recommendation(longEdge: CGFloat) -> Int {
+        longEdge > 0 && longEdge <= 1280 ? 0 : 1
+    }
+
+    static func quality(saved: Int, recommended: Int) -> Int {
+        (0...2).contains(saved) ? saved : recommended
+    }
+
     static let frameRates = [30, 60, 120, 144]
 
     var isValid: Bool {
@@ -53,9 +61,11 @@ struct RemoteVideoSettingsState {
     var frameRates: [Int] { supportsHighFrameRate ? RemoteVideoSettings.frameRates : [30, 60] }
     private(set) var selection: RemoteVideoSettings
     private(set) var applied: RemoteVideoSettings
+    private(set) var lastRequested = RemoteVideoSettings()
     private(set) var requestID: UInt32 = 0
     private(set) var pending = false
     private(set) var failed = false
+    var hasConfirmation: Bool { appliedRequestID != 0 }
     private var appliedRequestID: UInt32 = 0
     private var requests: [UInt32: (settings: RemoteVideoSettings, subscription: Bool)] = [:]
     private var requestOrder: [UInt32] = []
@@ -94,6 +104,7 @@ struct RemoteVideoSettingsState {
         requests[requestID] = (settings, supportsBitrate)
         requestOrder.append(requestID)
         if requestOrder.count > 64 { requests.removeValue(forKey: requestOrder.removeFirst()) }
+        lastRequested = settings
         selection = settings
         pending = true
         failed = false

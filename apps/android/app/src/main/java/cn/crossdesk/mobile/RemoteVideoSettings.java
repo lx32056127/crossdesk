@@ -4,6 +4,9 @@ import org.json.JSONObject;
 
 /** Same request/acknowledgement and rollback rules as the iOS controller. */
 final class RemoteVideoSettings {
+    static final String DEFAULT_QUALITY = "defaultVideoQuality";
+    static final String DEFAULT_FRAME_RATE = "defaultVideoFrameRate";
+    static int recommendedQuality(int longEdge) { return longEdge > 0 && longEdge <= 1280 ? 0 : 1; }
     static String[] preferences(){return new String[]{L10n.tr("游戏低延迟"),L10n.tr("办公高画质"),L10n.tr("平衡")};}
     static String[] details(){return new String[]{
         L10n.tr("优先保持画面流畅，带宽或编码压力较大时会更积极地降低分辨率。"),
