@@ -3062,11 +3062,11 @@ std::string QueryDesktopInput(const std::string& command, DWORD timeout_ms) {
     const std::string error = json.value("error", "");
     // Retry only explicit pre-injection rejections during helper startup.
     // Never replay an uncertain timeout or a partially injected mouse action.
-    // The SYSTEM helper may now be starting for an elevated application on
-    // Default too. Old services still reject that with secure_input_not_active;
-    // preserve their ordinary-desktop return instead of retrying indefinitely.
+    // A stale desktop sample has already waited on the service. Let the
+    // dispatcher recheck Default instead of blocking the entire input queue.
+    // Keep waiting for a starting helper needed by elevated applications.
     if (!IsDesktopInputSetupPending(error) ||
-        (error == "secure_input_not_active" &&
+        (error != "secure_input_helper_not_ready" &&
          IsCurrentSessionUserDesktopActive())) {
       return response;
     }

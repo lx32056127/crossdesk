@@ -23,8 +23,11 @@
 #ifdef _WIN32
 #include <nlohmann/json.hpp>
 #include "platform/windows/input/keyboard/keyboard_capturer.h"
+#include "platform/windows/input/windows_input_injector.h"
+#include "platform/windows/input/windows_input_marker.h"
 #include "platform/windows/screen_capturer/screen_capturer_win.h"
 #include "platform/windows/screen_capturer/screen_capturer_dxgi.h"
+#include "desktop_transition_policy.h"
 #include "service_host.h"
 #endif
 
@@ -487,10 +490,28 @@ unsigned SessionDeviceManager::ReleaseMouseButtonMask(unsigned mask) {
   for (int button = 0; button < 3; ++button) {
     const unsigned bit = 1u << button;
     if (!(service_mouse_buttons_ & mask & bit)) continue;
-    const auto response = SendCrossDeskSecureDesktopMouseInput(
-        service_mouse_x_, service_mouse_y_, 0, (button + 1) * 2, 1000);
-    const auto json = nlohmann::json::parse(response, nullptr, false);
-    if (json.is_object() && json.value("ok", false)) {
+    // Pending release repairs block the controller's queue. A service outage
+    // must not strand a button on the unlocked desktop.
+    std::string response;
+    const bool sent = DispatchDesktopInput(
+        [&](bool allow_service) { return owner_.PreferWindowsUserInput(allow_service); },
+        [&] {
+          constexpr DWORD up[] = {MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_MIDDLEUP};
+          INPUT input{};
+          input.type = INPUT_MOUSE;
+          input.mi.dwExtraInfo = kInjectedMouseInputMarker;
+          input.mi.dwFlags = up[button];
+          const bool ok = SendInputOnUserDesktop(input) == 1;
+          return DesktopInputResult{ok, !ok, !ok};
+        },
+        [&] {
+          response = SendCrossDeskSecureDesktopMouseInput(
+              service_mouse_x_, service_mouse_y_, 0, (button + 1) * 2, 1000);
+          const auto json = nlohmann::json::parse(response, nullptr, false);
+          return DesktopInputResult{json.is_object() && json.value("ok", false),
+              json.is_object() && ServiceInputNotInjected(json.value("error", ""))};
+        });
+    if (sent) {
       service_mouse_buttons_ &= ~bit;
     } else {
       released &= ~bit;
@@ -519,10 +540,9 @@ std::string SessionDeviceManager::SendServiceMouseCommand(int x, int y,
   const auto json = nlohmann::json::parse(response, nullptr, false);
   if (!json.is_object()) return response;
   if (flag % 2 == 1) {
-    // These pipe failures precede the write. A repeated down must still
-    // preserve any earlier press whose release has not been confirmed.
-    const auto error = json.value("error", "");
-    if (error == "pipe_unavailable" || error == "pipe_connect_failed")
+    // A rejected down may be delivered by the ordinary desktop instead.
+    // Preserve any earlier press whose release has not been confirmed.
+    if (ServiceInputNotInjected(json.value("error", "")))
       service_mouse_buttons_ = previous_buttons;
   } else if (json.value("ok", false)) {
     service_mouse_buttons_ &= ~bit;
@@ -1072,10 +1092,17 @@ InputOutcome SessionDeviceManager::ApplyTouch(const std::string& id,
 bool SessionDeviceManager::SendMouseCommand(const RemoteAction &action,
                                             int selected_display) {
   std::lock_guard lock(mouse_controller_mutex_);
-  if (mouse_controller_) {
-    return mouse_controller_->SendMouseCommand(action, selected_display) == 0;
+  if (!mouse_controller_ || mouse_controller_->SendMouseCommand(action, selected_display) != 0)
+    return false;
+#ifdef _WIN32
+  // A service down may be released locally while the pipe is busy.
+  const int flag = static_cast<int>(action.m.flag);
+  if (flag >= 2 && flag <= 6 && flag % 2 == 0) {
+    std::lock_guard service_lock(service_mouse_mutex_);
+    service_mouse_buttons_ &= ~(1u << ((flag - 1) / 2));
   }
-  return false;
+#endif
+  return true;
 }
 
 int SessionDeviceManager::SwitchDisplay(int display_id) {

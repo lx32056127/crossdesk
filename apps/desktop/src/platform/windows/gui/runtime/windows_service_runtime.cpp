@@ -317,6 +317,18 @@ void GuiRuntime::HandleWindowsServiceIntegration() {
 }
 
 #if _WIN32
+bool GuiRuntime::PreferWindowsUserInput(bool allow_service) const {
+  static const bool elevated = IsAdministratorProcess();
+  return PreferUserDesktopInput(IsCurrentSessionUserDesktopActive(),
+                                windows_consent_ui_.load(), elevated, [&] {
+    // Status and input share one pipe. On an unlocked desktop avoid queuing
+    // behind a slow status request when the ordinary injector is available.
+    constexpr DWORD kInputPipeWaitMs = 16;
+    return allow_service && local_service_available_.load() &&
+           WaitNamedPipeW(kCrossDeskServicePipeName, kInputPipeWaitMs);
+  });
+}
+
 void GuiRuntime::ResetLocalWindowsServiceState(bool clear_pending_sas) {
   windows_rdp_handoff_allowed_->store(false, std::memory_order_relaxed);
   if (windows_service_worker_) windows_service_worker_->Reset();

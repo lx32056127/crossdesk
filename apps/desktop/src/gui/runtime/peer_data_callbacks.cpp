@@ -34,8 +34,6 @@
 #if _WIN32
 #include "desktop_transition_policy.h"
 #include "interactive_desktop.h"
-#include "service_host.h"
-#include "unattended_config.h"
 #endif
 
 namespace crossdesk {
@@ -843,16 +841,10 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const RemoteAction& remote_action,
                                           int display) {
 #if _WIN32
   if (is_server_mode_) {
-    static const bool process_elevated = IsAdministratorProcess();
     std::string response;
     const bool delivered = DispatchDesktopInput(
-        [&] {
-          // The service can only inject absolute mouse events.
-          const bool service_can_inject =
-              !remote_action.m.relative && local_service_available_.load();
-          return PreferUserDesktopInput(
-              IsCurrentSessionUserDesktopActive(), windows_consent_ui_.load(),
-              service_can_inject, process_elevated);
+        [&](bool allow_service) {
+          return PreferWindowsUserInput(allow_service && !remote_action.m.relative);
         },
         [&] {
           SetLastError(ERROR_SUCCESS);
@@ -891,7 +883,7 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const RemoteAction& remote_action,
           }
           const std::string error =
               json.is_object() ? json.value("error", "") : "";
-          return {sent, IsDesktopInputSetupPending(error)};
+          return {sent, !sent && ServiceInputNotInjected(error)};
         });
     if (!delivered && !response.empty()) {
       LogSecureDesktopInputBlocked(&last_local_secure_input_block_log_tick_,

@@ -54,6 +54,32 @@ int main() {
     auto connection = std::make_shared<Session>();
     auto secondary = std::make_shared<Session>();
     connection->display_frames_[1] = secondary;
+    auto& warning = connection->remote_service_warning_;
+    warning.Observe(false, 0);
+    Check(!warning.Visible(3000), "a single missed service poll raised a warning");
+    for (uint64_t ms = 3000; ms < 9000; ms += 250) {
+      warning.Observe(ms % 1000 == 0, ms);
+      Check(!warning.Visible(ms), "intermittent service failures raised a warning");
+    }
+    warning.Observe(true, 9000);
+    for (uint64_t ms = 9250; ms < 12250; ms += 500) {
+      warning.Observe(false, ms);
+      Check(!warning.Visible(ms), "service warning appeared too early");
+    }
+    warning.Observe(false, 12250);
+    Check(warning.Visible(12250), "sustained service outage was hidden");
+    warning.Observe(true, 12500);
+    Check(!warning.Visible(12500), "service recovery left a stale warning");
+    for (uint64_t ms = 13000; ms <= 19000; ms += 500) {
+      warning.Observe(false, ms);
+      Check(!warning.Visible(ms), "a second outage rearmed the session warning");
+    }
+    warning = {};
+    for (uint64_t ms = 20000; ms <= 26000; ms += 500) {
+      warning.Observe(false, ms);
+      Check(warning.Visible(ms) == (ms >= 23000 && ms < 26000),
+            "reconnect did not reset the service warning lifetime");
+    }
     Check(Session::FrameForStream(connection, "old-plugin-name") == connection, "legacy callback routing changed");
     connection->multiple_displays_supported_ = true;
     auto first = Session::FrameForStream(connection, "Display1");

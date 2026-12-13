@@ -91,6 +91,35 @@ struct FileTransferState {
   std::mutex file_transfer_list_mutex_;
 };
 
+// A busy Windows service can miss a poll. Require repeated reports, then
+// show one non-modal notice per connection, even across display windows.
+class RemoteServiceWarning {
+ public:
+  void Observe(bool available, uint64_t now_ms) {
+    if (available) {
+      first_failure_.reset();
+      return;
+    }
+    if (!first_failure_ || now_ms - last_failure_ > kMaxReportGapMs)
+      first_failure_ = now_ms;
+    last_failure_ = now_ms;
+  }
+
+  bool Visible(uint64_t now_ms) {
+    if (!first_failure_ || last_failure_ - *first_failure_ < kConfirmMs ||
+        now_ms - last_failure_ > kMaxReportGapMs) return false;
+    if (!shown_at_) shown_at_ = now_ms;
+    return now_ms - *shown_at_ < kDisplayMs;
+  }
+
+ private:
+  static constexpr uint64_t kMaxReportGapMs = 1500;
+  static constexpr uint64_t kConfirmMs = 3000;
+  static constexpr uint64_t kDisplayMs = 3000;
+  std::optional<uint64_t> first_failure_, shown_at_;
+  uint64_t last_failure_ = 0;
+};
+
 // Runtime state for one connected or connecting remote endpoint. It groups the
 // connection, media, input, window and transfer data that share one lifetime.
 struct RemoteSession {
@@ -249,7 +278,6 @@ struct RemoteSession {
   // Retain history metadata after disconnect resets the live capabilities.
   HostPlatform recent_platform_ = HostPlatform::Unknown;
   bool remote_update_dismissed_ = false;
-  bool remote_service_status_received_ = false;
   std::mutex video_settings_mutex_;
   ConfirmedVideoFrameRate confirmed_frame_rate_;
   // Requested and confirmed settings for this remote session only.
@@ -272,8 +300,7 @@ struct RemoteSession {
   uint64_t privacy_command_tick_ = 0;
   uint32_t privacy_request_revision_ = 0;
   uint64_t privacy_status_tick_ = 0;
-  bool remote_service_available_ = false;
-  std::string remote_interactive_stage_;
+  RemoteServiceWarning remote_service_warning_;  // Protected by privacy_status_mutex_.
   std::vector<DisplayInfo> display_info_list_;
   std::mutex display_resolution_mutex_;
   DisplayResolutionState display_resolution_;

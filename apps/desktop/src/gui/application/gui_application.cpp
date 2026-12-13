@@ -5180,12 +5180,6 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   stream->set_secure_attention_supported(remote_platform == HostPlatform::Windows);
   stream->set_swap_macos_ctrl_cmd_visible(
       MacosModifierSwap::AppliesTo(remote_platform));
-  stream->set_service_warning(UiText(
-      status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
-              remote_platform == HostPlatform::Windows &&
-              GetRemoteUnlockState(*props) == RemoteUnlockState::service_unavailable
-          ? localization::remote_service_unavailable_message[localization_language_index_]
-          : std::string{}));
   const bool waiting_for_frame =
       status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
       !stream->get_has_frame();
@@ -5212,6 +5206,12 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     const bool connected =
         props->connection_status_.load() == MiniRtcConnectionStatus::MiniRtcConnectionConnected;
     stream->set_privacy_unlock_visible(connected && props->privacy_unlock_notice_);
+    const bool warn = connected && remote_platform == HostPlatform::Windows &&
+        view.fixed_display < 0 && visible && !stream->get_modal_visible() &&
+        props->remote_service_warning_.Visible(now);
+    stream->set_service_warning(UiText(warn
+        ? localization::remote_service_unavailable_message[localization_language_index_]
+        : std::string{}));
     stream->set_privacy_can_lock(connected && props->privacy_desktop_available_ &&
         props->privacy_status_received_ && status.supported &&
         now - props->privacy_status_tick_ <= 5000 &&

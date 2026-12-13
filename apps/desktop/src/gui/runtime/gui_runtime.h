@@ -63,14 +63,6 @@ class GuiRuntime : protected gui_detail::GuiState {
   using FileTransferState = gui_detail::FileTransferState;
   using RemoteSession = gui_detail::RemoteSession;
 
-  enum class RemoteUnlockState {
-    none,
-    service_unavailable,
-    lock_screen,
-    credential_ui,
-    secure_desktop,
-  };
-
   DesktopTcpForward tcp_forward_;
   DesktopPowerControl power_control_{NativePowerSupported(), ExecuteNativePower};
   DesktopWakeOnLan wake_on_lan_{NativeWakeSupported(), ExecuteNativeWake};
@@ -281,9 +273,9 @@ class GuiRuntime : protected gui_detail::GuiState {
   void ResetRemoteServiceStatus(RemoteSession& props);
   void ApplyRemoteServiceStatus(RemoteSession& props,
                                 const ServiceStatus& status);
-  RemoteUnlockState GetRemoteUnlockState(const RemoteSession& props) const;
 #if _WIN32
   void ResetLocalWindowsServiceState(bool clear_pending_sas);
+  bool PreferWindowsUserInput(bool allow_service) const;
   std::string WindowsInputStage() const {
     std::lock_guard lock(windows_input_stage_mutex_);
     return windows_input_stage_;

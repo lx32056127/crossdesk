@@ -8,6 +8,7 @@
 #ifdef _WIN32
 #include "interactive_desktop.h"
 #endif
+#include "desktop_transition_policy.h"
 #include "interactive_state.h"
 
 namespace {
@@ -67,6 +68,53 @@ bool ExpectTrue(const char *name, bool value) {
   return false;
 }
 
+bool CheckInputRouting() {
+  using namespace crossdesk;
+  bool ok = true;
+  bool active = true, consent = false, ready = true;
+  std::string route;
+  auto probe = [&](bool allow_service) {
+    return PreferUserDesktopInput(active, consent, false,
+                                  [&] { return allow_service && ready; });
+  };
+  auto deliver = [&](const std::string& error) {
+    route.clear();
+    return DispatchDesktopInput(probe, [&] {
+      route += 'U';
+      return DesktopInputResult{true};
+    }, [&] {
+      route += 'S';
+      return DesktopInputResult{error.empty(), ServiceInputNotInjected(error)};
+    });
+  };
+  ok &= ExpectTrue("healthy service retains elevated window support", deliver("") && route == "S");
+  ready = false;
+  ok &= ExpectTrue("busy pipe does not queue ordinary input", deliver("") && route == "U");
+  ready = true;
+  for (auto error : {"pipe_unavailable", "pipe_connect_failed", "interactive_state_pending",
+                     "secure_input_not_active", "secure_input_helper_not_ready"})
+    ok &= ExpectTrue(error, deliver(error) && route == "SU");
+  for (auto error : {"pipe_read_failed", "pipe_write_failed", "send_input_failed",
+                     "service_session_mismatch", "invalid_response"})
+    ok &= ExpectTrue(error, !deliver(error) && route == "S");
+  active = false;
+  ok &= ExpectTrue("locked desktop cannot fall back", !deliver("pipe_unavailable") && route == "S");
+  active = true;
+  consent = true;
+  ok &= ExpectTrue("UAC cannot fall back", !deliver("pipe_connect_failed") && route == "S");
+  consent = false;
+  ready = false;
+  route.clear();
+  const bool delivered = DispatchDesktopInput(probe, [&] {
+    route += 'U';
+    return DesktopInputResult{false, true, true};
+  }, [&] {
+    route += 'S';
+    return DesktopInputResult{false, true};
+  });
+  ok &= ExpectTrue("local denial retries service only once", !delivered && route == "US");
+  return ok;
+}
 }  // namespace
 
 int main() {
@@ -89,7 +137,7 @@ int main() {
   const std::string session_helper =
       ReadFile(repo_root / "apps/desktop/src/platform/windows/service/session_helper_main.cpp");
 
-  bool ok = true;
+  bool ok = CheckInputRouting();
   ok &= ExpectTrue(
       "secure desktop input routing",
       crossdesk::IsSecureDesktopInteractionRequired("secure-desktop"));

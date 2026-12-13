@@ -275,6 +275,28 @@ int main() {
     std::cerr << "Stream click, wheel or drag replayed a stale position\n";
     return 1;
   }
+  // Press through the banner and clear it while a key and button are held.
+  int keys = 0;
+  stream->on_key_input([&](auto, bool, bool, bool, bool, bool) { ++keys; });
+  stream->set_service_warning("Remote Windows service unavailable");
+  settle(2);
+  const slint::LogicalPosition banner({640, top + 25});
+  stream->window().dispatch_pointer_move_event(banner);
+  stream->window().dispatch_pointer_press_event(banner, slint::PointerEventButton::Left);
+  stream->window().dispatch_key_press_event("a");
+  if (stream->get_local_input_active() || stream->invoke_is_local_control_area(640, 25) ||
+      input.buttons != 1 || keys != 1) {
+    std::cerr << "Service warning intercepted remote input\n";
+    return 1;
+  }
+  stream->set_service_warning("");
+  settle(2);
+  stream->window().dispatch_key_release_event("a");
+  stream->window().dispatch_pointer_release_event(banner, slint::PointerEventButton::Left);
+  if (input.buttons != 0 || keys != 2) {
+    std::cerr << "Service warning interrupted a held key or drag\n";
+    return 1;
+  }
   sync.stop();
   stream->hide();
   input = {};

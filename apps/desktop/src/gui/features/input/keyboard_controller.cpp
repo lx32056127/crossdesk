@@ -20,7 +20,6 @@
 #include "desktop_transition_policy.h"
 #include "interactive_desktop.h"
 #include "service_host.h"
-#include "unattended_config.h"
 #include "platform/windows/input/windows_input_injector.h"
 #include "platform/windows/input/windows_text_input.h"
 #endif
@@ -270,15 +269,9 @@ KeyInjection KeyboardController::InjectRemoteKey(int key_code, bool is_down,
     owner_.privacy_.SuspendForDesktop();
   }
   if (owner_.is_server_mode_ || !owner_.WindowsInputStage().empty()) {
-    static const bool process_elevated = IsAdministratorProcess();
     bool uncertain = false;
     const bool delivered = DispatchDesktopInput(
-        [&] {
-          return PreferUserDesktopInput(IsCurrentSessionUserDesktopActive(),
-                                        owner_.windows_consent_ui_.load(),
-                                        owner_.local_service_available_.load(),
-                                        process_elevated);
-        },
+        [&](bool allow_service) { return owner_.PreferWindowsUserInput(allow_service); },
         [&] {
           SetLastError(ERROR_SUCCESS);
           const bool sent = owner_.devices_.SendKeyboardCommand(
@@ -296,7 +289,7 @@ KeyInjection KeyboardController::InjectRemoteKey(int key_code, bool is_down,
           if (!json.is_object() || !json.value("ok", false)) {
             const std::string error =
                 json.is_object() ? json.value("error", "") : "";
-            if (IsDesktopInputSetupPending(error)) {
+            if (ServiceInputNotInjected(error)) {
               return {false, true};
             }
             if (IsTransientSecureDesktopInputFailure(json, is_down)) {
@@ -378,14 +371,8 @@ InputOutcome KeyboardController::ApplyRemoteText(const std::string& remote_id,
   if (!BuildWindowsTextInputs(text, inputs)) return InputOutcome::failed;
   if (owner_.privacy_.Engaged() && !IsWindowsPrivacyDesktopAvailable())
     owner_.privacy_.SuspendForDesktop();
-  static const bool process_elevated = IsAdministratorProcess();
   const bool injected = DispatchDesktopInput(
-      [&] {
-        return PreferUserDesktopInput(IsCurrentSessionUserDesktopActive(),
-                                      owner_.windows_consent_ui_.load(),
-                                      owner_.local_service_available_.load(),
-                                      process_elevated);
-      },
+      [&](bool allow_service) { return owner_.PreferWindowsUserInput(allow_service); },
       [&] {
         const UINT sent = SendWindowsTextInputs(
             inputs, [](INPUT* batch, UINT count) {
@@ -408,7 +395,7 @@ InputOutcome KeyboardController::ApplyRemoteText(const std::string& remote_id,
             json.is_object() ? json.value("error", "") : "invalid_response";
         // No text or raw reply in diagnostics; commits may be passwords.
         LOG_WARN("Secure desktop text injection failed: error={}", error);
-        return {false, IsDesktopInputSetupPending(error)};
+        return {false, ServiceInputNotInjected(error)};
       });
   return injected ? InputOutcome::applied : InputOutcome::failed;
 #else
