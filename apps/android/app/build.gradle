@@ -30,6 +30,20 @@ android {
     sourceSets.main.assets.srcDirs += [layout.buildDirectory.dir('generated/notices')]
     sourceSets.androidTest.java.srcDirs = ['../test/android/java']
     sourceSets.androidTest.assets.srcDirs = ['../test/android/assets']
+    // GitHub Actions signs the unsigned APK in a separate job without a source checkout.
+    def releaseDir = new File(System.getProperty('user.home'), '.android/crossdesk-release')
+    def signingFile = new File(releaseDir, 'signing.properties')
+    if (!providers.environmentVariable('GITHUB_ACTIONS').isPresent() && signingFile.isFile()) {
+        def releaseSecrets = new Properties()
+        signingFile.withInputStream { releaseSecrets.load(it) }
+        signingConfigs.create('release') {
+            storeFile = new File(releaseDir, 'crossdesk-release.p12')
+            storePassword = releaseSecrets.getProperty('ANDROID_KEYSTORE_PASSWORD')
+            keyAlias = releaseSecrets.getProperty('ANDROID_KEY_ALIAS')
+            keyPassword = releaseSecrets.getProperty('ANDROID_KEY_PASSWORD')
+        }
+        buildTypes.release.signingConfig = signingConfigs.release
+    }
     buildTypes.release { minifyEnabled = false }
     packaging.jniLibs.useLegacyPackaging = false
 }

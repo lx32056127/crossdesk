@@ -35,6 +35,13 @@ jobs:
       VERSION: ${{ inputs.version }}
       SOURCE_TAG: ${{ inputs.source_tag }}
     steps:
+      # GitHub expression equality ignores case, but Git branch names are case-sensitive.
+      - name: Check exact branch before automatic signing
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        env:
+          ANDROID_SIGNING_BRANCH: ${{ vars.ANDROID_SIGNING_BRANCH }}
+        run: test "$GITHUB_REF_NAME" = "$ANDROID_SIGNING_BRANCH"
+
       - name: Validate signing configuration
         shell: python
         env:

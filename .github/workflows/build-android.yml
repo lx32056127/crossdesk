@@ -8,11 +8,24 @@ on:
         required: false
         type: string
         default: "0"
+      sign_release:
+        description: "Sign the Release APK with the Android publishing key."
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     secrets:
       CROSSDESK_DEFAULT_SERVER_HOST:
         required: false
       CROSSDESK_DEFAULT_SERVER_PORT:
+        required: false
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
         required: false
     inputs:
       source_tag:
@@ -66,7 +79,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ inputs.source_tag || github.ref }}
+          ref: ${{ inputs.source_tag || github.sha }}
           submodules: recursive
           persist-credentials: false
 
@@ -279,7 +292,8 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
               stream.write(f"Android {version}: arm64, API 26+, 16 KB aligned.\n\n"
                            "Debug APK uses an ephemeral CI debug key; it is for testing and may require uninstalling an existing build. "
-                           "The Release APK is unsigned and needs your own signing before installation.\n\n"
+                           "The unsigned APK is for signing only. If signing is enabled, install "
+                           f"`crossdesk-android-arm64-{version}.apk` from the signing job.\n\n"
                            "Debug and Release APKs built and packaged; APK checks passed.\n")
 
       - name: Upload unsigned Release APK
@@ -296,3 +310,17 @@ jobs:
           path: ${{ runner.temp }}/crossdesk-android/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+  # The combined and mobile release workflows each handle their own signing job.
+  sign-android:
+    name: Sign Android release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_release
+    uses: ./.github/workflows/sign-android.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
