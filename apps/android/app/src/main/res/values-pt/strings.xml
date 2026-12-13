@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"Falha na verificação da conta. Verifique o nome de utilizador e a palavra-passe da conta (não a de acesso ao dispositivo)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Falha no pedido da conta ({0}). Tente novamente mais tarde."</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"Botão central do rato: toque para clicar, mantenha premido para arrastar, deslize na vertical para deslocar"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"Orientação do ecrã"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"Horizontal"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"Vertical"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"Rotação auto"</string>
+    <string name="text_465dc35821950a51" formatted="false">"Horizontal por predefinição. O sensor alterna apenas entre as duas orientações horizontais."</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"Manter na vertical. O sensor alterna apenas entre as duas orientações verticais."</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"Permitir que o sensor alterne entre horizontal e vertical."</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"Retomar rotação por sensor"</string>
 </resources>

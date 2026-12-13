@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"Проверка учётной записи не выполнена. Проверьте имя пользователя и пароль учётной записи (не пароль доступа к устройству)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Ошибка запроса учётной записи ({0}). Повторите позже."</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"Средняя кнопка мыши: касание для щелчка, удержание для перетаскивания, вертикальное движение для прокрутки"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"Ориентация экрана"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"Альбомная"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"Портретная"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"Автоповорот"</string>
+    <string name="text_465dc35821950a51" formatted="false">"По умолчанию альбомная. Датчик переключает только между двумя альбомными ориентациями."</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"Сохранять портретную ориентацию. Датчик переключает только между двумя портретными ориентациями."</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"Разрешить датчику переключать альбомную и портретную ориентации."</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"Восстановить поворот по датчику"</string>
 </resources>

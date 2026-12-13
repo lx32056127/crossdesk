@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"帳號驗證失敗，請檢查使用者名稱和帳號密碼（不是裝置存取密碼）"</string>
     <string name="text_244984f197bc6c0c" formatted="false">"帳號操作失敗（{0}），請稍後重試"</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"滑鼠中鍵：輕點按一下，長按拖曳，上下滑動滾輪"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"顯示方向"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"橫向"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"直向"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"自動旋轉"</string>
+    <string name="text_465dc35821950a51" formatted="false">"預設橫向，重力感應僅在兩個橫向方向之間切換。"</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"保持直向，重力感應僅在兩個直向方向之間切換。"</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"允許重力感應在橫向和直向之間切換。"</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"恢復重力感應"</string>
 </resources>

@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"Hesap doğrulanamadı. Kullanıcı adını ve hesap parolasını kontrol edin (cihaz erişim parolası değil)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Hesap isteği başarısız ({0}). Daha sonra tekrar deneyin."</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"Orta fare düğmesi: tıklamak için dokunun, sürüklemek için basılı tutun, kaydırmak için dikey sürükleyin"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"Ekran yönü"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"Yatay"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"Dikey"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"Otomatik döndür"</string>
+    <string name="text_465dc35821950a51" formatted="false">"Varsayılan yataydır. Sensör yalnızca iki yatay yön arasında geçiş yapar."</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"Dikey yönde kal. Sensör yalnızca iki dikey yön arasında geçiş yapar."</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"Sensörün yatay ve dikey yönler arasında geçiş yapmasına izin ver."</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"Sensör dönüşünü sürdür"</string>
 </resources>

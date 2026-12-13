@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"계정 인증에 실패했습니다. 사용자 이름과 계정 비밀번호를 확인하세요. 기기 접속 비밀번호와는 다릅니다."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"계정 요청에 실패했습니다({0}). 나중에 다시 시도하세요."</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"마우스 가운데 버튼: 탭하여 클릭, 길게 눌러 드래그, 위아래로 밀어 스크롤"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"화면 방향"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"가로"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"세로"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"자동 회전"</string>
+    <string name="text_465dc35821950a51" formatted="false">"기본값은 가로입니다. 센서는 두 가로 방향 사이에서만 전환합니다."</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"세로 방향을 유지합니다. 센서는 두 세로 방향 사이에서만 전환합니다."</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"센서가 가로와 세로 방향 사이에서 전환하도록 허용합니다."</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"센서 회전 재개"</string>
 </resources>

@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"אימות החשבון נכשל. יש לבדוק את שם המשתמש וסיסמת החשבון (לא את סיסמת הגישה למכשיר)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"בקשת החשבון נכשלה ({0}). יש לנסות שוב מאוחר יותר."</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"לחצן עכבר אמצעי: הקשה ללחיצה, לחיצה ממושכת לגרירה והחלקה אנכית לגלילה"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"כיוון התצוגה"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"לרוחב"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"לאורך"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"סיבוב אוטומטי"</string>
+    <string name="text_465dc35821950a51" formatted="false">"מצב רוחב כברירת מחדל. החיישן מחליף רק בין שני כיווני הרוחב."</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"להישאר במצב אורך. החיישן מחליף רק בין שני כיווני האורך."</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"לאפשר לחיישן להחליף בין מצב רוחב למצב אורך."</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"חזרה לסיבוב באמצעות חיישן"</string>
 </resources>

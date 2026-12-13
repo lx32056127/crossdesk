@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"账号验证失败，请检查用户名和账号密码（不是设备访问密码）"</string>
     <string name="text_244984f197bc6c0c" formatted="false">"账号操作失败（{0}），请稍后重试"</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"鼠标中键：轻点单击，长按拖动，上下滑动滚轮"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"显示方向"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"横屏"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"竖屏"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"自动旋转"</string>
+    <string name="text_465dc35821950a51" formatted="false">"默认横屏，重力感应仅在两个横屏方向之间切换。"</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"保持竖屏，重力感应仅在两个竖屏方向之间切换。"</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"允许重力感应在横屏和竖屏之间切换。"</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"恢复重力感应"</string>
 </resources>

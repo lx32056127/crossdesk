@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"アカウントの認証に失敗しました。ユーザー名とアカウントのパスワードを確認してください。デバイスへのアクセス用パスワードとは異なります。"</string>
     <string name="text_244984f197bc6c0c" formatted="false">"アカウントのリクエストに失敗しました（{0}）。しばらくしてから再試行してください。"</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"マウスの中ボタン：タップでクリック、長押しでドラッグ、上下スワイプでスクロール"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"表示の向き"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"横向き"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"縦向き"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"自動回転"</string>
+    <string name="text_465dc35821950a51" formatted="false">"既定は横向きです。センサーによる回転は横向きの2方向に限定されます。"</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"縦向きを維持します。センサーによる回転は縦向きの2方向に限定されます。"</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"センサーによる横向きと縦向きの切り替えを許可します。"</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"センサー回転を再開"</string>
 </resources>

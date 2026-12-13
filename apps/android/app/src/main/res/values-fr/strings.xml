@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"Échec de la vérification du compte. Vérifiez le nom d’utilisateur et le mot de passe du compte (pas celui d’accès à l’appareil)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Échec de la demande du compte ({0}). Réessayez plus tard."</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"Bouton central : toucher pour cliquer, maintenir pour glisser, balayer verticalement pour faire défiler"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"Orientation de l’écran"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"Paysage"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"Portrait"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"Rotation auto"</string>
+    <string name="text_465dc35821950a51" formatted="false">"Paysage par défaut. Le capteur bascule uniquement entre les deux orientations paysage."</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"Rester en portrait. Le capteur bascule uniquement entre les deux orientations portrait."</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"Autoriser le capteur à basculer entre paysage et portrait."</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"Rétablir la rotation par capteur"</string>
 </resources>

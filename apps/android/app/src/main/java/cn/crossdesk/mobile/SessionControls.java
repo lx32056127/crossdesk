@@ -18,6 +18,9 @@ final class SessionControls extends FrameLayout {
         default void displayResolution(RemoteDisplayResolutions.Mode mode) { }
         void sendFile(); void saveFile(); void secureAttention();
         void rotate();
+        default int displayOrientation(){return RemoteOrientation.LANDSCAPE;}
+        default boolean orientationLocked(){return false;}
+        default void displayOrientation(int mode){}
         void showDesktop();
         void showWindows();
         void viewOnly(boolean enabled);
@@ -403,8 +406,19 @@ final class SessionControls extends FrameLayout {
         } else if (page.equals("display")) {
             addMenuRows(body,
                     new Control("display", L10n.tr("显示器"), false, actions::display),
+                    new Control("rotate", L10n.tr("显示方向"), false, () -> openMenu("orientation")),
                     new Control("sliders", L10n.tr("画面设置"), false, () -> openMenu("video")),
                     new Control("chart", L10n.tr("网络状态"), false, () -> openMenu("network")));
+        } else if (page.equals("orientation")) {
+            int mode = actions.displayOrientation();
+            body.addView(new SegmentedControl(ui,RemoteOrientation.labels(),mode,true,value->{
+                actions.displayOrientation(value);openMenu("orientation");
+            }));
+            TextView description=ui.text(RemoteOrientation.description(mode),12,false);
+            description.setTextColor(PANEL_DIM);description.setPadding(0,ui.dp(12),0,ui.dp(12));body.addView(description);
+            if(actions.orientationLocked())body.addView(ui.action(L10n.tr("恢复重力感应"),BLUE,()->{
+                actions.displayOrientation(actions.displayOrientation());openMenu("orientation");
+            }));
         } else if (page.equals("security")) {
             addMenuRows(body,
                     privacy.desktopAvailable ? new Control("eye", L10n.tr("隐私屏"), false, actions::togglePrivacy) : null,
@@ -483,6 +497,7 @@ final class SessionControls extends FrameLayout {
             case "microphone" -> "麦克风";
             case "files" -> "文件与剪贴板";
             case "display" -> "显示";
+            case "orientation" -> "显示方向";
             case "security" -> "安全";
             case "peripherals" -> "外设";
             case "more" -> "更多设置";

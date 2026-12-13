@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"Error de verificación de la cuenta. Compruebe el nombre de usuario y la contraseña de la cuenta (no la de acceso al dispositivo)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Error en la solicitud de la cuenta ({0}). Vuelva a intentarlo más tarde."</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"Botón central: toque para hacer clic, mantenga pulsado para arrastrar y deslice verticalmente para desplazarse"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"Orientación de pantalla"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"Horizontal"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"Vertical"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"Giro automático"</string>
+    <string name="text_465dc35821950a51" formatted="false">"Horizontal por defecto. El sensor solo cambia entre las dos orientaciones horizontales."</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"Mantener vertical. El sensor solo cambia entre las dos orientaciones verticales."</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"Permitir que el sensor cambie entre horizontal y vertical."</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"Restaurar giro por sensor"</string>
 </resources>

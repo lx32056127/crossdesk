@@ -628,4 +628,12 @@
     <string name="text_ada90f80ec3c0814" formatted="false">"Account verification failed. Check your username and account password (not the device access password)."</string>
     <string name="text_244984f197bc6c0c" formatted="false">"Account request failed ({0}). Try again later."</string>
     <string name="text_7bc2d83288f2677f" formatted="false">"Middle mouse button: tap to click, hold to drag, swipe vertically to scroll"</string>
+    <string name="text_2167450db090ba6e" formatted="false">"Display orientation"</string>
+    <string name="text_055a6b3a3de7a788" formatted="false">"Landscape"</string>
+    <string name="text_c35bd83b94b433f4" formatted="false">"Portrait"</string>
+    <string name="text_c2a68d18ee20e124" formatted="false">"Auto-rotate"</string>
+    <string name="text_465dc35821950a51" formatted="false">"Landscape by default. Tilt only switches between the two landscape orientations."</string>
+    <string name="text_cf5d9a621ae0c3e6" formatted="false">"Stay in portrait. Tilt only switches between the two portrait orientations."</string>
+    <string name="text_dd3185ac4c8dccdf" formatted="false">"Allow tilt to switch between landscape and portrait."</string>
+    <string name="text_f0396cc11b83e59f" formatted="false">"Resume sensor rotation"</string>
 </resources>

@@ -617,6 +617,14 @@ final class LocalizationKeys {
         IDS.put("安全", R.string.text_afb63a620bdcff15);
         IDS.put("展示所有窗口", R.string.text_3c0d93f66b28da96);
         IDS.put("退出远控", R.string.text_5a767b28ce1b0564);
+        IDS.put("显示方向", R.string.text_2167450db090ba6e);
+        IDS.put("横屏", R.string.text_055a6b3a3de7a788);
+        IDS.put("竖屏", R.string.text_c35bd83b94b433f4);
+        IDS.put("自动旋转", R.string.text_c2a68d18ee20e124);
+        IDS.put("默认横屏，重力感应仅在两个横屏方向之间切换。", R.string.text_465dc35821950a51);
+        IDS.put("保持竖屏，重力感应仅在两个竖屏方向之间切换。", R.string.text_cf5d9a621ae0c3e6);
+        IDS.put("允许重力感应在横屏和竖屏之间切换。", R.string.text_dd3185ac4c8dccdf);
+        IDS.put("恢复重力感应", R.string.text_f0396cc11b83e59f);
         IDS.put("旋转屏幕", R.string.text_5809b1531fd7298a);
         IDS.put("仅观看", R.string.text_66fa8c7999229c6f);
         IDS.put("全屏窗口", R.string.text_86250386dbe9dca0);

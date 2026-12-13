@@ -22,7 +22,7 @@ final class BackgroundSession implements NativeSession.Listener {
     RemoteDisplayResolutions displayResolutions=new RemoteDisplayResolutions();
     int signalState, selectedDisplay, width, height;
     boolean muted, remoteServiceAvailable, background, ended;
-    boolean autoLandscape;
+    int orientationMode = RemoteOrientation.LANDSCAPE;
     int lockedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     File receivedFile;
 
