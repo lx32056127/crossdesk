@@ -1,4 +1,5 @@
 #include "update_checker.h"
+#include "updater/update_controller.h"
 
 #include <atomic>
 #include <iostream>
@@ -152,11 +153,179 @@ bool TestStopDuringFetch() {
                     !checker.RequestCheck());
 }
 
+using crossdesk::updater::Controller;
+using crossdesk::updater::WriteText;
+using State = Controller::State;
+namespace fs = std::filesystem;
+
+struct UpdateJob {
+  fs::path cache = fs::temp_directory_path() / ("crossdesk-test-" + crossdesk::updater::RandomId());
+  fs::path job = cache / "job";
+  int downloads = 0, launches = 0;
+  bool remote = false, maintenance = false, withdraw_ready = false;
+
+  UpdateJob() {
+    if (!fs::create_directory(cache)) throw std::runtime_error("Cannot create test cache");
+  }
+  ~UpdateJob() {
+    std::error_code ignored;
+    fs::remove_all(cache, ignored);
+  }
+  Controller::Actions Actions() {
+    return {
+        [this](const std::string& envelope, std::atomic<int>& progress, const std::atomic<bool>&) {
+          ++downloads;
+          if (envelope != "confirmed" || !fs::create_directory(job))
+            throw std::runtime_error("Unexpected download");
+          WriteText(job / "package", "checked");
+          progress = 100;
+          return job;
+        },
+        [this](const fs::path& path) {
+          if (path != job || !fs::exists(job / "package") || fs::exists(job / "defer"))
+            throw std::runtime_error("Invalid preparation");
+          ++launches;
+        },
+        [this] { return remote; },
+        [this] {
+          if (withdraw_ready) fs::remove(job / "ready");
+          return maintenance;
+        }};
+  }
+};
+
+bool FinishDownload(Controller& controller, bool busy) {
+  const auto deadline = Controller::Clock::now() + 5s;
+  while (controller.state() == State::Downloading && Controller::Clock::now() < deadline) {
+    if (controller.Poll(busy, {})) return false;
+    std::this_thread::sleep_for(1ms);
+  }
+  return Expect("download worker completed", controller.state() != State::Downloading);
+}
+
+bool TestIdleHandoff() {
+  UpdateJob fixture;
+  Controller controller(fixture.cache, fixture.Actions());
+  const Controller::Clock::time_point start{};
+  controller.Start("confirmed");
+  controller.Start("duplicate");
+  if (!FinishDownload(controller, true)) return false;
+  bool ok = Expect("download finishes during a session without starting the helper",
+      controller.waiting() && controller.progress() == 100 && fixture.launches == 0);
+  fixture.remote = true;
+  ok &= Expect("a separate host can stay busy for hours without timing out",
+      !controller.Poll(false, start + 12h) && controller.waiting() && !fixture.launches);
+  fixture.remote = false;
+  const auto idle = start + 13h;
+  ok &= Expect("require five observed idle seconds, including after sleep",
+      !controller.Poll(false, idle) && !controller.Poll(false, idle + 5s - 1ms) &&
+      !fixture.launches && !controller.Poll(false, idle + 5s) &&
+      controller.state() == State::Preparing && fixture.launches == 1);
+  fixture.maintenance = true;
+  fs::create_directory(fixture.job / "ready");
+  fixture.remote = true;
+  ok &= Expect("a new host session wins even if readiness was already published",
+      !controller.Poll(false, idle + 6s) && controller.state() == State::Deferring &&
+      fs::exists(fixture.job / "defer") && !fs::exists(fixture.job / "commit") &&
+      !fs::exists(fixture.cache / "last-update"));
+  fixture.remote = false;
+  controller.Start("duplicate");
+  ok &= Expect("do not race the previous helper while it is releasing maintenance",
+      !controller.Poll(false, idle + 7s) && !controller.Poll(false, idle + 14s) &&
+      fixture.launches == 1 && controller.state() == State::Deferring);
+  fs::remove(fixture.job / "ready");
+  fixture.maintenance = false;
+  fs::remove(fixture.job / "defer");
+  ok &= Expect("reuse the signed package once the previous helper has stopped",
+      !controller.Poll(false, idle + 15s) && controller.waiting() &&
+      !controller.Poll(false, idle + 16s) && fixture.launches == 2 && fixture.downloads == 1);
+  fixture.maintenance = true;
+  fs::create_directory(fixture.job / "ready");
+  ok &= Expect("handoff consumes readiness and requests exactly one GUI exit",
+      controller.Poll(false, idle + 17s) && controller.state() == State::Ready &&
+      !controller.Poll(false, idle + 18s) && fs::is_directory(fixture.job / "commit") &&
+      !fs::exists(fixture.job / "ready") && crossdesk::updater::ReadText(fixture.cache / "last-update") ==
+          crossdesk::updater::PathUtf8(fixture.job));
+  controller.Start("duplicate");
+  return Expect("no replay after commit", controller.state() == State::Ready && fixture.downloads == 1) && ok;
+}
+
+bool TestDownloadBoundary() {
+  UpdateJob fixture;
+  const Controller::Clock::time_point start{};
+  std::promise<void> release;
+  auto actions = fixture.Actions();
+  actions.download = [download = actions.download, gate = release.get_future().share()](
+      const auto& envelope, auto& progress, const auto& cancel) {
+    gate.wait();
+    return download(envelope, progress, cancel);
+  };
+  Controller controller(fixture.cache, std::move(actions));
+  controller.Start("confirmed");
+  fixture.remote = true;
+  controller.Poll(false, start);
+  fixture.remote = false;
+  release.set_value();
+  if (!FinishDownload(controller, false)) return false;
+  return Expect("a host disconnect at download completion cannot bypass the idle interval",
+      controller.waiting() && !controller.Poll(false, start + 4999ms) && fixture.launches == 0 &&
+      !controller.Poll(false, start + 5s) && fixture.launches == 1);
+}
+
+bool TestCancelledUpdates() {
+  bool ok = true;
+  for (const auto state : {State::Downloading, State::WaitingForIdle, State::Preparing, State::Deferring}) {
+    UpdateJob fixture;
+    Controller controller(fixture.cache, fixture.Actions());
+    controller.Start("confirmed");
+    if (state != State::Downloading && !FinishDownload(controller, state == State::WaitingForIdle)) return false;
+    const auto prepared = Controller::Clock::time_point{} + 5s;
+    if (state == State::Preparing || state == State::Deferring) controller.Poll(false, prepared);
+    if (state == State::Deferring) controller.Poll(true, prepared);
+    ok &= Expect("cancel from the intended state", controller.state() == state);
+    controller.Cancel();
+    if (!FinishDownload(controller, false)) return false;
+    ok &= Expect("cancel never requests exit or leaves a startup receipt",
+        !controller.Poll(false, prepared) && controller.state() == State::Idle && controller.error().empty() &&
+        !fs::exists(fixture.cache / "last-update") && !fs::exists(fixture.job / "commit"));
+    ok &= Expect("only the current owner cleans up the package",
+        fixture.launches ? fs::exists(fixture.job / "cancel") : !fs::exists(fixture.job));
+  }
+  return ok;
+}
+
+bool TestFailedPreparation() {
+  enum Failure { lost_lock, withdrawn, timeout, helper_error };
+  bool ok = true;
+  for (const auto failure : {lost_lock, withdrawn, timeout, helper_error}) {
+    UpdateJob fixture;
+    Controller controller(fixture.cache, fixture.Actions());
+    controller.Start("confirmed");
+    if (!FinishDownload(controller, false)) return false;
+    const auto prepared = Controller::Clock::time_point{} + 5s;
+    controller.Poll(false, prepared);
+    fixture.maintenance = failure != lost_lock;
+    fixture.withdraw_ready = failure == withdrawn;
+    if (failure == helper_error) WriteText(fixture.job / "result.json", R"({"error":"denied"})");
+    else fs::create_directory(fixture.job / "ready");
+    const auto now = prepared + (failure == timeout ? 5min : 0min);
+    ok &= Expect("failed, late or withdrawn readiness leaves the current GUI running",
+        !controller.Poll(false, now) && controller.state() == State::Failed &&
+        !controller.error().empty() && fs::exists(fixture.job / "cancel") &&
+        !fs::exists(fixture.cache / "last-update") && !fs::exists(fixture.job / "commit"));
+  }
+  return ok;
+}
+
 }  // namespace
 
 int main() {
   bool ok = TestAsyncAndSchedule();
   ok &= TestRetryAndCachedResult();
   ok &= TestStopDuringFetch();
+  ok &= TestIdleHandoff();
+  ok &= TestDownloadBoundary();
+  ok &= TestCancelledUpdates();
+  ok &= TestFailedPreparation();
   return ok ? 0 : 1;
 }

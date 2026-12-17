@@ -447,8 +447,10 @@ bool VerifyUpdateRecovery(RenderTestPlatform& platform) {
   main->set_update_available(true);
   main->set_update_install_available(true);
   main->set_latest_version("v2.0.0");
-  int install_requests = 0, manual_downloads = 0;
+  int install_requests = 0, manual_downloads = 0, confirmations = 0, cancellations = 0;
+  main->on_cancel_update([&] { ++cancellations; });
   main->on_open_download([&] { ++install_requests; main->set_update_confirm_open(true); });
+  main->on_confirm_update([&] { ++confirmations; main->set_update_confirm_open(false); });
   main->on_open_manual_download([&] { ++manual_downloads; });
   main->show();
   screen.Settle();
@@ -459,6 +461,20 @@ bool VerifyUpdateRecovery(RenderTestPlatform& platform) {
     return screen.Region(int(action_x - 40), int(button_y - 12), 80, 24);
   };
   const auto install_label = action_pixels();
+  if (!Check(install_requests == 0 && manual_downloads == 0 && confirmations == 0,
+             "Discovering an update must not start a download")) return false;
+  screen.Click(action_x, button_y);
+  if (!Check(main->get_update_confirm_open() && confirmations == 0,
+             "Install must ask before downloading")) return false;
+  screen.Key(slint::platform::key_codes::Escape);
+  if (!Check(!main->get_update_confirm_open() && confirmations == 0,
+             "Dismissing the prompt must not confirm a download")) return false;
+  screen.Click(action_x, button_y);
+  screen.Key(slint::platform::key_codes::Tab);
+  screen.Key(slint::platform::key_codes::Return);
+  if (!Check(confirmations == 1 && !main->get_update_confirm_open(),
+             "Explicit confirmation must start exactly one update")) return false;
+  install_requests = 0;
   main->set_update_install_failed(true);
   main->set_update_install_status(crossdesk::ui_localization::Text(
       crossdesk::localization::update_install_failed[0] + "\nDownload failed"));
@@ -472,14 +488,32 @@ bool VerifyUpdateRecovery(RenderTestPlatform& platform) {
   if (!Check(install_requests == 1 && main->get_update_confirm_open(),
              "Retry must open the installation confirmation")) return false;
   screen.Key(slint::platform::key_codes::Escape);
-  if (!Check(!main->get_update_confirm_open(), "Retry confirmation must remain cancellable")) return false;
+  if (!Check(!main->get_update_confirm_open() && confirmations == 1,
+             "Cancelling a retry must not start another update")) return false;
   main->set_update_install_busy(true);
   screen.Settle();
-  screen.Click(action_x, button_y);
   screen.Click(manual_x, button_y);
-  if (!Check(install_requests == 1 && manual_downloads == 1,
-             "Recovery buttons must reject repeated clicks while an update is running")) return false;
+  if (!Check(main->get_update_open() && manual_downloads == 1,
+             "Manual download must be disabled while an update is running")) return false;
+  main->set_update_install_failed(false);
+  main->set_update_install_status(crossdesk::ui_localization::Text(
+      crossdesk::localization::update_waiting_for_idle[0]));
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    screen.Settle();
+    screen.Click(action_x, button_y);
+    if (!Check(!main->get_update_open() && !main->get_update_confirm_open() &&
+               main->get_update_install_busy() && cancellations == 0 &&
+               confirmations == 1 && install_requests == 1 && manual_downloads == 1,
+               "Background must hide the dialog without cancelling or duplicating the update")) return false;
+    main->set_update_open(true);
+  }
+  screen.Settle();
+  screen.Click(manual_x, button_y);  // Cancel is now next to Background.
+  if (!Check(!main->get_update_open() && cancellations == 1 && confirmations == 1,
+             "Only explicit Cancel may stop the waiting update")) return false;
+  main->set_update_open(true);
   main->set_update_install_busy(false);
+  main->set_update_install_failed(true);
   main->set_update_install_available(false);
   main->set_update_install_status(crossdesk::ui_localization::Text(
       crossdesk::localization::update_install_failed_manual[0]));
@@ -934,6 +968,7 @@ int main() {
   if (const char* only = std::getenv("CROSSDESK_POPUP_TEST")) {
     if (std::string_view(only) == "stream") return VerifyStreamPopups(*backend) ? 0 : 1;
     if (std::string_view(only) == "autostart") return VerifyAutostartSettings(*backend) ? 0 : 5;
+    if (std::string_view(only) == "update") return VerifyUpdateRecovery(*backend) ? 0 : 6;
     if (std::string_view(only) == "power") return VerifyPowerPopup(*backend) ? 0 : 7;
     if (std::string_view(only) == "wake") return VerifyWakePopup(*backend) ? 0 : 13;
     if (std::string_view(only) == "tool-access") return VerifyToolAccessPopup(*backend) ? 0 : 14;

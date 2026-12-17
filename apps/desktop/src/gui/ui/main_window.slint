@@ -200,6 +200,7 @@ export global UiStrings {
     in-out property <string> install-update: "Install update";
     in-out property <string> retry-update: "Retry update";
     in-out property <string> install-update-confirm;
+    in-out property <string> update-in-background: "Run in background";
     in-out property <string> input-password: "Input password";
     in-out property <string> reinput-password: "Incorrect password, please try again";
     in-out property <string> remember-password: "Remember password";
@@ -4764,7 +4765,7 @@ export component MainWindow inherits Window {
                         WorkbenchButton {
                             width: 88px;
                             height: 34px;
-                            text: UiStrings.later;
+                            text: root.update-install-busy ? UiStrings.cancel : UiStrings.later;
                             clicked => { root.cancel-update(); root.update-open = false; }
                         }
                         if root.update-install-failed && root.update-install-available: WorkbenchButton {
@@ -4779,10 +4780,12 @@ export component MainWindow inherits Window {
                             width: max(110px, update-action-metrics.preferred-width + 24px);
                             height: 34px;
                             primary: true;
-                            enabled: !root.update-install-busy;
-                            text: root.update-action-text;
-                            clicked => { root.open-download(); }
-                            update-action-metrics := Text { visible: false; text: root.update-action-text; font-size: 12px; }
+                            text: root.update-install-busy ? UiStrings.update-in-background : root.update-action-text;
+                            clicked => {
+                                if root.update-install-busy { root.update-open = false; }
+                                else { root.open-download(); }
+                            }
+                            update-action-metrics := Text { visible: false; text: parent.text; font-size: 12px; }
                         }
                     }
                 }

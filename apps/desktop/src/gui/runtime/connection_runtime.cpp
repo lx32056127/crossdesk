@@ -316,6 +316,10 @@ void GuiRuntime::HandleServerControllerDisconnected(
   {
     std::unique_lock lock(connection_status_mutex_);
     connection_status_.erase(remote_id);
+#if defined(_WIN32) && CROSSDESK_HAS_UPDATER
+    update_rejected_controllers_.erase(remote_id);
+    if (connection_status_.empty()) host_update_lease_.reset();
+#endif
     incoming_controllers_changed_ = true;
     preview_subscriptions_.Remove(remote_id);
     display_subscriptions_.Remove(remote_id);
@@ -641,6 +645,16 @@ void GuiRuntime::CloseAllRemoteSessions() {
 }
 
 void GuiRuntime::HandleSessionCleanup() {
+#if defined(_WIN32) && CROSSDESK_HAS_UPDATER
+  if (unattended_host_) {
+    std::set<std::string> rejected;
+    {
+      std::unique_lock lock(connection_status_mutex_);
+      rejected.swap(update_rejected_controllers_);
+    }
+    for (const auto& id : rejected) CloseServerController(id);
+  }
+#endif
   transfers_.Poll();
   PollIdPeerCloses();
   auto completed = [](auto& task) {

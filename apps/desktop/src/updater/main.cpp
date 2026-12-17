@@ -23,7 +23,13 @@ struct Request {
 };
 Request ReadRequest(const fs::path& job) {
   const auto request = nlohmann::json::parse(ReadText(job / "request.json"));
-  const auto application = fs::u8path(request.at("application").get<std::string>());
+  const auto requested = fs::u8path(request.at("application").get<std::string>());
+#ifdef _WIN32
+  // Do not derive a privileged backup or /D target from a caller's alias.
+  const auto application = fs::canonical(requested);
+#else
+  const auto& application = requested;
+#endif
   if (!SupportedInstallation(application)) throw std::runtime_error("Invalid installation destination");
   const auto artifact = VerifyEnvelope(request.at("envelope").get<std::string>(), PublicKey(),
                                        PlatformKey(application), BuildVersion());
@@ -31,12 +37,12 @@ Request ReadRequest(const fs::path& job) {
           request.value("restart_arguments", std::vector<std::string>{})};
 }
 
-void WaitForCommit(const fs::path& job, const char* marker = "commit") {
+void WaitForCommit(const fs::path& job) {
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
   while (true) {
-    if (fs::exists(job / "cancel"))
-      throw std::runtime_error("Update cancelled before application exit");
-    if (fs::exists(job / marker)) return;
+    if (fs::exists(job / "cancel") || fs::exists(job / "defer"))
+      throw std::runtime_error("Update cancelled or deferred before application exit");
+    if (fs::exists(job / "coordinator-ready")) return;
     if (std::chrono::steady_clock::now() >= deadline)
       throw std::runtime_error("Application did not confirm update installation");
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -47,6 +53,9 @@ int Install(const fs::path& job) {
   if (!IsPrivileged()) return 2;
   fs::path stage;
   int result = 1;
+#ifdef _WIN32
+  std::shared_ptr<void> maintenance;
+#endif
   try {
     const auto request = ReadRequest(job);
     stage = PrivateDirectory();
@@ -59,29 +68,50 @@ int Install(const fs::path& job) {
           // A privileged installer never executes the caller's writable file.
           // Copy into private storage, then verify the exact copy being installed.
           CopyPackage(job / request.artifact.filename, package, request.artifact);
+#ifdef _WIN32
+          BackupRuntime(stage, request.application);
+#endif
         },
         [&] {
-#ifndef _WIN32
-          // Authorization and staging finish while the GUI can still service
-          // the remote connection. An empty directory publishes readiness
-          // atomically without writing through a caller-controlled file.
-          if (fs::exists(job / "cancel"))
-            throw std::runtime_error("Update cancelled before application exit");
+          // Complete authorization and verify the private copy while the GUI
+          // is still running. Never exit to wait for an unseen UAC prompt.
+          if (fs::exists(job / "cancel") || fs::exists(job / "defer"))
+            throw std::runtime_error("Update cancelled or deferred before application exit");
+#ifdef _WIN32
+          // The coordinator takes maintenance only when staging has completed.
+          if (!fs::create_directory(job / "staged"))
+            throw std::runtime_error("Update was already staged");
+#else
           maintenance.emplace(request.application);
           if (!fs::create_directory(job / "ready"))
             throw std::runtime_error("Update readiness was already published");
-          WaitForCommit(job, "coordinator-ready");
-          if (!fs::exists(job / "commit"))
+#endif
+          WaitForCommit(job);
+          if (!fs::is_directory(job / "commit"))
             throw std::runtime_error("Application did not commit the update");
+#ifdef _WIN32
+          maintenance = PinMaintenance(request.application);
 #endif
           WaitForApplicationExit(request.application);
         },
         [&] { InstallPackage(package, request.application); }});
     result = 0;
+#ifdef _WIN32
+  } catch (const WindowsInstallError& error) {
+    std::cerr << error.what() << '\n';
+    // Do not run a partial runtime or discard its private backup.
+    if (error.code != kRuntimeRestored) return error.code;
+    result = error.code;
+#endif
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
   }
-  RestoreServices();
+  try {
+    RestoreServices();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    result = 1;
+  }
   if (!stage.empty()) {
     std::error_code ignored;
     fs::remove_all(stage, ignored);
@@ -99,36 +129,47 @@ int Coordinate(const fs::path& job) {
   platform::SingleInstanceGuard client;
   platform::SingleInstanceGuard launcher;
 #ifdef _WIN32
-  std::unique_ptr<MaintenanceLock> maintenance;
-#else
-  std::future<int> elevated;
+  std::optional<MaintenanceLock> maintenance;
+  bool restart_safe = true;
 #endif
+  std::future<int> elevated;
   try {
     const auto request = ReadRequest(job);
     application = request.application;
     restart_arguments = request.restart_arguments;
     auto pinned = PinHelper(ExecutablePath());
     {
-#ifdef _WIN32
-      maintenance = std::make_unique<MaintenanceLock>(application);
-#endif
       VerifyPackage(job / request.artifact.filename, request.artifact);
+      if (fs::exists(job / "cancel") || fs::exists(job / "defer"))
+        throw std::runtime_error("Update cancelled or deferred before authorization");
 #ifdef _WIN32
-      WriteText(job / "ready", "ready\n");
-      WaitForCommit(job);
-      committed = true;
+      // The installed GUI already runs as administrator. Only a manual,
+      // unprivileged caller needs elevation; both paths use the same handshake.
+      elevated = std::async(std::launch::async, [job] {
+        return IsPrivileged() ? Install(job) : RunElevated(ExecutablePath(), job);
+      });
 #else
-      // The root-owned helper publishes ready only after authorization and
-      // verification of its private package copy, then waits for the GUI's
-      // commit before touching the installation.
       elevated = std::async(std::launch::async, RunElevated, HelperPath(application), job);
+#endif
       while (!fs::exists(job / "commit")) {
-        if (elevated.wait_for(std::chrono::milliseconds(100)) == std::future_status::ready)
+#ifdef _WIN32
+        if (!maintenance && fs::exists(job / "staged") && !fs::exists(job / "defer") &&
+            !fs::exists(job / "cancel")) {
+          maintenance.emplace(application);
+          if (!fs::create_directory(job / "ready"))
+            throw std::runtime_error("Update readiness was already published");
+        }
+#endif
+        if (elevated.wait_for(std::chrono::milliseconds(100)) == std::future_status::ready) {
+          // Race the GUI's atomic ready -> commit rename. If it won, it may
+          // already be exiting; still take the launch guards and restart it.
+          fs::remove(job / "ready");
+          if (fs::exists(job / "commit")) break;
           throw std::runtime_error("Update preparation failed or authorization was cancelled (code " +
                                    std::to_string(elevated.get()) + ")");
+        }
       }
       committed = true;
-#endif
       const auto exit_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
       while (true) {
         std::string lease_error;
@@ -144,34 +185,65 @@ int Coordinate(const fs::path& job) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
       }
       exited = true;
-#ifdef _WIN32
-      // This relocated copy is held read-only across UAC and installation.
-      const int code = RunElevated(ExecutablePath(), job);
-#else
-      // Hold the initiating user's launch guards through the result receipt, even
-      // after the privileged installer exits and releases the machine-wide lock.
+      // Hold the initiating user's launch guards through the result receipt.
       WriteText(job / "coordinator-ready", "ready\n");
       const int code = elevated.get();
+#ifdef _WIN32
+      if (code == kInstallerNotStopped) {
+        restart_safe = false;  // Never launch over a potentially active installer.
+        throw std::runtime_error("Installer shutdown was not confirmed. Check the installation before restarting CrossDesk.");
+      }
+      if (code == kRuntimeRestoreFailed) {
+        restart_safe = false;
+        throw std::runtime_error("The previous CrossDesk runtime could not be fully restored. Repair the installation.");
+      }
+      if (code == kRuntimeRestored)
+        throw std::runtime_error("The installer failed or timed out. The previous CrossDesk runtime was restored.");
 #endif
       if (code != 0) throw std::runtime_error("Installation failed or authorization was cancelled (code " +
                                               std::to_string(code) + ")");
       success = true;
     }
   } catch (const std::exception& exception) { error = exception.what(); }
-#ifndef _WIN32
   if (elevated.valid()) {
     try { WriteText(job / "cancel", "cancel\n"); } catch (const std::exception&) {}
     elevated.wait();
   }
+  if (!committed && fs::exists(job / "defer") && !fs::exists(job / "cancel")) {
+    // A new session won the race with preparation. Leave the signed download
+    // in place and acknowledge only after all preparation has stopped.
+    fs::remove(job / "ready");
+    fs::remove(job / "staged");
+#ifdef _WIN32
+    maintenance.reset();
 #endif
+    fs::remove(job / "defer");
+    return 0;
+  }
   try {
     WriteText(job / "result.json", nlohmann::json{{"success", success}, {"error", error}}.dump(2));
   } catch (const std::exception&) {}
-  client.Release();
-  launcher.Release();
 #ifdef _WIN32
   maintenance.reset();
+  if (!restart_safe) {
+    exited = false;
+  } else if (committed && !exited) {
+    // Installation is cancelled, and the persistent host may accept sessions
+    // again. Still relaunch the unchanged GUI if shutdown finishes late.
+    const auto recovery_deadline = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (std::chrono::steady_clock::now() < recovery_deadline) {
+      std::string reason;
+      if (client.TryAcquire(platform::InstanceRole::kClient, reason) == platform::InstanceResult::kAcquired &&
+          launcher.TryAcquire(platform::InstanceRole::kLauncher, reason) == platform::InstanceResult::kAcquired) {
+        exited = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+  }
 #endif
+  client.Release();
+  launcher.Release();
   if (committed && exited) {
     try {
       Restart(application, restart_arguments);
@@ -182,7 +254,7 @@ int Coordinate(const fs::path& job) {
         if (!fs::exists(job / "started")) {
           success = false;
           WriteText(job / "result.json", nlohmann::json{{"success", false},
-              {"error", "Installation finished but the new application did not confirm startup. Open CrossDesk or run the installer manually."}}.dump(2));
+              {"error", "Installation finished but CrossDesk did not confirm startup. Check the host, network and service status."}}.dump(2));
         }
       }
     }
@@ -192,7 +264,7 @@ int Coordinate(const fs::path& job) {
           {"error", std::string("Could not restart CrossDesk: ") + exception.what()}}.dump(2));
     }
   }
-  if (success) {
+  if (success || fs::exists(job / "cancel")) {
     // Keep request/result for diagnostics, remove the large download.
     std::error_code ignored;
     for (const auto& entry : fs::directory_iterator(job)) {

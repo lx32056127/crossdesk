@@ -110,7 +110,10 @@ def fields(snapshot, component):
             result["native_version"] = [Field("apps/mcp/src/native.ts", r'^export const NATIVE_VERSION = "(?P<value>[^"\n]+)";')]
         return result
     if component == "desktop":
-        return {"version": [Field("apps/desktop/xmake/options.lua", r'option\("CROSSDESK_VERSION"\)\s*set_default\("(?P<value>[^"\n]+)"\)')]}
+        return {
+            "version": [Field("apps/desktop/xmake/options.lua", r'option\("CROSSDESK_VERSION"\)\s*set_default\("(?P<value>[^"\n]+)"\)')],
+            "revision": [Field("apps/desktop/xmake/targets.lua", r'^    local desktop_revision = "(?P<value>[^"\n]+)"')],
+        }
     if component == "android":
         return {key: [Field("apps/android/gradle.properties", rf'^{prop}=(?P<value>[^\r\n]+)\r?$')]
                 for key, prop in (("version", "crossdeskVersionName"), ("build", "crossdeskVersionCode"))}
@@ -163,6 +166,10 @@ class Snapshot:
             value = values[0]
             if key == "build":
                 validate_build(component, value)
+            elif key == "revision":
+                # The desktop updater recognizes at most four inline patch digits.
+                if not re.fullmatch(r"[1-9][0-9]{3}", value):
+                    raise ValueError("Desktop revision must be between 1000 and 9999")
             else:
                 validate_version(value, component in ("cli", "mcp", "pi"))
                 if component == "desktop" and any(int(part) > 65535 for part in value.split(".")):
@@ -269,7 +276,7 @@ def parser():
     show = sub.add_parser("show", help="Show current versions")
     show.add_argument("component", nargs="?", choices=COMPONENT_CHOICES)
     show.add_argument("--json", action="store_true", help="Print machine-readable values")
-    show.add_argument("--field", choices=("version", "build", "native_version", "android_build", "ios_build", "harmony_build"), help="Print one field of one component")
+    show.add_argument("--field", choices=("version", "revision", "build", "native_version", "android_build", "ios_build", "harmony_build"), help="Print one field of one component")
     check = sub.add_parser("check", help="Validate version formats and synchronized fields")
     check.add_argument("component", nargs="?", choices=COMPONENT_CHOICES)
     for name, description in (("set", "Set an exact version"), ("bump", "Increment a version or mobile build number")):
@@ -278,7 +285,8 @@ def parser():
         if name == "set":
             command.add_argument("version")
         else:
-            command.add_argument("part", choices=("major", "minor", "patch", "build"))
+            command.add_argument("part", choices=("major", "minor", "patch", "revision", "build"),
+                                 help="Use desktop revision to advance the fork without changing upstream X.Y.Z")
         command.add_argument("--build", help="Explicit mobile build number; app version changes otherwise increment it")
         command.add_argument("--android-build", help="Android build number when setting/bumping client")
         command.add_argument("--ios-build", help="iOS build number when setting/bumping client")
@@ -330,6 +338,15 @@ def main(argv=None, root=ROOT):
             check_tools(snapshot)
         current = snapshot.state(args.component)
         version = current["version"]
+        if args.part == "revision":
+            if args.component != "desktop" or any(value is not None for value in (build, args.android_build, args.ios_build, args.harmony_build)):
+                raise ValueError("bump revision requires desktop and cannot be combined with mobile build numbers")
+            revision = str(int(current["revision"]) + 1)
+            fields(snapshot, "desktop")["revision"][0].update(snapshot, revision)
+            snapshot.state("desktop")
+            snapshot.save(args.dry_run)
+            print(f"{'Preview' if args.dry_run else 'Current'} desktop: {version}-{revision}")
+            return
         if args.part == "build":
             if args.component not in MOBILE or any(value is not None for value in (build, args.android_build, args.ios_build, args.harmony_build)):
                 raise ValueError("bump build requires android, ios or harmony and cannot be combined with explicit build numbers")

@@ -12,10 +12,14 @@
 #include <cwctype>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 
 namespace crossdesk::updater {
 namespace {
-bool service_was_running = false;
+bool resume_service = false;
+using ScopedHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
+constexpr DWORD kInstallerTimeoutMs = 5 * 60 * 1000;
+constexpr DWORD kElevatedHelperTimeoutMs = 15 * 60 * 1000;
 
 std::wstring Wide(const std::string& text) { return fs::u8path(text).wstring(); }
 
@@ -51,42 +55,74 @@ std::wstring LockName(const fs::path& app) {
   return L"Global\\CrossDeskUpdate-" + Wide(Sha256(fs::path(Normalized(app)).u8string()));
 }
 
-void StopService() {
+bool ServiceMatches(SC_HANDLE service, const SERVICE_STATUS_PROCESS& status,
+                    const fs::path& directory) {
+  // CrossDeskService is machine-wide, but the session markers are scoped to
+  // the installation. Check both SCM configuration and the actual image: the
+  // registration may have changed since this service process was started.
+  const auto expected = Normalized(directory / L"crossdesk_service.exe");
+  alignas(QUERY_SERVICE_CONFIGW) BYTE buffer[8192];
+  auto config = reinterpret_cast<QUERY_SERVICE_CONFIGW*>(buffer);
+  DWORD bytes = 0;
+  if (!QueryServiceConfigW(service, config, sizeof(buffer), &bytes)) return false;
+  int argc = 0;
+  auto args = CommandLineToArgvW(config->lpBinaryPathName, &argc);
+  if (!args) return false;
+  const fs::path registered = argc ? args[0] : L"";
+  LocalFree(args);
+  if (registered.empty() || Normalized(registered) != expected) return false;
+  if (status.dwCurrentState == SERVICE_STOPPED) return true;
+  if (!status.dwProcessId) return false;
+  ScopedHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, status.dwProcessId),
+                       CloseHandle);
+  wchar_t path[32768];
+  DWORD length = 32768;
+  return process && QueryFullProcessImageNameW(process.get(), 0, path, &length) &&
+         Normalized(fs::path(std::wstring(path, length))) == expected;
+}
+
+void CheckOrStopService(const fs::path& directory, bool stop) {
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!manager) throw std::runtime_error("Cannot query CrossDesk service");
-  SC_HANDLE service = OpenServiceW(manager, L"CrossDeskService", SERVICE_STOP | SERVICE_QUERY_STATUS);
+  SC_HANDLE service = OpenServiceW(manager, L"CrossDeskService",
+      SERVICE_STOP | SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG);
   const DWORD error = GetLastError();
   CloseServiceHandle(manager);
   if (!service) {
     if (error == ERROR_SERVICE_DOES_NOT_EXIST) return;
     throw std::runtime_error("Cannot open CrossDesk service");
   }
+  std::unique_ptr<std::remove_pointer_t<SC_HANDLE>, decltype(&CloseServiceHandle)>
+      guard(service, CloseServiceHandle);
   SERVICE_STATUS_PROCESS status{};
   DWORD bytes = 0;
   if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
-      reinterpret_cast<BYTE*>(&status), sizeof(status), &bytes)) {
-    CloseServiceHandle(service);
+      reinterpret_cast<BYTE*>(&status), sizeof(status), &bytes))
     throw std::runtime_error("Cannot query CrossDesk service state");
-  }
-  service_was_running = status.dwCurrentState == SERVICE_RUNNING ||
-                        status.dwCurrentState == SERVICE_START_PENDING;
+  if (!ServiceMatches(service, status, directory))
+    throw std::runtime_error("CrossDesk service does not match this installation");
+  if (!stop) return;
+  DWORD enabled = 0;
+  DWORD size = sizeof(enabled);
+  const bool unattended = RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\CrossDesk\\Unattended",
+      L"Enabled", RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY, nullptr, &enabled, &size) == ERROR_SUCCESS &&
+      enabled == 1;
+  // A failed installer may have restarted the service. A second stop for
+  // rollback must not forget that the original installation was running.
+  resume_service = resume_service || unattended || status.dwCurrentState == SERVICE_RUNNING ||
+                   status.dwCurrentState == SERVICE_START_PENDING;
   SERVICE_STATUS ignored{};
   if (status.dwCurrentState != SERVICE_STOPPED && status.dwCurrentState != SERVICE_STOP_PENDING &&
       !ControlService(service, SERVICE_CONTROL_STOP, &ignored)) {
-    CloseServiceHandle(service);
     throw std::runtime_error("Cannot stop CrossDesk service");
   }
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
   while (std::chrono::steady_clock::now() < deadline) {
     if (!QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
         reinterpret_cast<BYTE*>(&status), sizeof(status), &bytes)) break;
-    if (status.dwCurrentState == SERVICE_STOPPED) {
-      CloseServiceHandle(service);
-      return;
-    }
+    if (status.dwCurrentState == SERVICE_STOPPED) return;
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   }
-  CloseServiceHandle(service);
   throw std::runtime_error("CrossDesk service did not stop");
 }
 }  // namespace
@@ -184,7 +220,8 @@ bool OwnedJobDirectory(const fs::path& job) {
   return safe;
 }
 
-void Launch(const fs::path& executable, const std::vector<std::string>& arguments) {
+static std::shared_ptr<void> LaunchProcess(const fs::path& executable,
+                                           const std::vector<std::string>& arguments) {
   auto command = Quote(executable.wstring()) + L" " + Arguments(arguments);
   STARTUPINFOW startup{sizeof(startup)};
   PROCESS_INFORMATION process{};
@@ -193,7 +230,11 @@ void Launch(const fs::path& executable, const std::vector<std::string>& argument
       CREATE_NO_WINDOW, nullptr, cwd.c_str(), &startup, &process))
     throw std::runtime_error("Cannot start update process");
   CloseHandle(process.hThread);
-  CloseHandle(process.hProcess);
+  return {process.hProcess, [](void* value) { CloseHandle(value); }};
+}
+
+void Launch(const fs::path& executable, const std::vector<std::string>& arguments) {
+  LaunchProcess(executable, arguments);
 }
 
 int Run(const fs::path& executable, const std::vector<std::string>& arguments, bool elevate) {
@@ -208,10 +249,13 @@ int Run(const fs::path& executable, const std::vector<std::string>& arguments, b
   execution.nShow = SW_HIDE;
   if (!ShellExecuteExW(&execution) || !execution.hProcess)
     throw std::runtime_error("Installation authorization was cancelled or could not start");
-  WaitForSingleObject(execution.hProcess, INFINITE);
+  ScopedHandle helper(execution.hProcess, CloseHandle);
+  // Only the elevated helper owns the installer job and SCM recovery. Never
+  // abandon it and launch another GUI over a potentially active file writer.
+  if (WaitForSingleObject(helper.get(), kElevatedHelperTimeoutMs) != WAIT_OBJECT_0)
+    return kInstallerNotStopped;
   DWORD code = 1;
-  GetExitCodeProcess(execution.hProcess, &code);
-  CloseHandle(execution.hProcess);
+  if (!GetExitCodeProcess(helper.get(), &code)) return kInstallerNotStopped;
   return static_cast<int>(code);
 }
 
@@ -220,7 +264,10 @@ int RunElevated(const fs::path& executable, const fs::path& job) {
 }
 
 void WaitForApplicationExit(const fs::path& application) {
-  StopService();
+  // Independent last check in the privileged process, before touching SCM.
+  if (!MaintenanceActive(application) || RemoteSessionActive(application))
+    throw std::runtime_error("Cannot stop the host without exclusive update access");
+  CheckOrStopService(application.parent_path(), true);
   const auto expected = Normalized(application);
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
   do {
@@ -247,7 +294,76 @@ void WaitForApplicationExit(const fs::path& application) {
   throw std::runtime_error("CrossDesk is still running in this or another session");
 }
 
+void BackupRuntime(const fs::path& stage, const fs::path& application) {
+  // NSIS overwrites files in place. Take a private snapshot while the GUI
+  // and host are still available; do not copy profiles, credentials or logs.
+  CheckOrStopService(application.parent_path(), false);
+  const auto backup = stage / L"runtime";
+  if (!fs::create_directory(backup)) throw std::runtime_error("Cannot prepare runtime backup");
+  for (const auto& entry : fs::directory_iterator(application.parent_path())) {
+    const auto file = entry.path().filename();
+    if (_wcsicmp(file.extension().c_str(), L".dll") != 0 &&
+        _wcsicmp(file.c_str(), L"CrossDesk.exe") != 0 &&
+        _wcsicmp(file.c_str(), L"crossdesk_updater.exe") != 0 &&
+        _wcsicmp(file.c_str(), L"crossdesk_service.exe") != 0 &&
+        _wcsicmp(file.c_str(), L"crossdesk_session_helper.exe") != 0 &&
+        _wcsicmp(file.c_str(), L"crossdesk_privacy_cursor_helper.exe") != 0) continue;
+    const auto attributes = GetFileAttributesW(entry.path().c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES ||
+        (attributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+      throw std::runtime_error("Invalid installed runtime file");
+    fs::copy_file(entry.path(), backup / file);
+  }
+  if (!fs::is_regular_file(backup / application.filename()))
+    throw std::runtime_error("Missing application backup");
+}
+
+static void RestoreRuntime(const fs::path& backup, const fs::path& directory) {
+  CheckOrStopService(directory, true);  // NSIS may already have restarted it.
+  bool restored = true;
+  for (const auto& entry : fs::directory_iterator(backup)) {
+    const auto target = directory / entry.path().filename();
+    // Unmodified DLLs may still be mapped by other programs. Comparing the
+    // full contents avoids replacing them or treating a sharing lock as damage.
+    if (SameFileContents(entry.path(), target)) continue;
+    // Stage beside the destination, including on installations outside C:.
+    // ReplaceFile preserves the installed ACL. Keep the full private snapshot
+    // until all replacements have succeeded, even if one target remains busy.
+    const auto temporary = directory / (L".restore-" + Wide(RandomId()));
+    if (!CopyFileW(entry.path().c_str(), temporary.c_str(), TRUE)) {
+      restored = false;
+      continue;
+    }
+    bool replaced = false;
+    for (int attempt = 0; attempt < 3 && !replaced; ++attempt) {
+      if (attempt) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      replaced = ReplaceFileW(target.c_str(), temporary.c_str(), nullptr, 0, nullptr, nullptr) ||
+                 (GetLastError() == ERROR_FILE_NOT_FOUND &&
+                  MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH));
+    }
+    if (!replaced) {
+      DeleteFileW(temporary.c_str());
+      restored = false;
+    }
+  }
+  if (!restored) throw std::runtime_error("Cannot restore CrossDesk runtime files");
+}
+
+static bool JobEmpty(HANDLE job) {
+  JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
+  return QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info,
+                                   sizeof(info), nullptr) && info.ActiveProcesses == 0;
+}
+
 void InstallPackage(const fs::path& package, const fs::path& application) {
+  // Scope the watchdog to our own NSIS process tree, including ExecWait
+  // children. The SCM service is not a child and is restored separately.
+  ScopedHandle job(CreateJobObjectW(nullptr, nullptr), CloseHandle);
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!job || !SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation,
+                                       &limits, sizeof(limits)))
+    throw std::runtime_error("Cannot supervise CrossDesk installer");
   // NSIS requires /D to be the final argument, without quotes around its value.
   std::wstring command = Quote(package.wstring()) + L" /S /CROSSDESK_UPDATE /D=" +
                          application.parent_path().wstring();
@@ -255,28 +371,115 @@ void InstallPackage(const fs::path& package, const fs::path& application) {
   PROCESS_INFORMATION process{};
   const auto cwd = package.parent_path();
   if (!CreateProcessW(package.c_str(), command.data(), nullptr, nullptr, FALSE,
-      CREATE_NO_WINDOW, nullptr, cwd.c_str(), &startup, &process))
+      CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, cwd.c_str(), &startup, &process))
     throw std::runtime_error("Cannot start CrossDesk installer");
-  WaitForSingleObject(process.hProcess, INFINITE);
+  ScopedHandle installer(process.hProcess, CloseHandle);
+  ScopedHandle thread(process.hThread, CloseHandle);
+  if (!AssignProcessToJobObject(job.get(), installer.get()) ||
+      ResumeThread(thread.get()) == static_cast<DWORD>(-1)) {
+    TerminateProcess(installer.get(), 1);  // No installer code has run.
+    throw std::runtime_error("Cannot supervise CrossDesk installer");
+  }
+  const auto wait = WaitForSingleObject(installer.get(), kInstallerTimeoutMs);
   DWORD code = 1;
-  GetExitCodeProcess(process.hProcess, &code);
-  CloseHandle(process.hThread);
-  CloseHandle(process.hProcess);
-  if (code != 0) throw std::runtime_error("CrossDesk installer failed: " + std::to_string(code));
+  if (wait == WAIT_OBJECT_0 && GetExitCodeProcess(installer.get(), &code) && code == 0) {
+    // Some ExecWait children may still be completing process teardown.
+    const auto grace = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < grace) {
+      if (JobEmpty(job.get())) {
+        // A package whose service cannot start is not a usable upgrade.
+        // Fall back while we still hold maintenance and the private snapshot.
+        try { RestoreServices(); return; } catch (const std::exception&) { break; }
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  }
+
+  // Termination is asynchronous. Do not touch the installation until even
+  // the installer's last child has actually exited.
+  RecoverFailedInstaller({
+      [&] {
+        if (!JobEmpty(job.get())) TerminateJobObject(job.get(), ERROR_TIMEOUT);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!JobEmpty(job.get())) {
+          if (std::chrono::steady_clock::now() >= deadline) return false;
+          std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        return true;
+      },
+      [&] { RestoreRuntime(package.parent_path() / L"runtime", application.parent_path()); }});
 }
 
 void RestoreServices() {
-  if (!service_was_running) return;
+  if (!resume_service) return;
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-  if (!manager) return;
-  SC_HANDLE service = OpenServiceW(manager, L"CrossDeskService", SERVICE_START);
-  if (service) { StartServiceW(service, 0, nullptr); CloseServiceHandle(service); }
+  if (!manager) throw std::runtime_error("Cannot reopen service manager after update");
+  SC_HANDLE service = OpenServiceW(manager, L"CrossDeskService", SERVICE_START | SERVICE_QUERY_STATUS);
   CloseServiceHandle(manager);
+  if (!service) throw std::runtime_error("Cannot reopen CrossDesk service after update");
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  SERVICE_STATUS status{};
+  int attempts = 0;
+  while (std::chrono::steady_clock::now() < deadline && QueryServiceStatus(service, &status)) {
+    if (status.dwCurrentState == SERVICE_RUNNING) {
+      CloseServiceHandle(service);
+      resume_service = false;
+      return;
+    }
+    if (status.dwCurrentState == SERVICE_STOPPED) {
+      if (++attempts > 3) break;
+      if (!StartServiceW(service, 0, nullptr)) {
+        const auto error = GetLastError();
+        if (error != ERROR_SERVICE_ALREADY_RUNNING && error != ERROR_SERVICE_DATABASE_LOCKED &&
+            error != ERROR_SERVICE_REQUEST_TIMEOUT) break;
+      }
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  }
+  CloseServiceHandle(service);
+  throw std::runtime_error("CrossDesk service did not resume after update");
 }
 
-std::vector<std::string> RestartArguments() { return {}; }
-void Restart(const fs::path& application, const std::vector<std::string>&) {
-  Launch(application, {});
+std::vector<std::string> RestartArguments() {
+  int count = 0;
+  auto args = CommandLineToArgvW(GetCommandLineW(), &count);
+  if (!args) throw std::runtime_error("Cannot determine CrossDesk launch mode");
+  bool tray = false;
+  for (int i = 1; i < count; ++i)
+    if (wcscmp(args[i], L"--autostart") == 0) tray = true;
+  LocalFree(args);
+  if (tray) return {"--autostart"};
+  return {};
+}
+
+void Restart(const fs::path& application, const std::vector<std::string>& arguments) {
+  // Never turn the service account into an interactive GUI. The SCM and
+  // service monitor relaunch the host with fresh stop/lifetime handles.
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    throw std::runtime_error("Cannot determine update account");
+  alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+  DWORD bytes = 0;
+  const BOOL queried = GetTokenInformation(token, TokenUser, user, sizeof(user), &bytes);
+  CloseHandle(token);
+  if (!queried) throw std::runtime_error("Cannot determine update account");
+  if (IsWellKnownSid(reinterpret_cast<TOKEN_USER*>(user)->User.Sid, WinLocalSystemSid)) return;
+  if (!arguments.empty() && (arguments.size() != 1 || arguments.front() != "--autostart"))
+    throw std::runtime_error("Invalid update restart arguments");
+  // Retry a transient launch failure or an early crash, never start a second
+  // instance over a slow startup, a locked desktop, or an intentional exit.
+  for (int attempt = 1; ; ++attempt) {
+    try {
+      const auto process = LaunchProcess(application, arguments);
+      if (WaitForSingleObject(process.get(), 3000) != WAIT_OBJECT_0) return;
+      DWORD code = 0;
+      if (GetExitCodeProcess(process.get(), &code) && !code) return;
+      throw std::runtime_error("CrossDesk exited during startup: " + std::to_string(code));
+    } catch (const std::runtime_error&) {
+      if (attempt >= 3) throw;
+      std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+  }
 }
 
 std::shared_ptr<void> PinHelper(const fs::path& helper) {
@@ -298,9 +501,36 @@ MaintenanceLock::MaintenanceLock(const fs::path& application) {
 MaintenanceLock::~MaintenanceLock() {
   if (handle_ != -1) CloseHandle(reinterpret_cast<HANDLE>(handle_));
 }
-bool MaintenanceActive(const fs::path& application) {
-  HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, LockName(application).c_str());
+static bool MarkerExists(const std::wstring& name) {
+  HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, name.c_str());
   if (mutex) { CloseHandle(mutex); return true; }
   return GetLastError() != ERROR_FILE_NOT_FOUND;
+}
+
+bool MaintenanceActive(const fs::path& application) {
+  return MarkerExists(LockName(application));
+}
+
+std::shared_ptr<void> PinMaintenance(const fs::path& application) {
+  // The optional elevated helper must keep admissions blocked even if its
+  // coordinator crashes or times out during installation.
+  HANDLE handle = OpenMutexW(SYNCHRONIZE, FALSE, LockName(application).c_str());
+  if (!handle) throw std::runtime_error("Cannot retain update maintenance");
+  return {handle, [](void* value) { CloseHandle(value); }};
+}
+
+bool RemoteSessionActive(const fs::path& application) {
+  return MarkerExists(LockName(application) + L"-sessions");
+}
+
+std::shared_ptr<void> TryHoldRemoteSession(const fs::path& application) {
+  // Publish first, then check maintenance. The coordinator acquires maintenance
+  // before the GUI's last session check, so at least one side sees the other.
+  const auto name = LockName(application);
+  HANDLE handle = CreateMutexExW(nullptr, (name + L"-sessions").c_str(), 0, SYNCHRONIZE);
+  if (!handle) throw std::runtime_error("Cannot publish remote session activity");
+  std::shared_ptr<void> lease(handle, [](void* value) { CloseHandle(value); });
+  if (MarkerExists(name)) return {};
+  return lease;
 }
 }  // namespace crossdesk::updater

@@ -1,5 +1,8 @@
 #include "runtime/peer_event_handler.h"
 #include "runtime/device_access_password.h"
+#if defined(_WIN32) && CROSSDESK_HAS_UPDATER
+#include "updater/update_platform.h"
+#endif
 
 #include <remote_action.h>
 #include <nlohmann/json.hpp>
@@ -350,10 +353,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
   const bool disconnected = status == MiniRtcConnectionStatus::MiniRtcConnectionDisconnected ||
                             status == MiniRtcConnectionStatus::MiniRtcConnectionFailed ||
                             status == MiniRtcConnectionStatus::MiniRtcConnectionClosed;
-  if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected)
-    runtime->transfers_.Connected(handler, remote_id);
-  else if (disconnected)
-    runtime->transfers_.Cancel(handler, remote_id);
+  if (disconnected) runtime->transfers_.Cancel(handler, remote_id);
   std::shared_ptr<GuiRuntime::RemoteSession> props;
   {
     std::shared_lock lock(runtime->remote_sessions_mutex_);
@@ -364,6 +364,32 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
   }
 
   if (!handler->IsDirect() && !disconnected && runtime->config_center_->IsIpDirectOnly()) return;
+#if CROSSDESK_HAS_UPDATER
+  if (!props && !disconnected) {
+    std::unique_lock lock(runtime->connection_status_mutex_);
+    if (runtime->update_committed_) return;
+#ifdef _WIN32
+    if (runtime->unattended_host_ && !runtime->host_update_lease_) {
+      try {
+        runtime->host_update_lease_ = updater::TryHoldRemoteSession(updater::ExecutablePath());
+      } catch (const std::exception& error) {
+        LOG_ERROR("Cannot protect remote session during updates: {}", error.what());
+      }
+      if (!runtime->host_update_lease_) {
+        // Reject from the host loop, never disconnect from a transport callback.
+        runtime->update_rejected_controllers_.insert(remote_id);
+        return;
+      }
+    }
+    runtime->update_rejected_controllers_.erase(remote_id);
+#endif
+    // Connected may be the first callback. Protect the whole trust/OTP
+    // challenge without granting access before authentication completes.
+    runtime->connection_status_.try_emplace(remote_id, MiniRtcConnectionConnecting);
+  }
+#endif
+  if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected)
+    runtime->transfers_.Connected(handler, remote_id);
   if (!props) {
     if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
       if (!runtime->BeginControllerTrust(remote_id, handler)) return;
@@ -563,6 +589,10 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
     {
       std::unique_lock lock(runtime->connection_status_mutex_);
       if (!handler->IsDirect() && runtime->config_center_->IsIpDirectOnly()) return;
+#if CROSSDESK_HAS_UPDATER
+      // A disconnect during trust verification may have released the lease.
+      if (!runtime->connection_status_.contains(remote_id)) return;
+#endif
       if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
         const auto previous = runtime->connection_status_.find(remote_id);
         if (previous == runtime->connection_status_.end() || previous->second != status) {

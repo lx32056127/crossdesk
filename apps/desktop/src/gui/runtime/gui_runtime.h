@@ -184,6 +184,14 @@ class GuiRuntime : protected gui_detail::GuiState {
   void HandlePendingPresenceProbe();
   void HandlePresenceProbeTimeout();
   bool HasActiveSession();
+#if CROSSDESK_HAS_UPDATER
+  // Protected by connection_status_mutex_, shared with incoming RTC callbacks.
+  bool update_committed_ = false;
+#ifdef _WIN32
+  std::shared_ptr<void> host_update_lease_;
+  std::set<std::string> update_rejected_controllers_;
+#endif
+#endif
   void HandleServerControllerDisconnected(const std::string& remote_id,
                                           const char* reason);
   void HandleWindowsServiceIntegration();

@@ -193,7 +193,9 @@ private:
   std::unique_ptr<SlintUi> ui_;
   std::unique_ptr<UpdateChecker> update_checker_;
 #if CROSSDESK_HAS_UPDATER
+  bool PollUpdateInstall();
   std::unique_ptr<updater::Controller> updater_;
+  std::string update_confirmation_envelope_;
 #endif
   CursorStateProvider cursor_state_provider_;
   std::unordered_map<std::string, CursorDeliveryState>

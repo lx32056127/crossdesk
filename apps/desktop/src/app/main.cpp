@@ -436,6 +436,14 @@ int main(int argc, char* argv[]) {
         (!crossdesk::IsUnattendedEnabled() &&
          !crossdesk::SharedHostIdentity::GuiPresent()))
       return 1;
+#if CROSSDESK_HAS_UPDATER
+    // The service monitor retries after maintenance. Do not reopen the old
+    // executable or acknowledge startup before the coordinator saves its result.
+    try {
+      if (crossdesk::updater::MaintenanceActive(crossdesk::updater::ExecutablePath()))
+        return 0;
+    } catch (const std::exception&) { return 1; }
+#endif
     const std::string name(argv[2]);
     if (name.rfind("Global\\CrossDeskUnattendedStop-", 0) != 0) return 1;
     const std::wstring wide_name(name.begin(), name.end());

@@ -1,13 +1,25 @@
 -- Run from the repository root: xmake lua apps/desktop/tests/build_define_scope_test.lua windows true
 -- Inspect the real Xmake target graph without configuring/downloading packages.
-function main(plat, portable)
+-- Pass the expected desktop revision as the third argument to test a local build instead of CI.
+function main(plat, portable, revision)
     import("core.project.config")
     import("core.project.project")
     config.load()
     config.set("plat", plat or "windows", {force = true})
     config.set("arch", plat == "macosx" and "arm64" or "x64", {force = true})
     config.set("CROSSDESK_PORTABLE", portable == "true", {force = true})
-    config.set("CROSSDESK_VERSION", "v1.5.3-2-20260913", {force = true})
+    local version = revision and "v1.5.3" or "v1.5.3-2-20260913-g01234567"
+    config.set("CROSSDESK_VERSION", version, {force = true})
+    local public_key = string.rep("ab", 32)
+    config.set("CROSSDESK_UPDATE_PUBLIC_KEY", public_key, {force = true})
+    if revision then
+        version = version .. "-" .. revision
+        local root = os.getenv("CROSSDESK_SOURCE_DIR") or os.projectdir()
+        if os.exists(path.join(root, ".git")) then
+            version = version .. "-g" .. os.iorunv("git", {"-C", root, "rev-parse", "--short=8", "HEAD"}):trim()
+        end
+    end
+    local version_define = 'CROSSDESK_VERSION="' .. version .. '"'
     local targets = project.targets()
     local function flatten(values)
         local result = {}
@@ -42,6 +54,11 @@ function main(plat, portable)
     end
 
     local gui = targets.gui
+    assert(gui:values("crossdesk.version") == version, "About page has an incorrect version")
+    local updater = targets.updater_core:fileconfig(path.translate("apps/desktop/src/updater/update_core.cpp"))
+    assert(contains(updater.defines, version_define), "updater has an incorrect version")
+    assert(contains(updater.defines, 'CROSSDESK_UPDATE_PUBLIC_KEY="' .. public_key .. '"'),
+        "updater is missing its public key")
     local version_files = {
         ["apps/desktop/src/gui/application/gui_application.cpp"] = true,
         ["apps/desktop/src/gui/runtime/peer_event_handler.cpp"] = true
@@ -52,7 +69,7 @@ function main(plat, portable)
         assert(not seen[normalized], "duplicate GUI source: " .. file)
         seen[normalized] = true
         local defines = (gui:fileconfig(file) or {}).defines
-        assert(contains(defines, 'CROSSDESK_VERSION="v1.5.3-2-20260913"') ==
+        assert(contains(defines, version_define) ==
             (version_files[normalized] == true), "unexpected version scope: " .. file)
     end
     for file in pairs(version_files) do
@@ -71,14 +88,15 @@ function main(plat, portable)
             crossdesk_privacy_window = "crossdesk_privacy_window",
             wgc_plugin = "wgc_plugin"
         }
+        if portable ~= "true" then resources.crossdesk_updater = "crossdesk_updater" end
         for name, resource in pairs(resources) do
             local defines = targets[name]:fileconfig(path.translate(
                 "apps/desktop/resources/windows/" .. resource .. ".rc")).defines
-            assert(contains(defines, 'CROSSDESK_VERSION_STRING="v1.5.3-2-20260913"'),
+            assert(contains(defines, 'CROSSDESK_VERSION_STRING="' .. version .. '"'),
                 name .. " resource has an incorrect version string")
-            assert(contains(defines, "CROSSDESK_VERSION_NUMERIC=1,5,3,0"),
+            assert(contains(defines, "CROSSDESK_VERSION_NUMERIC=1,5,3," .. (revision or "2")),
                 name .. " resource has an incorrect numeric version")
         end
     end
-    print("Build define scopes passed: %s portable=%s", plat, portable)
+    print("Build define scopes passed: %s portable=%s version=%s", plat, portable, version)
 end

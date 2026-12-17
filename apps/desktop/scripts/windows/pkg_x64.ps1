@@ -46,6 +46,10 @@ function Convert-To-WindowsVersion {
     }
     $parts.Add($value)
   }
+  # Keep NSIS FileVersion aligned with the desktop executable and updater.
+  if ($parts.Count -eq 3 -and $body -match '^\d+\.\d+\.\d+-(\d{1,4})(?:-|$)') {
+    $parts.Add([int]$Matches[1])
+  }
   while ($parts.Count -lt 4) {
     $parts.Add(0)
   }

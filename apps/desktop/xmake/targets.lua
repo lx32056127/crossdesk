@@ -1,14 +1,17 @@
 function setup_targets()
+    -- Keep the shared upstream X.Y.Z separate from this fork's desktop revision.
+    -- CI already supplies the complete version, including the revision and date.
+    local desktop_revision = "1001"
     local crossdesk_version = get_config("CROSSDESK_VERSION") or "0.0.0"
+    if crossdesk_version:match("^v?%d+%.%d+%.%d+$") then
+        crossdesk_version = crossdesk_version .. "-" .. desktop_revision
+    end
     local root = os.getenv("CROSSDESK_SOURCE_DIR") or os.projectdir()
     local metadata = path.join(root, ".git")
     if not crossdesk_version:match("%-g%x+$") and (os.isdir(metadata) or os.isfile(metadata)) then
         crossdesk_version = crossdesk_version .. "-g$(shell git -C apps/desktop rev-parse --short=8 HEAD)"
     end
     local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
-    local windows_resource_defines = {
-        "CROSSDESK_VERSION_STRING=\"" .. crossdesk_version .. "\""
-    }
     local version_base = crossdesk_version:gsub("^v", ""):match("^(%d[%d%.]*)") or "0.0.0"
     local version_parts = {}
     for part in version_base:gmatch("%d+") do
@@ -18,11 +21,23 @@ function setup_targets()
             break
         end
     end
+    -- Mirror the updater's numeric patch in the fourth Windows version field.
+    local patch = crossdesk_version:match("^v?%d+%.%d+%.%d+%-(%d+)")
+    if patch and #patch <= 4 then
+        table.insert(version_parts, tonumber(patch))
+    end
     while #version_parts < 4 do
         table.insert(version_parts, 0)
     end
-    table.insert(windows_resource_defines,
-        "CROSSDESK_VERSION_NUMERIC=" .. table.concat(version_parts, ","))
+    -- Xmake 3.1.1 only expands $(shell ...) in scalar per-file defines, not
+    -- nested lists. Attach the second define after the version is resolved.
+    local function add_windows_resource(crossdesk_windows_resource)
+        add_files(crossdesk_windows_resource, {defines = "CROSSDESK_VERSION_STRING=\"" .. crossdesk_version .. "\""})
+        after_load(function (target)
+            target:fileconfig_add(path.translate(crossdesk_windows_resource),
+                {defines = "CROSSDESK_VERSION_NUMERIC=" .. table.concat(version_parts, ",")})
+        end)
+    end
 
     local function copy_slint_runtime(target)
         if not target:is_plat("windows", "linux") and
@@ -759,8 +774,9 @@ function setup_targets()
     target("update_checker_test")
         set_kind("binary")
         set_default(false)
-        add_deps("version_checker")
-        add_files("apps/desktop/tests/update_checker_test.cpp")
+        add_deps("version_checker", "updater_core")
+        add_files("apps/desktop/tests/update_checker_test.cpp",
+            "apps/desktop/src/updater/update_controller.cpp")
 
     target("privacy")
         set_kind("object")
@@ -788,8 +804,7 @@ function setup_targets()
             set_runtimes("MT")
             add_files("apps/desktop/src/platform/windows/privacy/band_module/main.cpp")
             add_files("apps/desktop/src/platform/windows/privacy/band_module/privacy_cover_renderer.cpp")
-            add_files("apps/desktop/resources/windows/crossdesk_privacy_window.rc",
-                {defines = windows_resource_defines})
+            add_windows_resource("apps/desktop/resources/windows/crossdesk_privacy_window.rc")
             add_syslinks("user32", "gdi32", "dwmapi")
 
         target("crossdesk_privacy_cursor_helper")
@@ -1025,12 +1040,14 @@ function setup_targets()
         add_includedirs("apps/desktop/src", {public = true})
         local update_key = get_config("CROSSDESK_UPDATE_PUBLIC_KEY") or
             os.getenv("CROSSDESK_UPDATE_PUBLIC_KEY") or ""
-        on_load(function ()
+        local update_core = "apps/desktop/src/updater/update_core.cpp"
+        add_files(update_core, {defines = version_define})
+        on_load(function (target)
             assert(update_key == "" or (#update_key == 64 and update_key:match("^[0-9a-f]+$")),
                 "CROSSDESK_UPDATE_PUBLIC_KEY must be a 32-byte lowercase hex Ed25519 public key")
+            target:fileconfig_add(path.translate(update_core),
+                {defines = "CROSSDESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""})
         end)
-        add_files("apps/desktop/src/updater/update_core.cpp",
-            {defines = {version_define, "CROSSDESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""}})
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/updater/*.cpp")
             add_syslinks("Advapi32", "Shell32", "Ole32", {public = true})
@@ -1053,8 +1070,7 @@ function setup_targets()
             add_packages("nlohmann_json")
             add_files("apps/desktop/src/updater/main.cpp")
             if is_os("windows") then
-                add_files("apps/desktop/resources/windows/crossdesk_updater.rc",
-                    {defines = windows_resource_defines})
+                add_windows_resource("apps/desktop/resources/windows/crossdesk_updater.rc")
             end
     end
 
@@ -1107,6 +1123,7 @@ function setup_targets()
         add_files("deps/thirdparty/qrcodegen/qrcodegen.c")
         add_includedirs("deps/thirdparty/qrcodegen")
         set_kind("object")
+        set_values("crossdesk.version", crossdesk_version)
         add_rules("crossdesk.about_resources")
         set_languages("c++20")
         -- spdlog 1.14 bundles fmt 10, whose consteval parser is rejected by
@@ -1228,8 +1245,7 @@ function setup_targets()
             add_files("apps/desktop/src/platform/windows/screen_capturer/screen_capturer_wgc.cpp",
                 "apps/desktop/src/platform/windows/screen_capturer/wgc_session_impl.cpp",
                 "apps/desktop/src/platform/windows/screen_capturer/wgc_plugin_entry.cpp")
-            add_files("apps/desktop/resources/windows/wgc_plugin.rc",
-                {defines = windows_resource_defines})
+            add_windows_resource("apps/desktop/resources/windows/wgc_plugin.rc")
             add_includedirs("apps/desktop/src/common", "apps/desktop/src/screen_capturer",
                 "apps/desktop/src/platform/windows/screen_capturer",
                 "deps/submodules/minirtc/src/api")
@@ -1243,8 +1259,7 @@ function setup_targets()
             add_files("apps/desktop/src/platform/windows/service/main.cpp",
                 "apps/desktop/src/platform/windows/service/service_host.cpp",
                 "apps/desktop/src/platform/windows/service/rdp_session_handoff.cpp")
-            add_files("apps/desktop/resources/windows/crossdesk_service.rc",
-                {defines = windows_resource_defines})
+            add_windows_resource("apps/desktop/resources/windows/crossdesk_service.rc")
             add_includedirs("apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/screen_capturer")
 
@@ -1257,8 +1272,7 @@ function setup_targets()
                   "d3d11", "dxgi", "RuntimeObject")
             add_files("apps/desktop/src/platform/windows/service/session_helper_main.cpp")
             add_files("apps/desktop/src/platform/windows/virtual_display/usbmmidd_virtual_display.cpp")
-            add_files("apps/desktop/resources/windows/crossdesk_session_helper.rc",
-                {defines = windows_resource_defines})
+            add_windows_resource("apps/desktop/resources/windows/crossdesk_session_helper.rc")
             add_includedirs("apps/desktop/src/common",
                   "apps/desktop/src/screen_capturer", "deps/submodules/minirtc/src/api",
                 "apps/desktop/src/platform/windows/service",
@@ -1286,7 +1300,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/screen_capturer")
             add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
             add_deps("wgc_plugin", "crossdesk_service", "crossdesk_session_helper")
-            add_files(crossdesk_windows_resource, {defines = windows_resource_defines})
+            add_windows_resource(crossdesk_windows_resource)
         elseif is_os("macosx") then
             -- xmake run starts the bare executable. TCC also needs the usage
             -- description when there is no application bundle on disk.

@@ -9,6 +9,7 @@
 
 #include "updater/update_core.h"
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 namespace crossdesk::updater {
@@ -42,6 +43,38 @@ class MaintenanceLock {
 #endif
 };
 bool MaintenanceActive(const fs::path& application);
+
+// These codes also cross the optional Windows UAC process boundary.
+constexpr int kInstallerNotStopped = 3;
+constexpr int kRuntimeRestoreFailed = 4;
+constexpr int kRuntimeRestored = 5;
+struct WindowsInstallError : std::runtime_error {
+  WindowsInstallError(int status, const char* message) : std::runtime_error(message), code(status) {}
+  int code;
+};
+// Keep the safety decision separate from the Win32 operations, so tests can
+// exercise timeouts without executing an installer or touching SCM.
+struct InstallerRecovery {
+  std::function<bool()> stop_and_drain;
+  std::function<void()> restore_runtime;
+};
+[[noreturn]] inline void RecoverFailedInstaller(const InstallerRecovery& recovery) {
+  if (!recovery.stop_and_drain())
+    throw WindowsInstallError(kInstallerNotStopped, "Cannot confirm installer shutdown");
+  try {
+    recovery.restore_runtime();
+  } catch (const std::exception&) {
+    throw WindowsInstallError(kRuntimeRestoreFailed, "Cannot restore the previous CrossDesk runtime");
+  }
+  throw WindowsInstallError(kRuntimeRestored, "Installation failed; previous runtime restored");
+}
+#ifdef _WIN32
+void BackupRuntime(const fs::path& stage, const fs::path& application);
+std::shared_ptr<void> PinMaintenance(const fs::path& application);
+// The persistent host may own sessions that are not mirrored to this GUI.
+std::shared_ptr<void> TryHoldRemoteSession(const fs::path& application);
+bool RemoteSessionActive(const fs::path& application);
+#endif
 }  // namespace crossdesk::updater
 
 #endif

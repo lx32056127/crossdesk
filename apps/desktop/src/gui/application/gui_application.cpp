@@ -1455,8 +1455,23 @@ int GuiApplication::Run(bool login_launch) {
     // its transport, capture and input across this transition.
     if (IsUnattendedEnabled() && !IsCurrentSessionUserDesktopActive()) {
       LOG_INFO("Waiting for the unlocked user desktop before attaching GUI features");
+#if CROSSDESK_HAS_UPDATER
+      // Lock-on-disconnect can keep this GUI waiting past the coordinator's
+      // startup timeout. A fresh heartbeat proves the persistent host is back.
+      std::error_code error;
+      bool awaiting_host = std::filesystem::exists(path_manager_->GetCachePath() / "last-update", error);
+#endif
       do {
         Sleep(250);
+#if CROSSDESK_HAS_UPDATER
+        if (awaiting_host) {
+          const auto host = nlohmann::json::parse(ReadUnattendedHostPresence(), nullptr, false);
+          if (host.is_object() && host.value("ok", false) && host.value("online", false)) {
+            updater::Controller(path_manager_->GetCachePath()).ConfirmStartup();
+            awaiting_host = false;
+          }
+        }
+#endif
       } while (IsUnattendedEnabled() && !IsCurrentSessionUserDesktopActive());
     }
     std::string identity_error;
@@ -2751,7 +2766,8 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #if CROSSDESK_HAS_UPDATER
     const auto& latest = update_checker_->latest();
     if (updater_ && updater_->busy()) return;
-    if (updater_ && latest && updater_->Available(latest->update_envelope)) {
+    if (updater_ && latest && updater_->Available(latest->update_envelope, latest->version)) {
+      update_confirmation_envelope_ = latest->update_envelope;
       main->set_about_open(false);
       main->set_update_open(true);
       main->set_update_confirm_open(true);
@@ -2766,8 +2782,11 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       window->set_update_confirm_open(false);
 #if CROSSDESK_HAS_UPDATER
     const auto& latest = update_checker_->latest();
+    // Only an explicit confirmation may start a download, for the exact signed offer shown.
     if (!updater_ || updater_->busy() || !latest ||
-        !updater_->Available(latest->update_envelope)) return;
+        latest->update_envelope != update_confirmation_envelope_ ||
+        !updater_->Available(latest->update_envelope, latest->version)) return;
+    update_confirmation_envelope_.clear();
     updater_->Start(latest->update_envelope);
     // Disable both windows immediately, before the next polling tick.
     for (const auto& window : {ui_->main, ui_->wall}) {
@@ -3688,6 +3707,7 @@ void GuiApplication::Tick() {
                                : lan_error_;
   lan_dialog->set_lan_message(UiText(lan_message));
   PollUpdateCheck();
+  if (exit_) return;
   HandleSessionCleanup();
   HandlePasswordChangeResult();
   HandleCredentialRecovery();
@@ -3876,26 +3896,85 @@ void GuiApplication::Tick() {
   UpdateTickInterval();
 }
 
+#if CROSSDESK_HAS_UPDATER
+bool GuiApplication::PollUpdateInstall() {
+  if (!updater_->busy()) return false;
+  // Include pending joins and reconnects, not just live streaming windows.
+  bool busy = (lan_ && !lan_->Quiescent()) || !pending_reconnects_.empty() ||
+      !session_cleanup_tasks_.empty() || !controller_cleanup_tasks_.empty() ||
+      !ui_->batch_operations.empty();
+  {
+    std::lock_guard lock(pending_presence_probe_mutex_);
+    busy |= pending_presence_probe_;
+  }
+  {
+    std::shared_lock lock(remote_sessions_mutex_);
+    for (const auto& [_, session] : remote_sessions_) {
+      if (!session || session->closing_ || !session->peer_) continue;
+      const auto status = session->connection_status_.load();
+      if (session->was_connected_ || session->media_reconnect_pending_ || session->rejoin_ ||
+          status == MiniRtcConnectionGathering || status == MiniRtcConnectionConnecting ||
+          status == MiniRtcConnectionConnected) {
+        busy = true;
+        break;
+      }
+    }
+  }
+#ifdef _WIN32
+  // Only the GUI listens for LAN sessions. After lock-on-disconnect a new
+  // GUI may wait for unlock, so keep the current listener available instead.
+  if (!busy && config_center_->IsIpDirectOnly() && !IsCurrentSessionUserDesktopActive())
+    busy = true;
+#endif
+  if (busy) return updater_->Poll(true);
+  // LAN and outbound joins run on this thread. Serialize the final commit
+  // with RTC callback admission, including controllers still negotiating.
+  std::unique_lock lock(connection_status_mutex_);
+  update_committed_ = updater_->Poll(!connection_status_.empty());
+  return update_committed_;
+}
+#endif
+
 void GuiApplication::PollUpdateCheck() {
+  const bool checked = update_checker_->Poll();
 #if CROSSDESK_HAS_UPDATER
   if (updater_) {
     // The event loop is running and initialization has completed.
     static bool startup_confirmed = false;
-    if (!startup_confirmed) {
+    bool host_ready = true;
+#ifdef _WIN32
+    // An attached pipe alone (or an offline heartbeat) does not prove the
+    // host can accept ID connections. IP-only mode has no signaling login.
+    if (config_center_->IsIpDirectOnly()) {
+      host_ready = LanAvailable() && lan_->listening();
+    } else if (!managed_host_frontend_) {
+      host_ready = signal_connected_.load();
+    } else if (local_host_ && local_host_->Connected()) {
+      host_ready = signal_connected_.load() && local_host_status_.values.value("online", false);
+    } else {
+      host_ready = service_host_online_.value_or(false);
+    }
+#endif
+    if (!startup_confirmed && host_ready) {
       updater_->ConfirmStartup();
       startup_confirmed = true;
     }
-    if (updater_->Poll()) {
+    if (PollUpdateInstall()) {
       exit_ = true;
       return;
     }
     const auto& latest = update_checker_->latest();
-    const bool can_install = latest && updater_->Available(latest->update_envelope);
+    const bool can_install = latest && updater_->Available(latest->update_envelope, latest->version);
+    if (checked && (!can_install || latest->update_envelope != update_confirmation_envelope_)) {
+      update_confirmation_envelope_.clear();
+      for (const auto& window : {ui_->main, ui_->wall}) window->set_update_confirm_open(false);
+    }
     const bool failed = updater_->state() == updater::Controller::State::Failed;
     const int language = localization::detail::ClampLanguageIndex(localization_language_index_);
     std::string status;
     if (updater_->busy()) {
-      status = localization::update_preparing[language];
+      status = updater_->waiting() ? localization::update_waiting_for_idle[language]
+                                  : localization::update_preparing[language];
       if (updater_->state() == updater::Controller::State::Downloading)
         status += " " + std::to_string(updater_->progress()) + "%";
     } else if (failed) {
@@ -3913,8 +3992,7 @@ void GuiApplication::PollUpdateCheck() {
 #endif
   // The first tick runs after show()/event-loop startup. Poll never waits for
   // networking and all application/model changes remain on this UI thread.
-  if (!update_checker_->Poll() ||
-      update_checker_->status() == UpdateChecker::Status::Failed) {
+  if (!checked || update_checker_->status() == UpdateChecker::Status::Failed) {
     return;
   }
   const auto& info = *update_checker_->latest();

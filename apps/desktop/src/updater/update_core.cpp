@@ -7,6 +7,7 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <memory>
@@ -164,6 +165,19 @@ std::string Sha256(const std::string& value) {
   if (EVP_Digest(value.data(), value.size(), digest, &size, EVP_sha256(), nullptr) != 1)
     throw std::runtime_error("SHA-256 failed");
   return Hex(digest, size);
+}
+
+bool SameFileContents(const fs::path& first, const fs::path& second) {
+  std::ifstream a(first, std::ios::binary), b(second, std::ios::binary);
+  if (!a || !b) return false;
+  std::array<char, 32768> left, right;
+  do {
+    a.read(left.data(), left.size());
+    b.read(right.data(), right.size());
+    if (a.bad() || b.bad() || a.gcount() != b.gcount() ||
+        !std::equal(left.begin(), left.begin() + a.gcount(), right.begin())) return false;
+  } while (a && b);
+  return a.eof() && b.eof();
 }
 
 void VerifyPackage(const fs::path& file, const Artifact& artifact) {

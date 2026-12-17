@@ -1,4 +1,6 @@
 #include "version_checker.h"
+#include "updater/update_core.h"
+#include "updater/update_platform.h"
 
 #include <nlohmann/json.hpp>
 #include <iostream>
@@ -19,11 +21,91 @@ bool ExpectEqual(const std::string& name, bool actual, bool expected) {
   return false;
 }
 
+bool TestWindowsUpdate() {
+  using namespace crossdesk::updater;
+  // Fixture from update_version_manifest.py using an ephemeral Ed25519 key.
+  const std::string key = "bf6d8657d6a530db51f89fb9c869b0b189f1dd5812e922129a7a7c70dcfe8377";
+  const std::string current = "v1.7.8-20261213-g11e519f5";
+  const std::string version = "1.7.8-1-20261214-g01234567";
+  const std::string file = "crossdesk-win-x64-v" + version + ".exe";
+  const std::string url = "https://github.com/lx32056127/crossdesk/releases/download/v" + version + "/" + file;
+  const nlohmann::json payload{{"filename", file}, {"platform", "windows-x64"}, {"schema", 1},
+      {"sha256", Sha256("installer")}, {"size", 9}, {"url", url}, {"version", version}};
+  const nlohmann::json envelope{{"payload", payload.dump()},
+      {"signature", "a7b72101ab22898ed7319c8b9f3e506da9655fea16a94e57f9c0fe8a076e3e3c"
+                    "d8a5e07909fd5d37b0f1f6d4d8e60255eaafeb9763d34022e593fbe377ccd200"}};
+  auto item = payload;
+  item["update"] = envelope;
+  const std::string manifest = nlohmann::json{{"downloads", {{"windows-x64", item}}}}.dump();
+  const auto signed_download = SignedDownload(manifest, "windows-x64");
+  const auto artifact = VerifyEnvelope(signed_download, key, "windows-x64", current);
+  bool ok = ExpectEqual("GitHub signed Windows patch", artifact.version == version &&
+      artifact.url == url && DownloadUrl(manifest, "windows-x64", version) == url, true);
+  const auto rejected = [](auto operation) {
+    try { operation(); } catch (const std::exception&) { return true; }
+    return false;
+  };
+  auto tampered = envelope;
+  tampered["payload"] = payload.dump() + " ";
+  ok &= ExpectEqual("only authentic, newer matching updates are accepted",
+      rejected([&] { VerifyEnvelope(tampered.dump(), key, "windows-x64", current); }) &&
+      rejected([&] { VerifyEnvelope(signed_download, "", "windows-x64", current); }) &&
+      rejected([&] { VerifyEnvelope(signed_download, key, "linux-amd64", current); }) &&
+      rejected([&] { VerifyEnvelope(signed_download, key, "windows-x64", version); }) &&
+      rejected([&] { VerifyEnvelope(signed_download, key, "windows-x64", "1.7.9"); }), true);
+  const auto fixture = fs::temp_directory_path() / ("crossdesk-test-" + RandomId());
+  WriteText(fixture, "installer");
+  std::string order;
+  const InstallActions actions{[&] { VerifyPackage(fixture, artifact); order += 'V'; },
+      [&] { order += 'W'; }, [&] { order += 'I'; }};
+  ExecuteInstall(actions);
+  ok &= ExpectEqual("verify before shutdown and install", order == "VWI", true);
+  order.clear();
+  WriteText(fixture, "tampered!");
+  ok &= ExpectEqual("same-size altered package cannot interrupt the app",
+                    rejected([&] { ExecuteInstall(actions); }) && order.empty(), true);
+  const auto backup = fs::temp_directory_path() / ("crossdesk-test-" + RandomId());
+  const std::string runtime(65536, 'x');
+  WriteText(fixture, runtime);
+  WriteText(backup, runtime);
+  ok &= ExpectEqual("unchanged runtime files need no replacement", SameFileContents(backup, fixture), true);
+  WriteText(fixture, runtime.substr(0, runtime.size() - 1) + "z");
+  ok &= ExpectEqual("same-size partial overwrite requires recovery", SameFileContents(backup, fixture), false);
+  WriteText(fixture, runtime.substr(0, 32768));
+  ok &= ExpectEqual("truncated runtime requires recovery", SameFileContents(backup, fixture), false);
+  fs::remove(fixture);
+  ok &= ExpectEqual("missing runtime requires recovery", SameFileContents(backup, fixture), false);
+  fs::remove(backup);
+  for (const int expected : {kInstallerNotStopped, kRuntimeRestoreFailed, kRuntimeRestored}) {
+    order.clear();
+    try {
+      RecoverFailedInstaller({
+          [&] { order += 'S'; return expected != kInstallerNotStopped; },
+          [&] {
+            order += 'R';
+            if (expected == kRuntimeRestoreFailed) throw std::runtime_error("locked file");
+          }});
+    } catch (const WindowsInstallError& error) {
+      ok &= ExpectEqual("runtime recovery requires confirmed installer tree shutdown",
+          error.code == expected && order == (expected == kInstallerNotStopped ? "S" : "SR"), true);
+    }
+  }
+  return ok;
+}
+
 }  // namespace
 
 int main() {
-  bool ok = true;
+  bool ok = TestWindowsUpdate();
 
+  const std::string custom = "v1.7.8-1001-20261214-g01234567";
+  ok &= ExpectEqual("custom revision upgrades upstream and its first hotfix",
+                    crossdesk::IsNewerVersion("v1.7.8-20261213-g11e519f5", custom) &&
+                    crossdesk::IsNewerVersion("v1.7.8-1-20261201", custom), true);
+  ok &= ExpectEqual("revision, not build date or git hash, controls updates",
+                    crossdesk::IsNewerVersion(custom, "1.7.8-1002-20261213") &&
+                    !crossdesk::IsNewerVersion(custom, "1.7.8-1001-20261215-gabcdef12") &&
+                    !crossdesk::IsNewerVersion(custom, "1.7.8-1-20261215"), true);
   ok &= ExpectEqual("new patch-before-date is newer",
                     crossdesk::IsNewerVersionWithMetadata(
                         "v1.3.5-20260529", "v1.3.5-1-20260529", "", -1),
