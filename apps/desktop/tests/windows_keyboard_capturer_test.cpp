@@ -285,6 +285,26 @@ int main() {
                "unobserved release left the old chord held");
   ++scenarios;
 
+  for (const int ctrl : {VK_LCONTROL, VK_RCONTROL}) {
+    mock::Reset(ctrl, "local Ctrl+V before the stream hook stops, then remote paste");
+    mock::steps.push_back([=](MSG&) {
+      mock::Event(ctrl, true, mock::local, false);
+      mock::Event('V', true, mock::local, false);
+      mock::Event('V', false, mock::local, false);
+      mock::Event(ctrl, false, mock::local, false);
+      mock::Expect(mock::forwarded.empty(), "local paste leaked to the stream");
+      mock::Event(ctrl, true, mock::stream, true);
+      mock::Event('V', true, mock::stream, true);
+      mock::Event('V', false, mock::stream, true);
+      mock::Event(ctrl, false, mock::stream, true);
+    });
+    Run(ctrl);
+    mock::Expect(mock::forwarded.size() == 4 && mock::forwarded[1].key_code == 'V' &&
+                 mock::forwarded[1].is_down && !mock::forwarded[2].is_down,
+                 "paste after refocusing the stream was lost or duplicated");
+    ++scenarios;
+  }
+
   mock::Reset(VK_LCONTROL, "inherited release outside the hook desktop");
   mock::windows_down[VK_LCONTROL] = true;
   mock::steps.push_back([](MSG& message) {

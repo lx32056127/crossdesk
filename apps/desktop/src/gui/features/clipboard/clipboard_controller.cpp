@@ -12,6 +12,9 @@
 #include "runtime/gui_runtime.h"
 #include "web_clipboard_protocol.h"
 #include "clipboard.h"
+#ifdef _WIN32
+#include "platform/windows/clipboard_rich_formats.h"
+#endif
 
 namespace crossdesk {
 namespace {
@@ -290,7 +293,7 @@ void ClipboardController::ApplyPendingWrite() {
   if (!source_id.empty()) {
     auto props = owner_.FindRemoteSession(source_id);
     if (!props || props != source_session.lock() ||
-        !CanReceive(source_id)) {
+        !CanApplyRemote(source_id)) {
       if (complete) complete(false);
       return;
     }
@@ -347,19 +350,46 @@ bool ClipboardController::HasLocalRecipient() {
   return false;
 }
 
+bool ClipboardController::DeferLocalImage() {
+#ifdef _WIN32
+  if (!sampled_change_ || !windows_clipboard::ShouldDeferImageRead(
+          *sampled_change_, owner_.focus_on_stream_window_)) return false;
+  // A host must still serve its authorized controllers while another app is active.
+  for (const auto& id : owner_.ConnectedControllers())
+    if (owner_.IsAuthorizedController(id)) return false;
+  return true;
+#else
+  return false;
+#endif
+}
+
+// UI thread only. A queued write must not replace a local screenshot that we
+// deliberately left unread, even if its first packet arrived after the copy.
+bool ClipboardController::CanApplyRemote(const std::string& remote) {
+  if (!CanReceive(remote)) return false;
+#ifdef _WIN32
+  if (sampled_change_ && windows_clipboard::PendingImage(*sampled_change_)) return false;
+#endif
+  return true;
+}
+
+void ClipboardController::DiscardLocalCopy() {
+  last_files_.clear();
+  last_text_.clear();
+  ResetLocalRich();
+  local_text_ = false;
+  local_files_ = false;
+  deferred_file_session_.reset();
+  deferred_local_session_.reset();
+  SendLocalFiles(true);
+}
+
 void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
   if (!events_enabled_.load(std::memory_order_acquire)) return;
   if (!HasLocalRecipient()) {
     if (sampled_change_) {
       sampled_change_.reset();
-      last_files_.clear();
-      last_text_.clear();
-      ResetLocalRich();
-      local_text_ = false;
-      local_files_ = false;
-      deferred_file_session_.reset();
-      deferred_local_session_.reset();
-      SendLocalFiles(true);
+      DiscardLocalCopy();
     }
     next_poll_ = {};
     return;
@@ -389,6 +419,19 @@ void ClipboardController::HandleLocalUpdate(LocalUpdate update) {
     }
     ClearFileOffer();
     ++clipboard_revision_;
+  }
+#ifdef _WIN32
+  // The baseline is never sent. A nonzero Windows sequence is sufficient.
+  if (baseline && change) { sampled_change_ = change; return; }
+#endif
+  if (DeferLocalImage()) {
+    // Cancel the previous offer, but leave sampled_change_ untouched. Stream
+    // focus triggers an immediate check and reads only the latest copy.
+    if (local_files_ || local_text_ || local_rich_) {
+      ++clipboard_revision_;
+      DiscardLocalCopy();
+    }
+    return;
   }
   auto snapshot = Clipboard::GetFiles();
   if (!snapshot) return;

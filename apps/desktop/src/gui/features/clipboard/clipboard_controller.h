@@ -110,6 +110,9 @@ private:
   int SendToPeers(const std::string &text);
   void SendDeferredLocalText();
   bool HasLocalRecipient();
+  void DiscardLocalCopy();
+  bool DeferLocalImage();
+  bool CanApplyRemote(const std::string& remote);
 
   GuiRuntime &owner_;
   uint32_t event_type_ = 0;

@@ -59,6 +59,18 @@ struct Prepared {
 };
 }  // namespace
 namespace windows_clipboard {
+bool PendingImage(uint64_t sampled_change) {
+  if (sampled_change == GetClipboardSequenceNumber()) return false;
+  static const UINT png = RegisterClipboardFormatW(L"PNG");
+  return IsClipboardFormatAvailable(CF_DIB) || IsClipboardFormatAvailable(CF_DIBV5) ||
+         IsClipboardFormatAvailable(CF_BITMAP) || (png && IsClipboardFormatAvailable(png));
+}
+bool ShouldDeferImageRead(uint64_t sampled_change, bool stream_focused) {
+  // SDL may report a copy before the UI processes the loss of focus.
+  const HWND active = GetActiveWindow();
+  if (stream_focused && active && active == GetForegroundWindow()) return false;
+  return PendingImage(sampled_change);
+}
 std::string PngFromDib(std::string_view dib) {
   if (dib.size() < sizeof(BITMAPINFOHEADER) || dib.size() > kMaxPixels * 4 + 4096) return {};
   BITMAPINFOHEADER info{}; memcpy(&info, dib.data(), sizeof(info));
@@ -92,10 +104,14 @@ std::string PngFromDib(std::string_view dib) {
   ComPtr<IStream> stream;
   ComPtr<IWICBitmapEncoder> encoder;
   ComPtr<IWICBitmapFrameEncode> frame;
-  if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
+  // Some WIC encoders require the frame size and pixel format before WriteSource.
+  WICPixelFormatGUID format{};
+  if (FAILED(source->GetPixelFormat(&format)) ||
+      FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
       FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
       FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
       FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) ||
+      FAILED(frame->SetSize(UINT(info.biWidth), UINT(height))) || FAILED(frame->SetPixelFormat(&format)) ||
       FAILED(frame->WriteSource(source.Get(), nullptr)) || FAILED(frame->Commit()) || FAILED(encoder->Commit())) return {};
   STATSTG stat{}; HGLOBAL memory = nullptr;
   if (FAILED(stream->Stat(&stat, STATFLAG_NONAME)) || !stat.cbSize.QuadPart || stat.cbSize.QuadPart > kMaxBytes ||
@@ -127,9 +143,20 @@ std::string DibFromPng(std::string_view png) {
 }  // namespace windows_clipboard
 
 std::optional<rich_clipboard::Bundle> Clipboard::GetRich() {
-  if (!OpenClipboard(nullptr)) return std::nullopt;
+  // OpenClipboard is exclusive. Keep only the raw copies inside the lock;
+  // even text conversion and markup validation can delay a local paste.
+  std::string text, html_data, rtf, png, dib;
+  {
+    if (!OpenClipboard(nullptr)) return std::nullopt;
+    struct Close { ~Close() { CloseClipboard(); } } close;
+    text = ReadGlobal(CF_UNICODETEXT, (kMaxTextBytes + 1) * sizeof(wchar_t));
+    html_data = ReadGlobal(RegisterClipboardFormatW(L"HTML Format"), kMaxMarkupBytes + 4096);
+    rtf = ReadGlobal(RegisterClipboardFormatW(L"Rich Text Format"), kMaxMarkupBytes + 1);
+    png = ReadGlobal(RegisterClipboardFormatW(L"PNG"), kMaxBytes);
+    if (png.empty()) dib = ReadGlobal(CF_DIBV5, kMaxPixels * 4 + 4096);
+    if (png.empty() && dib.empty()) dib = ReadGlobal(CF_DIB, kMaxPixels * 4 + 4096);
+  }
   Bundle result;
-  auto text = ReadGlobal(CF_UNICODETEXT, (kMaxTextBytes + 1) * sizeof(wchar_t));
   if (!text.empty() && text.size() % sizeof(wchar_t) == 0) {
     // Global memory is bounded and need not be NUL terminated.
     std::wstring wide(text.size() / sizeof(wchar_t), L'\0');
@@ -142,21 +169,17 @@ std::optional<rich_clipboard::Bundle> Clipboard::GetRich() {
       result.push_back({Format::Text, std::move(utf8)});
     }
   }
-  const auto html = windows_clipboard::HtmlFragment(ReadGlobal(RegisterClipboardFormatW(L"HTML Format"), kMaxMarkupBytes + 4096));
-  if (!html.empty() && Utf8(html)) result.push_back({Format::Html, html});
-  auto rtf = ReadGlobal(RegisterClipboardFormatW(L"Rich Text Format"), kMaxMarkupBytes + 1); TrimNull(rtf);
+  auto html = windows_clipboard::HtmlFragment(html_data);
+  if (!html.empty() && Utf8(html)) result.push_back({Format::Html, std::move(html)});
+  TrimNull(rtf);
   if (ValidItem({Format::Rtf, rtf})) result.push_back({Format::Rtf, std::move(rtf)});
-  auto png = ReadGlobal(RegisterClipboardFormatW(L"PNG"), kMaxBytes);
-  // Copy DIB while the clipboard is locked, then release it before WIC work.
-  auto dib = png.empty() ? ReadGlobal(CF_DIBV5, kMaxPixels * 4 + 4096) : std::string{};
-  if (png.empty() && dib.empty()) dib = ReadGlobal(CF_DIB, kMaxPixels * 4 + 4096);
-  CloseClipboard();
   if (png.empty() && !dib.empty()) png = windows_clipboard::PngFromDib(dib);
   size_t total = 4; for (const auto& item : result) total += 8 + item.bytes.size();
   if (PngSize(png) && total + 8 + png.size() <= kMaxBytes) result.push_back({Format::Png, std::move(png)});
   return result;
 }
 bool Clipboard::SetRich(const rich_clipboard::Bundle& bundle) {
+  const DWORD change = GetClipboardSequenceNumber();
   if (Encode(bundle).empty()) return false;
   std::vector<Prepared> prepared;
   for (const auto& item : bundle) {
@@ -182,7 +205,8 @@ bool Clipboard::SetRich(const rich_clipboard::Bundle& bundle) {
   for (const auto& item : prepared) if (!item.memory) return false;
   static HWND owner = CreateWindowExW(0, L"STATIC", L"CrossDesk rich clipboard", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
   if (!owner || !OpenClipboard(owner)) return false;
-  bool ok = EmptyClipboard() != FALSE;
+  // A local screenshot can arrive while WIC is decoding the remote image.
+  bool ok = GetClipboardSequenceNumber() == change && EmptyClipboard() != FALSE;
   if (ok) for (auto& item : prepared) {
     if (SetClipboardData(item.format, item.memory)) item.memory = nullptr;
     else ok = false;

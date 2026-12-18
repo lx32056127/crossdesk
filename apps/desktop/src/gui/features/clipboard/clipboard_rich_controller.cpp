@@ -119,7 +119,7 @@ void ClipboardController::PumpRich() {
     if (!bundle || !allowed) continue;
     // Backends without an OS sequence counter still need a final local sample.
     HandleLocalUpdate();
-    if (!CanReceive(packet.remote) || session->receive_revision != clipboard_revision_ ||
+    if (!CanApplyRemote(packet.remote) || session->receive_revision != clipboard_revision_ ||
         session->receive_sequence != Clipboard::ChangeCount()) continue;
     // The snapshot belongs to this exact authenticated connection, and neither
     // another peer nor the local user replaced the clipboard during assembly.

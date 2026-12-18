@@ -207,7 +207,7 @@ void ClipboardController::ApplyPendingFiles() {
   if (!FileSessionActive(pending->remote, session)) { reject(); return; }
   if (session->controlling) {
     const auto viewer = session->viewer.lock();
-    if (!viewer || !CanReceive(pending->remote)) {
+    if (!viewer || !CanApplyRemote(pending->remote)) {
       reject(); return;
     }
   }

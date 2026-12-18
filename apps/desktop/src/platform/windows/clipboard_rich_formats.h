@@ -31,6 +31,11 @@ inline std::string HtmlClipboard(std::string_view fragment) {
   std::snprintf(header, sizeof(header), pattern, unsigned(header_size), unsigned(end + suffix.size()), start, end);
   return std::string(header) + prefix + std::string(fragment) + suffix;
 }
+#ifdef _WIN32
+// Format and sequence queries do not open the clipboard or render delayed data.
+bool PendingImage(uint64_t sampled_change);
+bool ShouldDeferImageRead(uint64_t sampled_change, bool stream_focused);
+#endif
 // WIC conversion, bounded by the same pixel and byte limits as the wire.
 // These helpers never open or modify the system clipboard.
 std::string PngFromDib(std::string_view dib);
