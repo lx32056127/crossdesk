@@ -9,6 +9,7 @@
 
 #include <remote_action.h>
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -46,7 +47,13 @@ class CursorPresentation {
       bitmap_ = std::make_shared<const CursorBitmap>(image);
       bitmap_id_ = state.bitmap_id;
     }
-    if (state.position_update) position_at_ = state.position_valid ? std::optional(now) : std::nullopt;
+    if (state.position_update) {
+      position_at_ = state.position_valid ? std::optional(now) : std::nullopt;
+      if (state.position_valid)
+        feedback_ = Position{state.x, state.y, state.display_id};
+      else
+        feedback_.reset();
+    }
     hidden_reason_ = state.render_mode == CursorRenderMode::hidden
                          ? state.hidden_reason : CursorHiddenReason::unspecified;
     if (separate) {
@@ -64,18 +71,45 @@ class CursorPresentation {
       fallback_engaged_ = false;
   }
 
-  void NoteInput(uint64_t now) { last_input_ = now; }
+  void NoteInput(uint64_t now, const Mouse& mouse, int display) {
+    last_input_ = now;
+    // An earlier sample can have the same millisecond tick. Keep it available
+    // to explicit remote/game modes, but never reuse it as smart feedback.
+    feedback_.reset();
+    if (mouse.relative)
+      target_.reset();
+    else
+      target_ = Position{mouse.x, mouse.y, display};
+    stationary_input_ = mouse.flag != MouseFlag::move;
+  }
 
   bool Fresh(uint64_t now) const { return stale_at_ && now < *stale_at_; }
   bool HasPosition(uint64_t now) const {
     return Fresh(now) && position_at_ && now - *position_at_ < kStateTimeoutMs;
   }
-  bool Follow(CursorMode mode, uint64_t now, bool dragging) const {
+  bool Follow(CursorMode mode, uint64_t now, bool dragging,
+              int width, int height) const {
     if (!HasPosition(now) || mode == CursorMode::local) return false;
     if (mode != CursorMode::smart) return true;
-    // Do not switch back to a position that pre-dates the latest local input.
-    return !dragging && (!last_input_ || (*position_at_ >= *last_input_ &&
-                                         now - *last_input_ >= kPredictionMs));
+    if (dragging || !feedback_) return false;
+    if (!last_input_) return true;
+    if (*position_at_ < *last_input_ || now - *last_input_ < kPredictionMs) return false;
+    // Cursor sequence numbers do not acknowledge input. During local activity
+    // accept only a match within one video pixel. Only a NEW idle sample can
+    // hand control back to a host that moved or confined its pointer.
+    if (!target_ || *position_at_ - *last_input_ >= kInputActivityMs) return true;
+    constexpr float kPixelTolerance = 1.001f;  // Include float round-off at the edge.
+    return (feedback_->display < 0 || feedback_->display == target_->display) &&
+           width > 0 && height > 0 &&
+           std::abs(feedback_->x - target_->x) * width <= kPixelTolerance &&
+           std::abs(feedback_->y - target_->y) * height <= kPixelTolerance;
+  }
+
+  // A stationary click/scroll may pin the corrected hotspot already on screen,
+  // but must never pin another view's position or adopt an unconfirmed update.
+  bool CanHold(float x, float y, int display) const {
+    return stationary_input_ && target_ && target_->display == display &&
+           target_->x == x && target_->y == y;
   }
   std::shared_ptr<const CursorBitmap> Bitmap(uint64_t now) const {
     return Fresh(now) ? bitmap_ : nullptr;
@@ -122,6 +156,12 @@ class CursorPresentation {
   bool fallback_engaged_ = false;
   std::optional<uint64_t> stale_at_;
   std::optional<uint64_t> last_input_, position_at_;
+  struct Position {
+    float x, y;
+    int display;
+  };
+  std::optional<Position> target_, feedback_;
+  bool stationary_input_ = false;
   std::shared_ptr<const CursorBitmap> bitmap_;
   uint32_t bitmap_id_ = 0;
   RemoteCursorShape held_shape_ = RemoteCursorShape::default_cursor;

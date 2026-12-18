@@ -32,11 +32,14 @@ class PointerMotion {
 
   // Slint can replay a hover after a button grab or wheel event. Compare
   // video-mapped local coordinates, not the corrected host hotspot we sent.
+  bool Stationary(VideoPoint mapped) const {
+    return last_mapped_ && last_mapped_->x == mapped.x && last_mapped_->y == mapped.y;
+  }
+
   std::optional<VideoPoint> Target(VideoPoint mapped, bool motion,
                                    std::optional<VideoPoint> held,
                                    std::optional<VideoPoint> host) {
-    const bool stationary = last_mapped_ && last_mapped_->x == mapped.x &&
-                            last_mapped_->y == mapped.y;
+    const bool stationary = Stationary(mapped);
     last_mapped_ = mapped;
     if (motion) {
       if (stationary) return std::nullopt;

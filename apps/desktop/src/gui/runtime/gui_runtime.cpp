@@ -169,7 +169,9 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
         remapped_message.empty() ? message : remapped_message;
     if (mouse) {
       std::lock_guard cursor_lock(props->remote_cursor_state_mutex_);
-      props->cursor_presentation_.NoteInput(SDL_GetTicks());
+      const int display = action.pointer_display >= 0
+                              ? action.pointer_display : props->selected_display_.load();
+      props->cursor_presentation_.NoteInput(SDL_GetTicks(), action.m, display);
     }
     // Keep Shift transitions, clicks and wheel gestures in the same reliable
     // order. Only absolute hover can be replaced by a later sample. Losing

@@ -40,6 +40,7 @@
 #include "usbmmidd_virtual_display.h"
 #include "windows_cursor_state.h"
 #include "cursor_draw.h"
+#include "windows_input_injector.h"
 #include "windows_input_marker.h"
 #include "windows_text_input.h"
 #include "windows_key_metadata.h"
@@ -1223,18 +1224,6 @@ bool ParseSecureInputCaptureStartCommand(const std::string& command,
   return request_out->width > 0 && request_out->height > 0;
 }
 
-LONG NormalizeAbsoluteMouseCoordinate(int value, int origin, int size) {
-  if (size <= 1) {
-    return 0;
-  }
-
-  const int clamped_value =
-      (std::max)(origin, (std::min)(value, origin + size - 1));
-  const long long relative_value =
-      static_cast<long long>(clamped_value - origin) * 65535;
-  return static_cast<LONG>(relative_value / (size - 1));
-}
-
 INPUT BuildAbsoluteMouseMoveInput(int x, int y) {
   INPUT input = {0};
   input.type = INPUT_MOUSE;
@@ -1246,9 +1235,9 @@ INPUT BuildAbsoluteMouseMoveInput(int x, int y) {
   const int virtual_height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
 
   input.mi.dx =
-      NormalizeAbsoluteMouseCoordinate(x, virtual_left, virtual_width);
+      crossdesk::NormalizeAbsoluteMouseCoordinate(x, virtual_left, virtual_width);
   input.mi.dy =
-      NormalizeAbsoluteMouseCoordinate(y, virtual_top, virtual_height);
+      crossdesk::NormalizeAbsoluteMouseCoordinate(y, virtual_top, virtual_height);
   input.mi.dwFlags =
       MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
   return input;

@@ -1076,12 +1076,20 @@ struct CursorOverlay {
   void Sync(const ui::RemoteCursor& cursor, gui_detail::RemoteSession& session,
             gui_detail::RemoteSession& frame, int display, HostPlatform platform,
             CursorMode mode, bool dragging, bool connected) {
-    const auto now = SDL_GetTicks();
+    int width, height;
+    {
+      std::lock_guard lock(frame.video_frame_mutex_);
+      width = frame.video_width_;
+      height = frame.video_height_;
+    }
     CursorState state{};
     std::shared_ptr<const CursorBitmap> image;
     bool follow = false;
+    bool hold = mode == CursorMode::smart && cursor.get_follow();
+    const float host_x = cursor.get_host_x(), host_y = cursor.get_host_y();
     {
       std::lock_guard lock(session.remote_cursor_state_mutex_);
+      const auto now = SDL_GetTicks();
       auto& policy = session.cursor_presentation_;
       state = session.remote_cursor_state_;
       available = connected && session.remote_cursor_state_received_ && policy.Fresh(now);
@@ -1096,14 +1104,9 @@ struct CursorOverlay {
       if (mode == CursorMode::game && (!position_ready || !state.visible ||
           state.render_mode == CursorRenderMode::hidden || state.render_mode == CursorRenderMode::embedded))
         shape = RemoteCursorShape::none;
-      follow = position_ready && policy.Follow(mode, now, dragging);
+      follow = position_ready && policy.Follow(mode, now, dragging, width, height);
+      hold = hold && policy.CanHold(host_x, host_y, display);
       if (available && shape != RemoteCursorShape::none) image = policy.Bitmap(now);
-    }
-    int width, height;
-    {
-      std::lock_guard lock(frame.video_frame_mutex_);
-      width = frame.video_width_;
-      height = frame.video_height_;
     }
     if (width <= 0 || height <= 0) {
       image.reset();
@@ -1111,10 +1114,7 @@ struct CursorOverlay {
     } else {
       cursor.set_aspect(float(width) / height);
     }
-    // Hold a corrected hotspot across stationary clicks, even during the
-    // smart delay. A real move clears follow in MapRemotePointer immediately.
-    const bool hold = mode == CursorMode::smart && position_ready && cursor.get_follow();
-    cursor.set_follow(follow || hold);
+    cursor.set_follow(follow || (position_ready && hold));
     if (follow) {
       cursor.set_host_x(state.x);
       cursor.set_host_y(state.y);
@@ -7192,10 +7192,12 @@ std::optional<VideoPoint> GuiApplication::MapRemotePointer(
   if (mode == CursorMode::local) return point;
   std::optional<VideoPoint> held, host;
   if (!ui_->pressed_mouse_buttons.empty()) held = VideoPoint{ui_->pointer_x, ui_->pointer_y};
+  // A press or wheel can be the first event at a new position, without a
+  // preceding hover. Only stationary smart input may use the shown hotspot.
+  if (mode == CursorMode::smart && (motion || !held) && !ui_->pointer_motion.Stationary(*point))
+    cursor.set_follow(false);
   if (cursor.get_follow()) host = VideoPoint{cursor.get_host_x(), cursor.get_host_y()};
-  const auto target = ui_->pointer_motion.Target(*point, motion, held, host);
-  if (motion && target && mode == CursorMode::smart) cursor.set_follow(false);
-  return target;
+  return ui_->pointer_motion.Target(*point, motion, held, host);
 }
 
 void GuiApplication::SyncPointerShift(bool shift) {

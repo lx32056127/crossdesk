@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -34,6 +35,7 @@
 #if _WIN32
 #include "desktop_transition_policy.h"
 #include "interactive_desktop.h"
+#include "platform/windows/input/windows_input_injector.h"
 #endif
 
 namespace crossdesk {
@@ -52,14 +54,13 @@ bool BuildAbsoluteMousePosition(const std::vector<DisplayInfo> &displays,
   }
 
   const DisplayInfo &display = displays[display_index];
-  if (display.width <= 0 || display.height <= 0) {
+  if (display.width <= 0 || display.height <= 0 ||
+      !std::isfinite(normalized_x) || !std::isfinite(normalized_y)) {
     return false;
   }
 
-  const float clamped_x = std::clamp(normalized_x, 0.0f, 1.0f);
-  const float clamped_y = std::clamp(normalized_y, 0.0f, 1.0f);
-  *absolute_x_out = static_cast<int>(clamped_x * display.width) + display.left;
-  *absolute_y_out = static_cast<int>(clamped_y * display.height) + display.top;
+  *absolute_x_out = AbsoluteMousePixel(normalized_x, display.left, display.width);
+  *absolute_y_out = AbsoluteMousePixel(normalized_y, display.top, display.height);
   return true;
 }
 
