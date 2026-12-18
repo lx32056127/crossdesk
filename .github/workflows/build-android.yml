@@ -9,7 +9,7 @@ on:
         type: string
         default: "0"
       sign_release:
-        description: "Sign the Release APK with the Android publishing key."
+        description: "Build and sign the Release APK. Leave unchecked for compile checks only."
         required: false
         type: boolean
         default: false
@@ -28,6 +28,10 @@ on:
       ANDROID_KEY_PASSWORD:
         required: false
     inputs:
+      package_release:
+        description: "Prepare the Release APK for the caller's signing job."
+        type: boolean
+        default: false
       source_tag:
         description: "Existing source tag for a standalone Android release."
         required: false
@@ -42,6 +46,9 @@ on:
       version:
         description: "Android artifact version; combined releases match the desktop tag."
         value: ${{ jobs.build.outputs.version }}
+      apk_sha256:
+        description: "SHA-256 of the verified Release APK passed to the signing job."
+        value: ${{ jobs.build.outputs.apk_sha256 }}
   pull_request:
     paths:
       - ".github/workflows/build-android.yml"
@@ -69,7 +76,9 @@ jobs:
     timeout-minutes: 120
     outputs:
       version: ${{ steps.package.outputs.version }}
+      apk_sha256: ${{ steps.package.outputs.apk_sha256 }}
     env:
+      PACKAGE_RELEASE: ${{ github.event_name != 'pull_request' && (inputs.package_release || inputs.sign_release) }}
       # Exercise the minimum supported version; local builds may use newer Xmake.
       XMAKE_MIN_VERSION: "3.1.1"
       CROSSDESK_SOURCE_TAG: ${{ inputs.source_tag || '' }}
@@ -231,16 +240,20 @@ jobs:
                   stream.write(f"ANDROID_VERSION_NAME={name[1]}\nANDROID_VERSION_CODE={code[1]}\n"
                                f"ANDROID_ARTIFACT_VERSION={tag.removeprefix('android-')}\n")
 
-      - name: Build APKs
+      - name: Build Android Release
         env:
           CROSSDESK_DEFAULT_SERVER_HOST: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_HOST || '' }}
           CROSSDESK_DEFAULT_SERVER_PORT: ${{ github.event_name != 'pull_request' && secrets.CROSSDESK_DEFAULT_SERVER_PORT || '' }}
         working-directory: apps/android
         run: |
+          tasks=(:app:compileReleaseJavaWithJavac :app:lintVitalRelease)
+          if [[ "${PACKAGE_RELEASE}" == 'true' ]]; then
+            tasks=(:app:assembleRelease)
+          fi
           ./gradlew --no-daemon --stacktrace \
             -PcrossdeskVersionName="${ANDROID_VERSION_NAME}" \
             -PcrossdeskVersionCode="${ANDROID_VERSION_CODE}" \
-            :app:assembleDebug :app:assembleRelease
+            "${tasks[@]}"
 
       - name: Save legacy native dependencies
         if: steps.native-cache-key.outputs.incremental != 'true' && steps.native-cache.outputs.cache-hit != 'true'
@@ -249,67 +262,35 @@ jobs:
           path: apps/android/.native/packages
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
 
-      - name: Verify APKs
+      - name: Verify Release APK for signing
+        if: env.PACKAGE_RELEASE == 'true'
+        id: package
         working-directory: apps/android
         run: |
-          # The app reads versionName; match it to the release filename, including any hotfix.
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
           package_version="${ANDROID_ARTIFACT_VERSION#v}"
-          package_version="${package_version%-*}"
-          for APK in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
-            python3 -B test/verify_apk.py "${APK}" \
-              --aapt2 "${ANDROID_HOME}/build-tools/36.0.0/aapt2" \
-              --version-name "${package_version}" --version-code "${ANDROID_VERSION_CODE}"
-          done
-          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Package APKs with the resolved Android version
-        id: package
-        shell: python
-        run: |
-          import json
-          import os
+          python3 -B test/verify_apk.py "$apk" \
+            --aapt2 "${ANDROID_HOME}/build-tools/36.0.0/aapt2" \
+            --version-name "${package_version%-*}" --version-code "${ANDROID_VERSION_CODE}"
+          python3 - <<'PY'
+          import json, os
           from pathlib import Path
-          import shutil
+          metadata = json.loads(Path('app/build/outputs/apk/release/output-metadata.json').read_text())
+          element, = metadata['elements']
+          if (element['versionName'] != os.environ['ANDROID_VERSION_NAME'] or
+              element['versionCode'] != int(os.environ['ANDROID_VERSION_CODE'])):
+              raise ValueError('Unexpected Android Release version')
+          PY
+          echo "version=${ANDROID_ARTIFACT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$(sha256sum "$apk" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
-          apk_dir = Path("apps/android/app/build/outputs/apk")
-          version = os.environ["ANDROID_ARTIFACT_VERSION"]
-          for variant in ("debug", "release"):
-              metadata = json.loads((apk_dir / variant / "output-metadata.json").read_text())
-              for element in metadata["elements"]:
-                  if (element["versionName"] != os.environ["ANDROID_VERSION_NAME"] or
-                      element["versionCode"] != int(os.environ["ANDROID_VERSION_CODE"])):
-                      raise ValueError(f"Unexpected Android {variant} version: {element}")
-          output = Path(os.environ["RUNNER_TEMP"]) / "crossdesk-android"
-          for variant, source in (
-              ("unsigned", "release/app-release-unsigned.apk"),
-              ("debug", "debug/app-debug.apk"),
-          ):
-              destination = output / variant
-              destination.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(apk_dir / source, destination / f"crossdesk-android-arm64-{variant}-{version}.apk")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
-              stream.write(f"version={version}\n")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
-              stream.write(f"Android {version}: arm64, API 26+, 16 KB aligned.\n\n"
-                           "Debug APK uses an ephemeral CI debug key; it is for testing and may require uninstalling an existing build. "
-                           "The unsigned APK is for signing only. If signing is enabled, install "
-                           f"`crossdesk-android-arm64-{version}.apk` from the signing job.\n\n"
-                           "Debug and Release APKs built and packaged; APK checks passed.\n")
-
-      - name: Upload unsigned Release APK
-        uses: actions/upload-artifact@v6
+      # Only the signing job publishes an Actions artifact.
+      - name: Pass verified APK to the isolated signing job
+        if: env.PACKAGE_RELEASE == 'true'
+        uses: actions/cache/save@v5
         with:
-          name: crossdesk-android-arm64-unsigned-${{ steps.package.outputs.version }}
-          path: ${{ runner.temp }}/crossdesk-android/unsigned/*.apk
-          if-no-files-found: error
-
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v6
-        with:
-          name: crossdesk-android-arm64-debug-${{ steps.package.outputs.version }}
-          path: ${{ runner.temp }}/crossdesk-android/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+          path: apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          key: android-signing-${{ github.run_id }}-${{ steps.package.outputs.apk_sha256 }}
 
   # The combined and mobile release workflows each handle their own signing job.
   sign-android:
@@ -319,6 +300,7 @@ jobs:
     uses: ./.github/workflows/sign-android.yml
     with:
       version: ${{ needs.build.outputs.version }}
+      apk_sha256: ${{ needs.build.outputs.apk_sha256 }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

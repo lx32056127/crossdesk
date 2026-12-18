@@ -70,6 +70,7 @@ jobs:
       CROSSDESK_DEFAULT_SERVER_PORT: ${{ secrets.CROSSDESK_DEFAULT_SERVER_PORT }}
     with:
       source_tag: ${{ needs.prepare.outputs.tag }}
+      package_release: true
 
   sign-android:
     name: Sign Android release
@@ -78,6 +79,7 @@ jobs:
     uses: ./.github/workflows/sign-android.yml
     with:
       version: ${{ needs.build-android.outputs.version }}
+      apk_sha256: ${{ needs.build-android.outputs.apk_sha256 }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

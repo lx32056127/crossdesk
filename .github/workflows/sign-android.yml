@@ -7,6 +7,10 @@ on:
         description: "Android artifact version, for example v1.7.3-20261026 or v1.7.3-1-20261026."
         required: true
         type: string
+      apk_sha256:
+        description: "Expected SHA-256 from this run's Android build."
+        required: true
+        type: string
     secrets:
       ANDROID_KEYSTORE_BASE64:
         required: true
@@ -77,12 +81,23 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
               stream.write(f"version={version}\n")
 
-      - name: Download unsigned build artifact
+      - name: Restore signing input from this build
         if: github.event_name != 'workflow_dispatch' || inputs.version != ''
-        uses: actions/download-artifact@v8
+        uses: actions/cache/restore@v5
         with:
-          name: crossdesk-android-arm64-unsigned-${{ steps.version.outputs.version }}
-          path: unsigned
+          path: apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          key: android-signing-${{ github.run_id }}-${{ inputs.apk_sha256 }}
+          fail-on-cache-miss: true
+
+      - name: Verify signing input
+        if: github.event_name != 'workflow_dispatch' || inputs.version != ''
+        env:
+          APK_SHA256: ${{ inputs.apk_sha256 }}
+        run: |
+          apk=apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          [[ "$APK_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$APK_SHA256" "$apk" | sha256sum --check
+          mv "$apk" "$RUNNER_TEMP/release.apk"
 
       - name: Download unsigned APK from existing release
         if: github.event_name == 'workflow_dispatch' && inputs.version == ''
@@ -100,7 +115,7 @@ jobs:
               raise ValueError('Use a published stable Android release')
           PY
           gh release download "${SOURCE_TAG}" --repo "${GITHUB_REPOSITORY}" \
-            --pattern "crossdesk-android-arm64-unsigned-${APK_VERSION}.apk" --dir unsigned
+            --pattern "crossdesk-android-arm64-unsigned-${APK_VERSION}.apk" --output "$RUNNER_TEMP/release.apk"
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -130,7 +145,7 @@ jobs:
           crossdesk_output="${RUNNER_TEMP}/crossdesk-android-signed"
           mkdir -p "${crossdesk_output}"
           "${crossdesk_tools}/zipalign" -P 16 -f -v 4 \
-            "unsigned/crossdesk-android-arm64-unsigned-${APK_VERSION}.apk" \
+            "${RUNNER_TEMP}/release.apk" \
             "${crossdesk_signing_dir}/aligned.apk"
           "${crossdesk_tools}/apksigner" sign \
             --ks "${crossdesk_signing_dir}/release.keystore" \

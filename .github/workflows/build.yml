@@ -22,7 +22,7 @@ on:
         required: false
         default: "0"
       sign_android:
-        description: "Sign the Android Release APK with the publishing key (automatic for v* release tags)."
+        description: "Build and sign the Android Release APK (automatic for v* tags). Otherwise run compile checks only."
         required: false
         type: boolean
         default: false
@@ -509,6 +509,10 @@ jobs:
       CROSSDESK_DEFAULT_SERVER_PORT: ${{ secrets.CROSSDESK_DEFAULT_SERVER_PORT }}
     with:
       patch: ${{ inputs.patch || '0' }}
+      package_release: &sign_android >-
+        ${{ startsWith(github.ref, 'refs/tags/v') ||
+            (github.event_name == 'workflow_dispatch' && inputs.sign_android) ||
+            (github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == vars.ANDROID_SIGNING_BRANCH) }}
     permissions:
       contents: read
 
@@ -746,13 +750,11 @@ jobs:
   sign-android:
     name: Sign Android release
     needs: build-android
-    if: >-
-      startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'workflow_dispatch' && inputs.sign_android) ||
-      (github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == vars.ANDROID_SIGNING_BRANCH)
+    if: *sign_android
     uses: ./.github/workflows/sign-android.yml
     with:
       version: ${{ needs.build-android.outputs.version }}
+      apk_sha256: ${{ needs.build-android.outputs.apk_sha256 }}
     secrets:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
