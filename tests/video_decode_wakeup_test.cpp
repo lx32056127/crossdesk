@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "fir.h"
+#include "nack.h"
 
 using namespace std::chrono_literals;
 namespace {
@@ -28,6 +29,8 @@ struct Receiver {
   bool capacity = false, hold_check = false, release_check = false, corrupt = false;
   unsigned checks = 0, frames = 0;
   unsigned fir_requests = 0;
+  std::vector<uint16_t> nack_ids;
+  uint16_t rtx_sequence = 0;
   Clock::time_point delivered;
   std::vector<uint8_t> frame_labels;
   std::atomic<int64_t> test_time_ms{10000};
@@ -50,11 +53,24 @@ struct Receiver {
     receiver.SetMediaConfig(42, 43, codec);
     receiver.SetSendDataFunc([this](const char* data, size_t size) {
       using minirtc::webrtc::rtcp::Fir;
+      using minirtc::webrtc::rtcp::Nack;
       if (size >= 2 && uint8_t(data[1]) == Fir::kPacketType &&
           (uint8_t(data[0]) & 0x1f) == Fir::kFeedbackMessageType) {
         std::lock_guard lock(mutex);
         ++fir_requests;
         cv.notify_all();
+      } else if (size >= 2 && uint8_t(data[1]) == Nack::kPacketType &&
+                 (uint8_t(data[0]) & 0x1f) == Nack::kFeedbackMessageType) {
+        minirtc::RtcpCommonHeader header;
+        Nack nack;
+        std::lock_guard lock(mutex);
+        if (!header.Parse(reinterpret_cast<const uint8_t*>(data), size) ||
+            !nack.Parse(header)) {
+          corrupt = true;
+        } else {
+          const auto& ids = nack.packet_ids();
+          nack_ids.insert(nack_ids.end(), ids.begin(), ids.end());
+        }
       }
       return 0;
     });
@@ -100,6 +116,18 @@ struct Receiver {
     auto packets = Packets(keyframe, label);
     for (auto& packet : packets) receiver.InsertRtpPacket(*packet);
   }
+  void SendRtx(const minirtc::RtpPacket& original) {
+    minirtc::webrtc::RtpPacketToSend rtx;
+    Check(rtx.Build(original.Buffer().data(), original.Size()), "RTX source");
+    rtx.SetSsrc(43);
+    rtx.SetPayloadType(minirtc::rtp::VideoRtxPayloadType(payload_type));
+    rtx.SetSequenceNumber(++rtx_sequence);
+    rtx.set_retransmitted_sequence_number(original.SequenceNumber());
+    Check(rtx.BuildRtxPacket(), "RTX packetization failed");
+    receiver.InsertRtpPacket(rtx);
+  }
+  // Only after Stop() joins the worker: run one receive tick at a fixed time.
+  void ProcessOnce() { static_cast<minirtc::ThreadBase&>(receiver).Process(); }
   auto SendWithMissingFragment(bool keyframe, uint8_t label) {
     auto packets = Packets(keyframe, label);
     Check(packets.size() > 3, "RTP packetization did not fragment");
@@ -215,6 +243,181 @@ void CheckKeyframeSkipsMissingWholeFrame(PAYLOAD_TYPE codec) {
   test.AwaitLabels({1, 3, 4}, "old NACKs or late packets blocked the new chain");
 }
 
+void CheckLongStreamAfterDiscard(PAYLOAD_TYPE codec) {
+  Receiver test(true, codec);
+  { std::lock_guard lock(test.mutex); test.capacity = true; }
+  test.timestamp = 0xc0000000u;
+  test.Send(true, 1);
+  test.AwaitLabels({1}, "missing initial keyframe");
+  auto missing = test.SendWithMissingFragment(false, 2);
+  const auto discarded = test.timestamp;
+  test.Send(true, 3);
+  test.AwaitLabels({1, 3}, "keyframe did not supersede damaged delta");
+  test.receiver.InsertRtpPacket(*missing);
+
+  // Advance in steps smaller than half the RTP range, crossing zero and
+  // then the 6h37m boundary relative to the abandoned frame. Packets() adds 3000.
+  test.timestamp = discarded + (1u << 30) - 3000;
+  test.Send(false, 4);
+  test.AwaitLabels({1, 3, 4}, "late repair or RTP wrap broke the new chain");
+  test.timestamp = discarded + (1u << 31) - 4500;
+  test.Send(false, 5);
+  test.AwaitLabels({1, 3, 4, 5}, "frame before the half-range boundary was lost");
+  test.Send(false, 6);
+  test.AwaitLabels({1, 3, 4, 5, 6}, "old discard blocked fresh video after half an RTP cycle");
+  test.Send(true, 7);
+  test.AwaitLabels({1, 3, 4, 5, 6, 7}, "keyframe blocked after half an RTP cycle");
+}
+
+void CheckMediaStallRecovery(PAYLOAD_TYPE codec) {
+  Receiver test(true, codec);
+  { std::lock_guard lock(test.mutex); test.capacity = true; }
+  auto original = test.Packets(true, 1);
+  for (auto& packet : original) test.receiver.InsertRtpPacket(*packet);
+  test.AwaitLabels({1}, "missing initial keyframe");
+
+  // Simulate a clock discontinuity: newer sequence numbers, but the entire
+  // stream (including IDRs) now looks old before it reaches the assembler.
+  test.timestamp += 1u << 31;
+  for (int i = 0; i < 9; ++i) {
+    test.test_time_ms += 250;
+    test.Send(i == 3, 2);
+  }
+  test.AwaitKeyframeRequest(1, "advancing media blocked before assembly did not trigger FIR");
+  // A late copy from the previous clock would look new after rebasing. Only
+  // the requested synchronization frame may start the new reference chain.
+  for (auto& packet : original) test.receiver.InsertRtpPacket(*packet);
+  test.Send(false, 3);
+  test.Send(true, 4);
+  test.AwaitLabels({1, 4}, "recovery admitted an old IDR or did not resume on the new one");
+  test.test_time_ms += 3000;
+  for (auto& packet : original) test.receiver.InsertRtpPacket(*packet);
+  test.Send(false, 5);
+  test.AwaitLabels({1, 4, 5}, "video did not stay synchronized after stall recovery");
+  std::lock_guard lock(test.mutex);
+  Check(test.fir_requests == 1, "stall FIR repeated during cooldown or after recovery");
+}
+
+void CheckRebasedNacks(PAYLOAD_TYPE codec, bool late_rtx) {
+  Receiver test(true, codec);
+  test.receiver.Stop();
+  test.capacity = true;
+  auto original = test.Packets(true, 1);
+  for (auto& packet : original) test.receiver.InsertRtpPacket(*packet);
+  test.ProcessOnce();
+  test.timestamp += 1u << 31;
+  for (int i = 0; i < 9; ++i) {
+    test.test_time_ms += 250;
+    auto packets = test.Packets(false, 2);
+    for (auto& packet : packets) {
+      test.receiver.InsertRtpPacket(*packet);
+      // The worker can wake while the final rejected frame is still arriving.
+      if (late_rtx && packet == packets.front()) test.ProcessOnce();
+    }
+  }
+  test.ProcessOnce();
+  Check(test.fir_requests == 1, "missing rebase request");
+  if (late_rtx) test.SendRtx(*original.front());
+  auto keyframe = test.Packets(true, 3);
+  for (size_t i = 1; i < keyframe.size(); ++i) test.receiver.InsertRtpPacket(*keyframe[i]);
+  test.test_time_ms += 20;
+  test.ProcessOnce();
+  Check(test.nack_ids == std::vector<uint16_t>{keyframe.front()->SequenceNumber()},
+        "rebase must NACK only the missing first IDR packet");
+  test.SendRtx(*keyframe.front());
+  test.ProcessOnce();
+  test.AwaitLabels({1, 3}, "RTX failed to complete the first IDR after rebase");
+}
+
+void CheckSlowStreamRestart(PAYLOAD_TYPE codec) {
+  Receiver test(true, codec);
+  test.receiver.Stop();
+  test.capacity = true;
+  test.timestamp = 900000;
+  auto original = test.Packets(true, 1);
+  uint16_t seq = 30000;
+  for (auto& packet : original) {
+    packet->UpdateSequenceNumber(seq++);
+    test.receiver.InsertRtpPacket(*packet);
+  }
+  test.ProcessOnce();
+  // Same SSRC resumes at 1 fps, with both sequence and timestamp reset.
+  test.test_time_ms += 60000;
+  test.timestamp = 0;
+  for (int i = 0; i < 3; ++i) {
+    test.test_time_ms += 1000;
+    test.Send(false, 2);
+    test.ProcessOnce();
+    Check(test.fir_requests == (i == 2 ? 1u : 0u), "missed or premature FIR after low-rate restart");
+  }
+  test.test_time_ms += 500;
+  for (auto& packet : original) test.SendRtx(*packet);
+  test.ProcessOnce();
+  Check(test.frames == 1, "old RTX IDR entered the restarted sequence space");
+  test.Send(false, 3);
+  test.ProcessOnce();
+  Check(test.fir_requests == 1, "media stall bypassed FIR cooldown");
+  test.test_time_ms += 60000;
+  test.ProcessOnce();
+  Check(test.fir_requests == 1, "stopped media triggered a periodic FIR");
+  test.Send(false, 4);
+  test.ProcessOnce();
+  Check(test.fir_requests == 2, "resumed media did not restart FIR recovery");
+  test.Send(true, 5);
+  test.ProcessOnce();
+  test.AwaitLabels({1, 5}, "slow stream did not recover on IDR");
+}
+
+void CheckUnassembledMedia() {
+  Receiver test(true, PAYLOAD_TYPE::H265);
+  { std::lock_guard lock(test.mutex); test.capacity = true; }
+  test.Send(true, 1);
+  test.AwaitLabels({1}, "missing initial keyframe");
+  // Malformed HEVC NAL headers are rejected before a pending frame exists.
+  // These timestamps are valid: requesting an IDR must not reset their floor.
+  for (int i = 0; i < 9; ++i) {
+    test.test_time_ms += 250;
+    auto packets = test.Packets(false, 2);
+    for (auto& packet : packets) {
+      auto wire = packet->Buffer();
+      wire[packet->HeaderSize()] |= 0x80;
+      minirtc::RtpPacket invalid;
+      Check(invalid.Build(wire.data(), wire.size()), "invalid test RTP header");
+      test.receiver.InsertRtpPacket(invalid);
+    }
+  }
+  test.AwaitKeyframeRequest(1, "pre-assembly rejection without stale timestamps missed FIR");
+  test.Send(true, 3);
+  test.AwaitLabels({1, 3}, "valid IDR failed after pre-assembly rejection");
+}
+
+void CheckIdleAndRepairs(PAYLOAD_TYPE codec) {
+  Receiver test(true, codec);
+  { std::lock_guard lock(test.mutex); test.capacity = true; }
+  test.receiver.Stop();
+  test.timestamp = 90000;
+  auto original = test.Packets(true, 1);
+  for (auto& packet : original) test.receiver.InsertRtpPacket(*packet);
+  test.ProcessOnce();
+  test.AwaitLabels({1}, "missing initial keyframe");
+  auto old = minirtc::RtpPacketizer::Create(codec, 42);
+  test.test_time_ms += 60000;
+  for (int i = 0; i < 12; ++i) {
+    test.test_time_ms += 250;
+    auto padding = test.packetizer->BuildPadding(128, test.timestamp + i * 3000, false);
+    for (auto& packet : padding) test.receiver.InsertRtpPacket(*packet);
+    test.receiver.InsertRtpPacket(*original.back());
+    auto late = old->Build(test.source.data(), test.source.size(), i * 3000, false);
+    test.SendRtx(*late.back());
+    test.ProcessOnce();
+    Check(test.fir_requests == 0, "idle desktop, padding or late repairs triggered FIR");
+  }
+  test.test_time_ms += 60000;
+  test.Send(false, 2);
+  test.ProcessOnce();
+  test.AwaitLabels({1, 2}, "idle desktop or late repairs broke a valid reference chain");
+}
+
 void CheckStartupDeltaRequestsKeyframe(PAYLOAD_TYPE codec) {
   Receiver test(true, codec);
   { std::lock_guard lock(test.mutex); test.capacity = true; }
@@ -252,11 +455,18 @@ int main() {
     for (auto codec : {PAYLOAD_TYPE::H264, PAYLOAD_TYPE::H265}) {
       CheckStartupSkipsDamagedKeyframe(codec);
       CheckKeyframeSkipsMissingWholeFrame(codec);
+      CheckLongStreamAfterDiscard(codec);
+      CheckIdleAndRepairs(codec);
+      CheckMediaStallRecovery(codec);
+      CheckRebasedNacks(codec, true);
+      CheckRebasedNacks(codec, false);
+      CheckSlowStreamRestart(codec);
       CheckStartupDeltaRequestsKeyframe(codec);
       CheckDeltaRepair(codec, false);
       CheckDeltaRepair(codec, true);
     }
-    std::cout << "H.264/H.265 startup, missing frames, short repairs and stale backlog recovery passed\n";
+    CheckUnassembledMedia();
+    std::cout << "H.264/H.265 startup, RTP wrap, half-range, idle, media stall and repair recovery passed\n";
     CheckWakeupRace();
     CheckIncompleteAndReordered();
     const double polling = Benchmark(false), notification = Benchmark(true);

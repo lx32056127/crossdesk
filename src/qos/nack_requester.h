@@ -56,12 +56,16 @@ class NackRequester {
                        bool send_successful);
   bool ConsumeKeyFrameRequest();
   bool HasPendingNacks() const { return !nack_list_.empty(); }
+  bool HasPendingNack(uint16_t seq_num) const {
+    return nack_list_.count(seq_num) != 0;
+  }
   std::optional<Timestamp> FirstMissingTime(
       std::optional<uint16_t> through_sequence = std::nullopt) const;
   int64_t RttMs() const { return rtt_.ms(); }
   bool HasRttSample() const { return has_rtt_sample_; }
   void UpdateRtt(int64_t rtt_ms);
   void ClearUpTo(uint16_t seq_num);
+  void ResetSequence(uint16_t last_seq_num);
 
  private:
   void AddPacketsToNack(uint16_t seq_num_start, uint16_t seq_num_end);

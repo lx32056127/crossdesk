@@ -133,7 +133,9 @@ class RtpVideoReceiver : public ThreadBase {
                                                      uint32_t timestamp);
   void DropFrameAssembly(uint32_t timestamp);
   bool IsFrameTimestampObsolete(uint32_t timestamp);
-  void MarkFrameDiscardedLocked(uint32_t timestamp);
+  bool IsFrameTimestampObsoleteLocked(uint32_t timestamp) const;
+  void ObserveMediaPacketLocked(const RtpPacket& packet, bool obsolete);
+  void RecoverMediaStall(int64_t now_ms);
   struct FrameRecoveryTiming {
     int64_t soft_deadline_ms;
     int64_t soft_fir_confirmation_delay_ms;
@@ -187,7 +189,6 @@ class RtpVideoReceiver : public ThreadBase {
   size_t frame_buffer_capacity_ = 0;
   std::function<void(std::unique_ptr<ReceivedFrame>)>
       on_receive_complete_frame_ = nullptr;
-  std::optional<uint32_t> last_complete_frame_ts_;
   RingBuffer<ReceivedFrame> compelete_video_frame_queue_;
   std::mutex frame_assembly_mtx_;
 
@@ -213,8 +214,27 @@ class RtpVideoReceiver : public ThreadBase {
   std::mutex pending_frames_mtx_;
   std::function<bool(bool is_keyframe)> frame_admission_;
   std::atomic<bool> decoder_blocked_{false};
-  bool awaiting_keyframe_ = false;
-  std::optional<uint32_t> last_discarded_frame_ts_;
+  enum class KeyframeWait { kNone, kRecovery, kMediaStall };
+  KeyframeWait keyframe_wait_ = KeyframeWait::kNone;
+  // Under pending_frames_mtx_: one moving floor for both delivered and
+  // abandoned frames. An independent old floor reverses order after 2^31 ticks.
+  std::optional<uint32_t> last_retired_frame_ts_;
+
+  // Also under pending_frames_mtx_. Count advancing primary timestamps, not
+  // fragments, retransmissions or time spent waiting for a static desktop.
+  struct MediaRun {
+    int64_t first_ms;
+    int64_t last_ms;
+    uint32_t timestamp;
+    uint32_t timestamps;
+    uint32_t obsolete_timestamps;
+  };
+  std::optional<MediaRun> media_run_;
+  std::optional<uint16_t> latest_primary_sequence_;
+  int64_t last_primary_ms_ = 0;
+  uint16_t rebase_sequence_ = 0;
+  int64_t rebase_guard_until_ms_ = 0;
+  int64_t next_media_stall_log_ms_ = 0;
 
  private:
   std::shared_ptr<IOStatistics> io_statistics_ = nullptr;

@@ -145,6 +145,15 @@ bool NackRequester::ConsumeKeyFrameRequest() {
   return request_keyframe;
 }
 
+void NackRequester::ResetSequence(uint16_t last_seq_num) {
+  // Preserve path RTT, but don't infer losses across a stream discontinuity.
+  nack_list_.clear();
+  recovered_list_.clear();
+  keyframe_request_pending_ = false;
+  newest_seq_num_ = last_seq_num;
+  initialized_ = true;
+}
+
 void NackRequester::ClearUpTo(uint16_t seq_num) {
   nack_list_.erase(nack_list_.begin(), nack_list_.upper_bound(seq_num));
   recovered_list_.erase(recovered_list_.begin(),
